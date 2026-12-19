@@ -1,0 +1,9 @@
+{"utc": "2026-12-19T08:02:22.034469+00:00", "seconds": 5.35, "event": "subscribed", "ack": 0, "heartbeat": 0, "trade": 0, "errors": 0, "drills": 0}
+{"utc": "2026-12-19T08:02:22.221433+00:00", "seconds": 5.54, "event": "controlled_close", "ack": 1, "heartbeat": 0, "trade": 1, "errors": 0, "drills": 1}
+{"utc": "2026-12-19T08:02:28.063763+00:00", "seconds": 11.38, "event": "subscribed", "ack": 1, "heartbeat": 0, "trade": 1, "errors": 0, "drills": 1}
+{"utc": "2026-12-19T08:02:28.258224+00:00", "seconds": 11.58, "event": "controlled_close", "ack": 2, "heartbeat": 0, "trade": 2, "errors": 0, "drills": 2}
+{"utc": "2026-12-19T08:02:35.001676+00:00", "seconds": 18.32, "event": "subscribed", "ack": 2, "heartbeat": 0, "trade": 2, "errors": 0, "drills": 2}
+{"utc": "2026-12-19T08:02:35.062147+00:00", "seconds": 18.38, "event": "controlled_close", "ack": 3, "heartbeat": 0, "trade": 3, "errors": 0, "drills": 3}
+{"utc": "2026-12-19T08:02:41.074999+00:00", "seconds": 24.39, "event": "subscribed", "ack": 3, "heartbeat": 0, "trade": 3, "errors": 0, "drills": 3}
+{"utc": "2026-12-19T08:03:16.692071+00:00", "seconds": 60.01, "event": "minute", "ack": 4, "heartbeat": 7, "trade": 238, "errors": 0, "drills": 3}
+{"utc": "2026-12-19T08:03:23.041583+00:00", "seconds": 66.36, "event": "end", "ack": 4, "heartbeat": 8, "trade": 275, "errors": 0, "drills": 3}

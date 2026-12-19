@@ -1,0 +1,5 @@
+{"utc": "2026-12-19T09:20:23.232566+00:00", "seconds": 2.64, "event": "subscribed", "ack": 0, "heartbeat": 0, "trade": 0, "errors": 0, "drills": 0}
+{"utc": "2026-12-19T09:20:23.273480+00:00", "seconds": 2.68, "event": "ConnectionClosedError", "ack": 1, "heartbeat": 0, "trade": 1, "errors": 1, "drills": 0}
+{"utc": "2026-12-19T09:20:28.135534+00:00", "seconds": 7.54, "event": "subscribed", "ack": 1, "heartbeat": 0, "trade": 1, "errors": 1, "drills": 0}
+{"utc": "2026-12-19T09:21:20.667384+00:00", "seconds": 60.07, "event": "minute", "ack": 2, "heartbeat": 10, "trade": 296, "errors": 1, "drills": 0}
+{"utc": "2026-12-19T09:21:21.886650+00:00", "seconds": 61.29, "event": "end", "ack": 2, "heartbeat": 10, "trade": 296, "errors": 1, "drills": 0}

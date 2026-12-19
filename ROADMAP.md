@@ -1,8 +1,8 @@
 # BTC AI Pro 开发路线图
 
-2026-12-19 · 规划评审稿 · 阶段一尚未启动
+2026-12-19 · 规划已批准 · 阶段一 v0.1.0 待验收
 
-范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。本次仅交付两份规划文档。确认规划和批准实施是独立决定。以下版本为目标里程碑，不表示已发布。
+范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。本次仅实施第一阶段，见 [验收记录](docs/acceptance/PHASE_01.md)。以下版本为目标里程碑，不表示已发布。
 
 ## 1. 结论与证据边界
 
@@ -56,7 +56,7 @@
 
 ## 3. BingX 可行性与数据限制
 
-仅完成官方资料核查，尚未从目标云端发起行情请求。正式开发前复核变更公告，以最新有效规则及真实响应为准。REST 候选主机 https://open-api.bingx.com ，公共 WS 候选 wss://open-api-swap.bingx.com/swap-market 。仅 BTC-USDT，以下 GET 路径省略 /openApi/swap/。
+下表为规划时的官方参考，当前开发环境实测见 [接口核验](docs/BINGX_API.md)，正式部署环境尚未验证。正式开发前复核变更公告，以最新有效规则及真实响应为准。REST 候选主机 https://open-api.bingx.com ，公共 WS 候选 wss://open-api-swap.bingx.com/swap-market 。仅 BTC-USDT，以下 GET 路径省略 /openApi/swap/。
 
 | 数据 | 相对路径 | 首次验证 |
 | --- | --- | --- |
@@ -131,4 +131,4 @@
 - [BingX WebSocket 参考](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md) · [限流公告](https://bingx.com/en/support/articles/31103871611289)
 - [Expo APK 配置](https://docs.expo.dev/build-reference/apk/) · [Expo 价格](https://expo.dev/pricing) · [Railway 价格](https://railway.com/pricing)
 
-下一步仅等待用户评审规划。未经明确授权，不进入阶段一。
+等待用户验收阶段一。未经明确授权，不进入阶段二。

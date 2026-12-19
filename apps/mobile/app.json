@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "BTC AI Pro",
+    "slug": "btc-ai-pro",
+    "scheme": "btcaipro",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0A111C",
+    "android": {
+      "package": "com.btcaipro.app",
+      "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": ["expo-router","expo-font"]
+  }
+}

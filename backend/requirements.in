@@ -1,0 +1,6 @@
+fastapi==0.141.1
+httpx[socks]==0.28.1
+uvicorn
+websockets==16.0
+SQLAlchemy>=2,<2.1
+alembic>=1.14,<2
