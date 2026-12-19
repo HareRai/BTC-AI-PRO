@@ -137,3 +137,57 @@ def test_reconnect(db, monkeypatch):
     assert ws.send.call_count == 9
     assert c.stats["invalid"] == 1 and c.state == "reconnecting"
     c.close()
+
+
+def test_bounded_edges(db):
+    from app.candle_archive import normalize
+    from app.candle_coverage import missing_ranges
+
+    t = boundary("1m", now()) - 300000
+    r = bar(t + 60000)
+    db.ingest(None, "1m", [r], now())
+    expected = [[t, t + 60000], [t + 120000, t + 300000]]
+    assert db.coverage("1m", t, t + 300000)["gaps"] == expected
+    missing = missing_ranges([normalize(r, "1m", now())], "1m", t, t + 240000)
+    assert [[a, b + 60000] for a, b in missing] == expected
+    with pytest.raises(Invalid):
+        missing_ranges([], "1m", t + 1, t + 240000)
+
+
+def test_snapshot_transaction(db, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    c = Collector(db.engine)
+    monkeypatch.setattr(
+        c.rest, "get", lambda name: {"symbol": SYMBOL, "time": now(), "price": "42"}
+    )
+    with db.engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TRIGGER stop_write BEFORE INSERT ON snapshots BEGIN SELECT RAISE(ABORT,'test'); END"
+        )
+    with pytest.raises(IntegrityError):
+        c.snapshot("price")
+    assert c.item("price")["state"] == "unavailable"
+    c.close()
+
+
+def test_stale_and_clock(db):
+    c = Collector(db.engine)
+    c.publish("price", {}, now() - 20000, "WS")
+    c.last_ping = now()
+    assert c.item("price")["state"] == "stale"
+    assert collector.quality(-6000, 30000) == "stale"
+    assert collector.quality(25000, 30000) == "delayed"
+    c.publish("price", {}, now(), "WS")
+    c.cache["price"]["cached"] = True
+    assert c.item("price")["state"] == "stale"
+    c.close()
+
+
+def test_bad_gzip_and_limits(db):
+    c = Collector(db.engine)
+    with pytest.raises((OSError, EOFError)):
+        c.accept(b"\x1f\x8bxxx")
+    with pytest.raises(Invalid):
+        c.accept(gzip.compress(b"x" * 1048577))
+    c.close()

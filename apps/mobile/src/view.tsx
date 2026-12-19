@@ -1,5 +1,7 @@
-import { useContext, type ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Chart } from "./Chart";
+import { request, labels } from "./market";
+import { useEffect, useState, useContext, type ReactNode } from "react";
+import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Feather from "@expo/vector-icons/Feather";
 import { Feed, direct } from "./feed";
@@ -19,7 +21,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
           <Text style={s.brand}>
             BTC <Text style={{ color: mint }}>AI PRO</Text>
           </Text>
-          <Text style={s.note}>v0.1.0</Text>
+          <Text style={s.note}>v0.2.0</Text>
         </View>
         <Text style={s.title}>{title}</Text>
         {children}
@@ -69,6 +71,15 @@ export function QuotePage({ market = false }: { market?: boolean }) {
           </Text>
         )}
       </View>
+      {direct ? (
+        <Text style={s.note}>
+          直连仅提供最新成交价。综合行情与 K 线需配置 HTTPS 后端。
+        </Text>
+      ) : market ? (
+        <Chart />
+      ) : (
+        <Overview />
+      )}
       <View style={s.panel}>
         <Text style={[s.bold, { marginBottom: 12 }]}>
           {market ? "行情时间" : "数据连接"}
@@ -186,3 +197,139 @@ const s = StyleSheet.create({
   },
   alert: { color: amber, marginTop: 12 },
 });
+
+type Part = {
+  data: Record<string, number | string> | null;
+  time: number;
+  received: number;
+  state: string;
+  source: string;
+};
+type Summary = {
+  ticker: Part;
+  premiumIndex: Part;
+  quality: { state: string };
+  price: Part;
+};
+function Overview() {
+  const [value, set] = useState<Summary>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let current: AbortController | undefined,
+      timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll() {
+      const ctrl = new AbortController();
+      current = ctrl;
+      try {
+        const body = await request("overview", ctrl);
+        if (
+          body.symbol !== "BTC-USDT" ||
+          !body.price ||
+          !body.ticker ||
+          !body.premiumIndex
+        )
+          throw Error();
+        if (!ctrl.signal.aborted) {
+          set(body);
+          setError("");
+        }
+      } catch {
+        if (ctrl === current) {
+          set(undefined);
+          setError("后端请求失败，正在重试");
+        }
+      } finally {
+        if (ctrl === current) timer = setTimeout(poll, 6000);
+      }
+    }
+    function stop() {
+      clearTimeout(timer);
+      current?.abort();
+      current = undefined;
+    }
+    const sub = AppState.addEventListener("change", (s) => {
+      stop();
+      set(undefined);
+      if (s === "active") void poll();
+    });
+    if (AppState.currentState !== "background") void poll();
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, []);
+  if (!value)
+    return <Text style={s.alert}>{error || "正在获取综合行情…"}</Text>;
+  const { ticker: t, premiumIndex: p, quality: q } = value;
+  const num = (x: Part, k: string) => {
+    const n = x.data?.[k];
+    return (x.state === "live" || x.state === "delayed") &&
+      n !== undefined &&
+      /^-?\d+(\.\d+)?$/.test(String(n)) &&
+      Number.isFinite(Number(n))
+      ? Number(n)
+      : undefined;
+  };
+  const show = (v?: number) =>
+    v === undefined
+      ? "不可用"
+      : v.toLocaleString("en-US", { maximumFractionDigits: 8 });
+  const note = (x: Part) =>
+    (labels[x.state] ?? "状态未知") +
+    (x.received
+      ? " · REST 接收 " + new Date(x.received).toLocaleTimeString("zh-CN")
+      : "");
+  const rate = num(p, "lastFundingRate"),
+    next = num(p, "nextFundingTime"),
+    change = num(t, "priceChangePercent");
+  return (
+    <>
+      <Text style={{ color: q.state === "live" ? mint : amber }}>
+        行情服务 · {labels[q.state] ?? "状态未知"} ·{" "}
+        {value.price.source ?? "等待成交"}
+      </Text>
+      <View style={s.panel}>
+        <View style={s.line}>
+          <Text style={s.bold}>24 小时</Text>
+          <Text
+            style={[
+              s.bold,
+              {
+                color:
+                  change === undefined ? muted : change < 0 ? "#FF7286" : mint,
+              },
+            ]}
+          >
+            {change === undefined
+              ? "不可用"
+              : (change > 0 ? "+" : "") + show(change) + "%"}
+          </Text>
+        </View>
+        <Text style={s.note}>{note(t)}</Text>
+        <Row label="最高价" value={show(num(t, "highPrice"))} />
+        <Row label="最低价" value={show(num(t, "lowPrice"))} />
+        <Row label="成交量 · BTC" value={show(num(t, "volume"))} />
+        <Row label="成交额 · USDT" value={show(num(t, "quoteVolume"))} />
+      </View>
+      <View style={s.panel}>
+        <Text style={s.bold}>合约数据</Text>
+        <Text style={s.note}>{note(p)}</Text>
+        <Row label="标记价格" value={show(num(p, "markPrice"))} />
+        <Row label="指数价格" value={show(num(p, "indexPrice"))} />
+        <Row
+          label="资金费率"
+          value={rate === undefined ? "不可用" : show(rate * 100) + "%"}
+        />
+        <Row
+          label="下次结算"
+          value={
+            next && next > Date.now()
+              ? new Date(next).toLocaleString("zh-CN")
+              : "不可用"
+          }
+        />
+        <Row label="持仓量" value="不可用 · 单位待核实" />
+      </View>
+    </>
+  );
+}

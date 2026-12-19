@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
+  />
+  <style>
+    body {
+      margin: 0;
+      background: #0a111c;
+      color: #b3c3d7;
+      font: 13px/20px system-ui;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    #info {
+      padding: 6px 12px;
+      min-height: 40px;
+      font-variant-numeric: tabular-nums;
+    }
+    #plot {
+      flex: 1;
+      min-height: 0;
+    }
+  </style>
+  <div id="info">长按查看单根 K 线 · UTC</div>
+  <div id="plot"></div>
+  <script>
+    /*LIB*/
+  </script>
+  <script>
+    const lib = LightweightCharts,
+      up = "#59ddb6",
+      down = "#ff7286";
+    const chart = lib.createChart(document.querySelector("#plot"), {
+      autoSize: true,
+      layout: {
+        background: { color: "#0a111c" },
+        textColor: "#9eb3cd",
+        attributionLogo: true,
+      },
+      grid: {
+        vertLines: { color: "#142133" },
+        horzLines: { color: "#1c293a" },
+      },
+      rightPriceScale: { scaleMargins: { top: 0.09, bottom: 0.27 } },
+      timeScale: {
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 4,
+        barSpacing: 7,
+      },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { pinch: true },
+      crosshair: { mode: lib.CrosshairMode.Normal },
+    });
+    const price = chart.addSeries(lib.CandlestickSeries, {
+      upColor: up,
+      downColor: down,
+      wickUpColor: up,
+      wickDownColor: down,
+      borderVisible: false,
+    });
+    const volume = chart.addSeries(lib.HistogramSeries, {
+      priceScaleId: "vol",
+      priceFormat: { type: "volume" },
+    });
+    volume
+      .priceScale()
+      .applyOptions({ scaleMargins: { top: 0.81, bottom: 0 } });
+    let rows = [],
+      selected = null;
+    function describe(r) {
+      document.querySelector("#info").textContent = r
+        ? new Date(r.time * 1000).toISOString().slice(0, 16).replace("T", " ") +
+          " UTC · " +
+          (r.closed ? "已收盘" : "未收盘") +
+          "  量 " +
+          r.volume +
+          "\n 开 " +
+          r.open +
+          "  高 " +
+          r.high +
+          "  低 " +
+          r.low +
+          "  收 " +
+          r.close
+        : "等待 K 线";
+    }
+    chart.subscribeCrosshairMove((p) => {
+      selected = p.time || null;
+      describe(rows.find((r) => r.time === selected) || rows.at(-1));
+    });
+    function vol(r) {
+      return {
+        time: r.time,
+        value: r.volume,
+        color: r.close >= r.open ? "#26816c" : "#9c4457",
+      };
+    }
+    window.renderBars = (op, batch) => {
+      const scale = chart.timeScale();
+      if (op === "home") {
+        scale.scrollToRealTime();
+        return;
+      }
+      if (op === "update") {
+        for (const r of batch) {
+          const last = rows.at(-1);
+          if (last && r.time < last.time) continue;
+          if (last && r.time === last.time) rows.pop();
+          rows.push(r);
+          price.update(r);
+          volume.update(vol(r));
+        }
+      } else {
+        const range = scale.getVisibleLogicalRange();
+        rows = op === "older" ? [...batch, ...rows] : batch;
+        price.setData(rows);
+        volume.setData(rows.map(vol));
+        if (op === "older" && range)
+          scale.setVisibleLogicalRange({
+            from: range.from + batch.length,
+            to: range.to + batch.length,
+          });
+        else scale.scrollToRealTime();
+      }
+      if (!selected) describe(rows.at(-1));
+    };
+  </script>
+</html>
