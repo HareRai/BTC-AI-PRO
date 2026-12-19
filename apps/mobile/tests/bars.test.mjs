@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseBar } from "../src/bars.ts";
+import { parseBar, revised } from "../src/bars.ts";
 const fixture = {
   symbol: "BTC-USDT",
   time: 1740000000000,
@@ -49,4 +49,12 @@ test("all eight intervals obey UTC boundaries and reject old periods", () => {
     );
     assert.throws(() => parseBar(row, period === "1m" ? "5m" : "1m", step));
   }
+});
+
+test("closed price and volume revisions require refresh but forming updates do not", () => {
+  const r = parseBar(fixture, "1m", 60000);
+  assert.ok(revised([r], [{ ...r, close: 2 }]));
+  assert.ok(revised([r], [{ ...r, volume: 12 }]));
+  assert.ok(!revised([{ ...r, closed: false }], [{ ...r, close: 2 }]));
+  assert.ok(!revised([r], [r]));
 });

@@ -40,3 +40,20 @@ export function parseBar(raw: unknown, interval: string, step: number) {
     closed: x.closed,
   };
 }
+
+// A later exchange check can revise a previously closed candle.
+// Let the chart request a new snapshot instead of retaining that obsolete bar.
+type Bar = ReturnType<typeof parseBar>;
+export function revised(previous: Bar[], incoming: Bar[]) {
+  return incoming.some((next) => {
+    const old = previous.find((r) => r.time === next.time && r.closed);
+    return (
+      !!old &&
+      (old.open !== next.open ||
+        old.close !== next.close ||
+        old.high !== next.high ||
+        old.low !== next.low ||
+        old.volume !== next.volume)
+    );
+  });
+}

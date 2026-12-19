@@ -3,7 +3,7 @@ import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { html, license } from "./chartBundle";
 import { intervals, labels, request, type Interval } from "./market";
-import { parseBar } from "./bars";
+import { parseBar, revised } from "./bars";
 
 const source = { html };
 const mint = "#75E9CB",
@@ -99,6 +99,7 @@ function Series({ period }: { period: Interval }) {
       total = 0,
       more = true,
       problem = false;
+    let recent: ReturnType<typeof parseBar>[] = [];
     let poller: AbortController | undefined,
       previous: AbortController | undefined;
     const step = intervals[period] * 60000;
@@ -123,6 +124,11 @@ function Series({ period }: { period: Interval }) {
         if (rows.some((x) => !x.closed)) throw Error("历史异常");
         if (body.forming) rows.push(parse(body.forming));
         validate(rows);
+        if (!full && revised(recent, rows)) {
+          problem = true;
+          status("交易所已修订近期 K 线 · 正在重新核对");
+          return;
+        }
         if (!full && rows[0]!.time * 1000 > last) {
           problem = true;
           throw Error("需要重新同步");
@@ -142,6 +148,7 @@ function Series({ period }: { period: Interval }) {
           total += delta.filter((r) => r.time * 1000 > last).length;
           send("update", delta);
         }
+        recent = rows.slice(-3);
         last = end.time * 1000;
         problem = total > 2400;
         const fresh = body.forming?.freshness;
