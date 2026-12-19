@@ -1,11 +1,11 @@
-# BTC AI Pro · v0.2.0 第二阶段验收候选
+# BTC AI Pro · v0.3.0 第三阶段开发分支
 
-个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。直连模式显示最新成交价，配置个人 HTTPS 后端后可用综合行情、八周期蜡烛图与历史归档。**不生成策略，不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
+个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。直连模式显示最新成交价，配置个人 HTTPS 后端后可用综合行情、八周期蜡烛图、历史归档及已确认行情分析。**不生成策略，不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
 
 ## 从手机查看结果
 
-1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.2.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
-2. 查看 [验收记录](docs/acceptance/PHASE_02.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
+1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.3.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
+2. 查看 [验收记录](docs/acceptance/PHASE_03.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
 3. 如需独立安装的 APK，请按 [安卓构建指南](docs/APK_BUILD.md) 使用本人 Expo 账户的免费额度。CI 的调试编译只验证原生工程，不上传包或签名。真机验证请记录安卓版本、机型、测试时间、网络情况及步骤。
 
 ## 后端本地启动
@@ -37,7 +37,7 @@ npm run export:android
 npm start
 ```
 
-首页与行情页展示同一份最新成交价、数据时间、距今秒数及请求耗时。设置页显示连接方式和设备时区。分析、策略、回测为明确标记的未开放页面。正常行情约每 5 秒请求一次；故障时退避，切到后台取消请求。请开启系统自动时间。
+首页与行情页展示同一份最新成交价、数据时间、距今秒数及请求耗时。设置页显示连接方式和设备时区。分析页需后端。策略和回测未开放。正常行情约每 5 秒请求一次；故障时退避，切到后台取消请求。请开启系统自动时间。
 
 ## 验证
 
@@ -60,3 +60,11 @@ pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
 - 安卓首页查看成交价与合约数据。行情页选周期，长按查看 OHLC，横向拖动或双指缩放，点“更早历史”读取服务器上已经归档的数据。图表时间为 UTC，其余界面用设备时区。安卓手势实际表现仍需设备验证。
 - [行情结构和有效性](docs/MARKET_DATA.md) · [迁移、备份与恢复](docs/DATABASE.md) · [历史下载与覆盖检查](docs/ARCHIVE.md)
 - npm ci 运行 postinstall 将本地 Lightweight Charts 脚本和授权文本打包，无需 CDN。若改动 scripts/chart.html，执行 node scripts/chart.cjs 后重新打包。
+
+## 第三阶段
+
+升级前停止采集并使用 SQLite backup 备份，运行上面的迁移。分析页读取同一后端的八周期报告，行情页可选均线、布林带、Supertrend、滚动近似 VWAP、当前区域、结构和背离。副图默认成交量。缺数据、过期或断线时停止展示受影响分析。首次观察前的历史不能复现。综合分描述指标方向与强度，不表示胜率。
+
+- [分析接口](docs/API.md) · [数据准入](docs/DATA_QUALITY.md) · [计算引擎](docs/ANALYSIS_ENGINE.md)
+- [公式](docs/INDICATORS.md) · [参数](docs/ANALYSIS_CONFIG.md) · [结构](docs/MARKET_STRUCTURE.md) · [多周期](docs/MULTI_TIMEFRAME.md)
+- [第三阶段测试和限制](docs/acceptance/PHASE_03.md)

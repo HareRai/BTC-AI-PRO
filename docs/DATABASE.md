@@ -35,3 +35,7 @@ alembic current
 ```
 
 恢复演练在独立路径进行，禁止直接覆盖运行库。用 sqlite3.Connection.backup 将备份恢复到新文件，切换 BTC_DB 指向新文件后检查 integrity_check、版本、表行数、各周期覆盖、争议及断点；只在副本上执行升级。确认新实例完成重查后再切换。downgrade 会移除数据或质量字段，不能用作保留历史的恢复手段。离线测试 test_resume 比较源库和恢复库的 K 线、进度、事件。
+
+## 0005 分析观察版本
+
+analysis_versions 按 i,t,seen 索引，并限制每个键只有一个未退役版本。analysis_dirty 保存两次读取之间变动的键。触发器与归档事务同步，首次分析可能产生大量写入。备份使用 SQLite backup 连同版本一起保留。当前未自动清理旧版本，运维需监测容量。降级至0004会丢失本地观察证据，需先备份。详情见[质量说明](DATA_QUALITY.md)。

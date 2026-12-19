@@ -1,6 +1,6 @@
 # BTC AI Pro 开发路线图
 
-2026-12-19 · 规划已批准 · 阶段一已验收 · 阶段二 v0.2.0 待复核
+2026-12-20 · 阶段一、二已验收 · 阶段三 v0.3.0 开发分支，待独立验收
 
 范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。本次仅实施第一阶段，见 [验收记录](docs/acceptance/PHASE_01.md)。以下版本为目标里程碑，不表示已发布。
 
@@ -132,3 +132,7 @@
 - [Expo APK 配置](https://docs.expo.dev/build-reference/apk/) · [Expo 价格](https://expo.dev/pricing) · [Railway 价格](https://railway.com/pricing)
 
 阶段一已通过，PR #3 合并于 19c11f4。阶段二[验收与限制](docs/acceptance/PHASE_02.md)待独立复核。阶段三尚未启动。
+
+### 第三阶段验收边界
+
+按本次指令分别报告八类市场状态、七档趋势及独立波动维度。与原九态、EMA 参数等差异保留在[配置说明](docs/ANALYSIS_CONFIG.md)。专项门槛为后端85%、分析90%、真实行情连续60分钟、独立对账与防未来函数检查。验收前不启动策略开发。

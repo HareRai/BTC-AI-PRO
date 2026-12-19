@@ -1,4 +1,4 @@
-# v0.2.0 只读接口
+# v0.3.0 只读接口
 
 服务只提供公共 BTC-USDT 永续行情。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。以下为 GET，未开放写入，不需要交易所身份信息。交互文档位于 /docs。
 
@@ -36,3 +36,20 @@
 curl -i http://127.0.0.1:8000/ready
 curl 'http://127.0.0.1:8000/api/v1/market/klines?interval=15m&limit=50'
 ```
+
+## 第三阶段只读分析
+
+统一前缀 /api/v1/analysis。示例 GET /api/v1/analysis/frame?interval=4h。复现时将同一响应的 as_of 以 UTC 毫秒附加到该查询。不得将当前未收盘行情用于校准历史结果。
+
+| GET 路径 | 参数与响应 |
+|---|---|
+| /config | 算法、配置版本、参数、初始权重 |
+| /health | 实时准入、缺失周期、采集质量和缓存指标 |
+| /multi | 可选 as_of。frames、各周期结束时间、各组方向、有效权重、冲突、区域重叠、摘要及实时独立参与度 |
+| /frame | 必需 interval，可选 as_of。单周期完整分析 |
+| /indicators、/structure、/zones、/divergences、/regime | 同上，保留公共元数据和对应主题字段 |
+| /chart | 同上，仅有效时带末500根以内逐根指标 series，time 为开盘毫秒 |
+
+interval 仅限 1m、5m、15m、30m、1h、4h、1d、1w。as_of 最多回看30天，不可晚于服务器当前时间。每周期最多读取640根。时点接口以 analysis_time=as_of 表达分析基准，available_at 为窗口内最晚观察时间，latest_confirmed_candle_time 为确认结束边界。freshness 为实时状态或历史标识，preview 固定 false。algorithm_version 和 config_version 供复核。input_hash 用于输入追溯。
+
+HTTP 422 参数无效，503 无采集器，沿用 FastAPI detail（参数验证可为数组）。HTTP 200 仍须检查 analysis_validity。无效响应中的方向不可用于判断，部分数值为 null 时查 unavailable_fields。配置接口不携带行情。历史查询限制见 [质量说明](DATA_QUALITY.md)。
