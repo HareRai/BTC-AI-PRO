@@ -1,0 +1,10 @@
+{"utc":"2026-12-19T12:47:15.564161+00:00","version":"v2","status":200,"code":0,"fields":["openInterest","symbol","time"],"symbol":"BTC-USDT","sampleTime":1797684435451,"unit":null,"raw":"1077101524.1"}
+{"utc":"2026-12-19T12:47:19.794411+00:00","version":"v3","status":200,"code":0,"fields":["openInterest","symbol","time"],"symbol":"BTC-USDT","sampleTime":1797684439680,"unit":null,"raw":"1077101524.1"}
+{"utc":"2026-12-19T12:47:30.937074+00:00","interval":"1m","count":502,"continuous":[[1797654240000,1797684360000]],"gaps":[],"matched":12,"apiPages":2}
+{"utc":"2026-12-19T12:47:35.944187+00:00","interval":"5m","count":12,"continuous":[[1797680400000,1797684000000]],"gaps":[],"matched":12,"apiPages":2}
+{"utc":"2026-12-19T12:47:40.950100+00:00","interval":"15m","count":12,"continuous":[[1797672600000,1797683400000]],"gaps":[],"matched":12,"apiPages":2}
+{"utc":"2026-12-19T12:47:45.936023+00:00","interval":"30m","count":12,"continuous":[[1797660000000,1797681600000]],"gaps":[],"matched":12,"apiPages":2}
+{"utc":"2026-12-19T12:47:50.940453+00:00","interval":"1h","count":12,"continuous":[[1797634800000,1797678000000]],"gaps":[],"matched":12,"apiPages":2}
+{"utc":"2026-12-19T12:47:55.961881+00:00","interval":"4h","count":12,"continuous":[[1797494400000,1797667200000]],"gaps":[],"matched":12,"apiPages":2}
+{"utc":"2026-12-19T12:48:00.929796+00:00","interval":"1d","count":12,"continuous":[[1796515200000,1797552000000]],"gaps":[],"matched":12,"apiPages":2}
+{"utc":"2026-12-19T12:48:05.956926+00:00","interval":"1w","count":12,"continuous":[[1789344000000,1796601600000]],"gaps":[],"matched":12,"apiPages":2}

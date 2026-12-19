@@ -134,6 +134,7 @@ def test_db_api(tmp_path, monkeypatch):
 
 
 def test_monitor(tmp_path, monkeypatch):
+    monkeypatch.setattr(main.Collector, "socket_loop", lambda self: None)
     monkeypatch.setenv("BTC_DB", str(tmp_path / "test.db"))
     command.upgrade(Config("alembic.ini"), "head")
     monkeypatch.setattr(Market, "get", lambda *args: TICK | dict(time=main.now()))

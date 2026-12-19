@@ -1,0 +1,69 @@
+2026-12-19T14:12:08Z
+7a90e055e487fc7ef7e853ed21e06cb876af353c
+Python 3.12.16
+All checks passed!
+25 files already formatted
+Success: no issues found in 11 source files
+..................................................................       [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <repo>/backend/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+
+Name                     Stmts   Miss  Cover   Missing
+------------------------------------------------------
+app/__init__.py              0      0   100%
+app/archive.py             187     15    92%   111, 162, 169, 179, 313, 337-349
+app/audit.py               127     35    72%   22, 77, 100, 104, 111, 127, 131, 137-178, 182
+app/candle_archive.py       48      3    94%   42, 52, 59
+app/candle_coverage.py      24      2    92%   12, 26
+app/collector.py           282     42    85%   78, 83-85, 87, 120, 130, 134, 139, 149, 165, 170-171, 199, 201-203, 206, 213-214, 220, 232, 241-243, 247, 249, 251, 265-267, 278, 290, 313, 320, 360-364, 367, 379-380
+app/main.py                 89      3    97%   70-71, 84
+app/market.py              106      1    99%   159
+app/routes.py               52      1    98%   13
+app/storage.py               8      0   100%
+app/stream.py               79      8    90%   72, 77, 81-82, 106-115
+------------------------------------------------------
+TOTAL                     1002    110    89%
+Required test coverage of 80% reached. Total coverage: 89.02%
+66 passed, 1 warning in 2.16s
+2026-12-19T14:12:11Z
+v24.24.0
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> btc-ai-pro@0.2.0 check
+> tsc --noEmit
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> btc-ai-pro@0.2.0 test
+> node --experimental-strip-types --test tests/*.test.mjs
+
+(node:109) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://<repo>/apps/mobile/src/bars.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <repo>/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ chart validates before sending primitive values (1.186435ms)
+✔ all eight intervals obey UTC boundaries and reject old periods (0.370647ms)
+✔ closed price and volume revisions require refresh but forming updates do not (0.210737ms)
+✔ reject unproven, disputed and crossed-close history (0.214462ms)
+(node:110) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://<repo>/apps/mobile/src/quote.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <repo>/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ direct and backend contracts (0.968847ms)
+✔ fail closed (0.25935ms)
+✔ public origin only (0.414283ms)
+✔ preserve high precision strings and reject malformed values (0.172439ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 127.819994

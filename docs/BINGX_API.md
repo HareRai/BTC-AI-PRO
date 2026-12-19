@@ -2,7 +2,7 @@
 
 本阶段只读取 USDT 本位 BTC-USDT。查阅 [官方 REST 参考](https://github.com/BingX-API/api-ai-skills/blob/main/skills/swap-market/api-reference.md)、[WebSocket 参考](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md) 和 [限流 FAQ](https://bingx.com/en/support/articles/18616973128975)。接口可用性以测试时间和出口为边界。本环境没有使用交易凭据。未在 Railway 或安卓设备实测。
 
-## 公开 GET 矩阵
+## 第一期公开 GET 矩阵
 
 固定前缀 https://open-api.bingx.com/openApi/swap/ ，统一追加 symbol=BTC-USDT。查看 [请求时间、字段、样本、业务码、耗时](acceptance/evidence/rest.jsonl)。时间戳为 UTC 毫秒，数量和价格保留原始字符串。depth、trades 和 fundingRate 使用 limit=5。无 symbol 的返回按固定请求上下文核对。应用只消费 price，其他接口仅作连通性和字段验证。
 
@@ -20,7 +20,7 @@
 
 官方表把 openInterest 描述为基础资产。实测 07:48:43 UTC 原始值为 1125260768.5；另一时点 v2/v3 返回的数量级一致，但均无独立单位字段。不能凭数量级认定是 BTC、张数或 USDT，也不擅自除以价格。后续须同一时点核对官方界面或取得明确的合约单位定义再启用。当前不展示、不换算、不用于策略。订单簿和持仓历史完整序列未验证。
 
-## 历史抽样方法与结果
+## 第一期历史抽样方法与结果
 
 按 UTC 周一对齐周线，其他周期按 Unix 时间对齐。最近两页保留一根相同已收盘样本，按时间升序去重并验证相邻间隔、正价格、OHLC 关系、非负成交量。相同时间而内容不同直接报错。按开盘时间加周期与当前 UTC 比较，标记是否收盘；这是时间推断，不代表交易所最终修订确认。最新页和历史页阈值不同。
 
@@ -54,3 +54,30 @@ PYTHONPATH=. python tests/check_interruption.py
 ```
 
 最后两项分别为三次正常关闭后重订阅及人为中断本测试 socket 一次。后者预期出现一条连接异常，随后必须重新收到有效消息。所有探测均独立于 UI 和后端价格轮询。服务中断期间不推测成交或恢复历史状态。
+
+## 第二阶段复核
+
+沿用上表官方域名、公开接口和固定合约。核查时间 2026-12-19 UTC。官方 [USDT 本位参考](https://github.com/BingX-API/api-ai-skills/blob/main/skills/swap-market/api-reference.md) 列出下表保障窗口。实测能取到更早样本时也不能假设可永久取得。原生周线可用根数受上市时间和实际供应约束。
+
+| 周期 | 文档窗口 | [二分抽样](acceptance/evidence/v02/rest.jsonl) 最早命中 UTC |
+| --- | --- | --- |
+| 1m | 360 日 | 2025-12-10 16:00 |
+| 5m | 30 日 | 2026-11-04 12:45 |
+| 15m | 90 日 | 2026-09-10 12:45 |
+| 30m | 365 日 | 2025-03-29 13:00 |
+| 1h | 730 日 | 2024-04-27 10:00 |
+| 4h | 1095 日 | 2022-11-10 16:00 |
+| 1d | 上市以来 | 2021-05-14 00:00 |
+| 1w | 上市以来 | 2020-06-01 00:00 |
+
+本次 app.audit 共 138 个请求，137 次 code=0（含正常空窗），1 次 100410 后退避恢复。字段检查及八周期分页最终无失败。独立 [v2/v3 对照和数据库复查](acceptance/evidence/v02/archive.jsonl) 中 v2 返回对象，v3 返回列表。两者在约 4 秒内相同，字段只有 symbol、openInterest、time。相同来源的一致数值不证明计量单位，原始样本只作审计。已禁用业务输出。
+
+### 审核修复后的时间证据
+
+复核仍使用 v3/quote/klines。官方 time 字段为开盘 UTC 毫秒，不能等同于收盘确认。requested、updated、end 和 quality 是项目本地字段，端到端证据见 [跨界实测](acceptance/evidence/v02-fix/close.jsonl)。本期不推断交易所永久最终性。
+
+### 常驻采集
+
+沿用一期 WS 地址。按 [官方 WS 说明](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md) 和实际帧，发送 reqType=sub、id 与 dataType 同值，订阅 BTC-USDT@trade 和 BTC-USDT@kline_ 后接八个周期。检查 code=0 与对应 id 后才消费该通道。二进制 GZIP 限制解压为 1 MiB。收到 Ping 回复 Pong，约 25 秒无心跳或约 20 秒未收齐订阅确认则重连。
+
+trade 读取 s、p、q、T、t，按最近 2048 个成交 ID 去重，旧时间不能回滚有效价格。K 线帧以顶层 s 和通道确定合约与周期，data 中 T、o、h、l、c、v 解析为当前线。相同 OHLCV 可更新接收时间，不新增归档行。无推送时通过串行 REST 拉取，轮询和 TTL 见 [行情结构](MARKET_DATA.md)。重连检查 K 线连续性，不承诺恢复每笔成交。仅部署时自行确定地区和共享 IP 预算，无需账户、签名或 API Key。

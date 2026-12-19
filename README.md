@@ -1,11 +1,11 @@
-# BTC AI Pro · v0.1.0 第一阶段验收候选
+# BTC AI Pro · v0.2.0 第二阶段验收候选
 
-个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。当前版本提供最新成交价和连接状态。**不生成策略，不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
+个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。直连模式显示最新成交价，配置个人 HTTPS 后端后可用综合行情、八周期蜡烛图与历史归档。**不生成策略，不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
 
 ## 从手机查看结果
 
-1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.1.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
-2. 查看 [验收记录](docs/acceptance/PHASE_01.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
+1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.2.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
+2. 查看 [验收记录](docs/acceptance/PHASE_02.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
 3. 如需独立安装的 APK，请按 [安卓构建指南](docs/APK_BUILD.md) 使用本人 Expo 账户的免费额度。CI 的调试编译只验证原生工程，不上传包或签名。真机验证请记录安卓版本、机型、测试时间、网络情况及步骤。
 
 ## 后端本地启动
@@ -21,7 +21,7 @@ alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-生产所需 Python 包单独锁在 requirements.txt。默认 SQLite 文件为 backend/btc.db，使用 BTC_DB 环境变量可替换路径。启动时自动轮询最新成交价。刚启动时 /ready 可暂时返回 503。进程使用单 worker。见 [接口和调试](docs/API.md)、[架构](docs/ARCHITECTURE.md)。
+生产所需 Python 包单独锁在 requirements.txt。默认 SQLite 文件为 backend/btc.db，使用 BTC_DB 环境变量可替换路径。使用 Linux 单实例单 worker 启动。一个 WS 接收成交与八周期更新，REST 补偿与核对已收盘记录。刚启动时 /ready 可暂时返回 503。进程使用单 worker。见 [接口和调试](docs/API.md)、[架构](docs/ARCHITECTURE.md)。
 
 ## 安卓开发
 
@@ -50,4 +50,13 @@ mypy app
 pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
 ```
 
-手动真实探测见 [BingX 接口矩阵](docs/BINGX_API.md)。请勿在多个进程并发补数。部署与密钥边界见 [安全说明](SECURITY.md)。本版不包含常驻云监控、K 线图、历史缓存、通知、AI 或回测功能。
+手动真实探测见 [BingX 接口矩阵](docs/BINGX_API.md)。请勿在多个进程并发补数。部署与密钥边界见 [安全说明](SECURITY.md)。本版未部署服务器，没有通知、AI 或回测功能。
+
+
+## 第二阶段操作
+
+- 从审核版 742a8da 升级前先停服务并备份，执行 alembic upgrade head。0004 将缺少请求时间证据的原记录保留为待核验或争议，旧断点不能作为确认依据。启动后重新采集近期窗口，较早历史需按[归档说明](docs/ARCHIVE.md)复核。同一版本的客户端会拒绝旧接口缺失时间证据的已收盘记录。
+- 后端启动后等待首批数据。价格就绪见 /ready，八周期实时状态另查 /api/v1/market/quality。服务器重启后，磁盘缓存需重新核验。
+- 安卓首页查看成交价与合约数据。行情页选周期，长按查看 OHLC，横向拖动或双指缩放，点“更早历史”读取服务器上已经归档的数据。图表时间为 UTC，其余界面用设备时区。安卓手势实际表现仍需设备验证。
+- [行情结构和有效性](docs/MARKET_DATA.md) · [迁移、备份与恢复](docs/DATABASE.md) · [历史下载与覆盖检查](docs/ARCHIVE.md)
+- npm ci 运行 postinstall 将本地 Lightweight Charts 脚本和授权文本打包，无需 CDN。若改动 scripts/chart.html，执行 node scripts/chart.cjs 后重新打包。

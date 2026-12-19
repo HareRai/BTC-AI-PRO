@@ -1,0 +1,60 @@
+{"app/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "app/archive.py": "30d5fa1abcf6727b2d6e9bbf262a9188ae40795701506aa82584a04f2aecb950", "app/audit.py": "cddd7e72964628374bba02ab490dcaf1429e5f1eabb4ea72986c64934298abfd", "app/candle_archive.py": "a0cef4c93cca92c939b7323d76ef5f1ad0412229652832944a48db575d771a31", "app/candle_coverage.py": "3eeb0956a8ac5e747f09912eeeb835efe3ea48d58cb33f469f4bcdc2a932d2d7", "app/collector.py": "3ce6f3dfc40b8635c5fd811293509071456053f9f5c1ac28d13e2321c6bb91b1", "app/main.py": "4ef3542f5e808374c318b7137fdd386e1973dcf876b0aafe32787004d8034d7a", "app/market.py": "3b091a74f2b0db1399777db7e912c55ad70ab2862fb47368fc2b1c522338686c", "app/routes.py": "c3feb2567ee254f741aef91b9b8a31b17989385150303fcb6d50025a958e42eb", "app/storage.py": "6dfa4840d1b4e907202f8702a0d2b62e5edd165c9d26b8edc546cc4ab343d7c2", "app/stream.py": "a346625007380f00c00f8d86eb6a7fea2fad1bed1d39c5309f97a879dd56db20"}
+{"utcMs": 1797689660036, "event": "ready", "state": "live", "valid": true, "disputedIntervals": [], "connection": "connected", "asOf": 1797689660036, "lastPing": 1797689656185, "session": 1, "subscriptions": 9, "pending": [], "errors": {}, "stats": {"requests": 17, "acks": 9, "trades": 318, "1w": 125, "4h": 125, "15m": 125, "1d": 125, "1h": 125, "5m": 125, "30m": 125, "1m": 125, "heartbeat": 10, "rechecked": 8, "limits": 2}}
+{"utcMs": 1797689660036, "event": "close", "state": "live", "valid": true, "disputedIntervals": [], "connection": "connected", "asOf": 1797689660036, "lastPing": 1797689656185, "session": 1, "subscriptions": 9, "pending": [], "errors": {}, "stats": {"requests": 17, "acks": 9, "trades": 318, "1w": 125, "4h": 125, "15m": 125, "1d": 125, "1h": 125, "5m": 125, "30m": 125, "1m": 125, "heartbeat": 10, "rechecked": 8, "limits": 2}}
+{"utcMs": 1797689714286, "event": "ready", "state": "live", "valid": true, "disputedIntervals": [], "connection": "connected", "asOf": 1797689714286, "lastPing": 1797689711926, "session": 2, "subscriptions": 9, "pending": [], "errors": {}, "stats": {"requests": 34, "acks": 18, "trades": 567, "1w": 226, "4h": 226, "15m": 192, "1d": 226, "1h": 225, "5m": 192, "30m": 226, "1m": 223, "heartbeat": 18, "rechecked": 16, "limits": 4, "disconnects": 1}}
+{"utcMs": 1797689714286, "event": "abort", "state": "live", "valid": true, "disputedIntervals": [], "connection": "connected", "asOf": 1797689714286, "lastPing": 1797689711926, "session": 2, "subscriptions": 9, "pending": [], "errors": {}, "stats": {"requests": 34, "acks": 18, "trades": 567, "1w": 226, "4h": 226, "15m": 192, "1d": 226, "1h": 225, "5m": 192, "30m": 226, "1m": 223, "heartbeat": 18, "rechecked": 16, "limits": 4, "disconnects": 1}}
+{"utcMs": 1797689763313, "event": "ready", "state": "live", "valid": true, "disputedIntervals": [], "connection": "connected", "asOf": 1797689763313, "lastPing": 1797689762611, "session": 3, "subscriptions": 9, "pending": [], "errors": {}, "stats": {"requests": 47, "acks": 27, "trades": 833, "1w": 325, "4h": 325, "15m": 291, "1d": 324, "1h": 324, "5m": 291, "30m": 325, "1m": 322, "heartbeat": 26, "rechecked": 24, "limits": 4, "disconnects": 2}}
+{"utcMs": 1797689810320, "event": "ready", "state": "live", "valid": true, "disputedIntervals": [], "connection": "connected", "asOf": 1797689810320, "lastPing": 1797689805684, "session": 1, "subscriptions": 9, "pending": [], "errors": {}, "stats": {"requests": 14, "acks": 9, "trades": 263, "4h": 93, "1d": 92, "1w": 92, "1h": 92, "15m": 93, "30m": 93, "1m": 94, "5m": 92, "heartbeat": 7, "rechecked": 8}}
+{"interval": "1m", "count": 502, "continuous": [[1797659640000, 1797689760000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 502, "continuous": [[1797659640000, 1797689760000]], "gaps": []}}
+{"interval": "5m", "count": 500, "continuous": [[1797539700000, 1797689700000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 500, "continuous": [[1797539700000, 1797689700000]], "gaps": []}}
+{"interval": "15m", "count": 500, "continuous": [[1797239700000, 1797689700000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 500, "continuous": [[1797239700000, 1797689700000]], "gaps": []}}
+{"interval": "30m", "count": 499, "continuous": [[1796790600000, 1797688800000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 499, "continuous": [[1796790600000, 1797688800000]], "gaps": []}}
+{"interval": "1h", "count": 499, "continuous": [[1795892400000, 1797688800000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 499, "continuous": [[1795892400000, 1797688800000]], "gaps": []}}
+{"interval": "4h", "count": 499, "continuous": [[1790496000000, 1797681600000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 499, "continuous": [[1790496000000, 1797681600000]], "gaps": []}}
+{"interval": "1d", "count": 499, "continuous": [[1754524800000, 1797638400000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 499, "continuous": [[1754524800000, 1797638400000]], "gaps": []}}
+{"interval": "1w", "count": 341, "continuous": [[1590969600000, 1797206400000]], "gaps": [], "disputed": [], "pending": [], "usable": true, "physical": {"count": 341, "continuous": [[1590969600000, 1797206400000]], "gaps": []}}
+{"utcMs": 1797689810328, "event": "pass", "state": "live", "valid": true, "disputedIntervals": [], "connection": "connected", "asOf": 1797689810328, "lastPing": 1797689805684, "session": 1, "subscriptions": 9, "pending": [], "errors": {}, "stats": {"requests": 14, "acks": 9, "trades": 263, "4h": 93, "1d": 92, "1w": 92, "1h": 92, "15m": 93, "30m": 93, "1m": 94, "5m": 92, "heartbeat": 7, "rechecked": 8}}
+{"checked": "15m", "count": 500, "invalid": 0}
+{"checked": "1d", "count": 499, "invalid": 0}
+{"checked": "1h", "count": 499, "invalid": 0}
+{"checked": "1m", "count": 502, "invalid": 0}
+{"checked": "1w", "count": 341, "invalid": 0}
+{"checked": "30m", "count": 499, "invalid": 0}
+{"checked": "4h", "count": 499, "invalid": 0}
+{"checked": "5m", "count": 500, "invalid": 0}
+{"utcMs": 1797689661249, "kind": "disconnect", "detail": {"reason": "ConnectionClosedOK"}}
+{"utcMs": 1797689714287, "kind": "disconnect", "detail": {"reason": "ConnectionClosedError"}}
+{"utcMs": 1797689737777, "kind": "conflict", "detail": [{"interval": "5m", "symbol": "BTC-USDT", "time": 1797689400000, "end": 1797689700000, "open": "47237.9", "high": "47304.0", "low": "47224.0", "close": "47268.6", "volume": "56.5107", "closed": true, "requested": 1797689708054, "updated": 1797689708287, "source": "BingX REST", "quality": "confirmed"}, {"time": 1797689400000, "closed": true, "open": "47237.9", "high": "47304.0", "low": "47224.0", "close": "47266.5", "volume": "56.5949", "symbol": "BTC-USDT", "interval": "5m", "end": 1797689700000, "source": "BingX REST", "updated": 1797689737776, "quality": "confirmed", "requested": 1797689737551}]}
+{"utcMs": 1797689740283, "kind": "revision", "detail": [{"interval": "5m", "symbol": "BTC-USDT", "time": 1797689400000, "end": 1797689700000, "open": "47237.9", "high": "47304.0", "low": "47224.0", "close": "47268.6", "volume": "56.5107", "closed": true, "requested": 1797689708054, "updated": 1797689708287, "source": "BingX REST", "quality": "confirmed"}, {"time": 1797689400000, "closed": true, "open": "47237.9", "high": "47304.0", "low": "47224.0", "close": "47266.5", "volume": "56.5949", "symbol": "BTC-USDT", "interval": "5m", "end": 1797689700000, "source": "BingX REST", "updated": 1797689740282, "quality": "confirmed", "requested": 1797689740051}]}
+{"end": 1797689760000, "requested": 1797689784399, "received": 1797689784631}
+{"end": 1797689700000, "requested": 1797689784399, "received": 1797689784631}
+{"end": 1797689640000, "requested": 1797689784399, "received": 1797689784631}
+{"end": 1797689580000, "requested": 1797689735050, "received": 1797689735269}
+{"end": 1797689520000, "requested": 1797689675315, "received": 1797689675534}
+{"end": 1797689460000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797689400000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797689340000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797689280000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797689220000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797689160000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797689100000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797689040000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688980000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688920000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688860000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688800000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688740000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688680000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688620000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688560000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688500000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688440000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688380000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688320000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688260000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688200000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688140000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688080000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797688020000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797687960000, "requested": 1797689617262, "received": 1797689617572}
+{"end": 1797687900000, "requested": 1797689617262, "received": 1797689617572}

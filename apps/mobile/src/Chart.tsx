@@ -1,0 +1,299 @@
+import { useEffect, useRef, useState } from "react";
+import { AppState, Linking, Pressable, Text, View } from "react-native";
+import { WebView } from "react-native-webview";
+import { html, license } from "./chartBundle";
+import { intervals, labels, request, type Interval } from "./market";
+import { parseBar, revised } from "./bars";
+
+const source = { html };
+const mint = "#75E9CB",
+  muted = "#A7B7CA",
+  warn = "#FFBA72";
+function Button({
+  text,
+  active = false,
+  onPress,
+}: {
+  text: string;
+  active?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        minWidth: 46,
+        justifyContent: "center",
+        alignItems: "center",
+        paddingHorizontal: 9,
+        backgroundColor: active ? "#19463F" : "#142338",
+        borderRadius: 9,
+      }}
+    >
+      <Text style={{ color: active ? mint : muted, fontWeight: "600" }}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+}
+const group = { flexDirection: "row", flexWrap: "wrap", gap: 6 } as const;
+export function Chart() {
+  const [period, select] = useState<Interval>("15m");
+  const [notice, toggle] = useState(false);
+  return (
+    <>
+      <View style={group}>
+        {(Object.keys(intervals) as Interval[]).map((i) => (
+          <Button
+            text={i}
+            key={i}
+            active={period === i}
+            onPress={() => select(i)}
+          />
+        ))}
+      </View>
+      <Series key={period} period={period} />
+      <Text
+        style={{ color: muted, fontSize: 12 }}
+        accessibilityRole="link"
+        onPress={() =>
+          void Linking.openURL("https://www.tradingview.com/").catch(() => {})
+        }
+      >
+        TradingView Lightweight Charts™{"\n"}Copyright (с) 2025 TradingView,
+        Inc. https://www.tradingview.com/
+      </Text>
+      <Pressable onPress={() => toggle(!notice)} style={{ minHeight: 44 }}>
+        <Text style={{ color: muted }}>
+          Apache 2.0 授权说明 {notice ? "−" : "+"}
+        </Text>
+      </Pressable>
+      {notice && <Text style={{ color: muted }}>{license}</Text>}
+    </>
+  );
+}
+function Series({ period }: { period: Interval }) {
+  const ref = useRef<WebView<unknown>>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [epoch, retry] = useState(0);
+  const [state, status] = useState("正在载入…");
+  const synced = useRef("");
+  const [older, history] = useState("");
+  const load = useRef(() => {});
+  const send = (op: string, rows: ReturnType<typeof parseBar>[] = []) =>
+    ref.current?.injectJavaScript(
+      "window.renderBars(" +
+        JSON.stringify(op) +
+        "," +
+        JSON.stringify(rows) +
+        ");true;",
+    );
+  useEffect(() => {
+    if (!loaded) return;
+    let generation = 0,
+      timer: ReturnType<typeof setTimeout> | undefined;
+    let first = 0,
+      last = 0,
+      total = 0,
+      more = true,
+      problem = false;
+    let recent: ReturnType<typeof parseBar>[] = [];
+    let poller: AbortController | undefined,
+      previous: AbortController | undefined;
+    const step = intervals[period] * 60000;
+    const parse = (r: unknown) => parseBar(r, period, step);
+    function validate(rows: ReturnType<typeof parse>[]) {
+      for (let j = 1; j < rows.length; j++)
+        if (rows[j]!.time - rows[j - 1]!.time !== step / 1000)
+          throw Error("缺口");
+    }
+    async function poll(id: number, full: boolean) {
+      const ctrl = new AbortController();
+      poller = ctrl;
+      try {
+        const body = await request(
+          (full ? "klines" : "latest") + "?interval=" + period,
+          ctrl,
+        );
+        if (id !== generation) return;
+        if (
+          body.disputed?.length ||
+          body.quality.disputedIntervals?.includes(period)
+        ) {
+          previous?.abort();
+          first = 0;
+          recent = [];
+          send("reset");
+          synced.current = "";
+          history("");
+          problem = true;
+          status("该周期存在争议 K 线 · 暂停显示，等待复核");
+          return;
+        }
+        const data: unknown[] = full ? body.history : body.closed;
+        if (!data.length) throw Error("尚无已确认历史");
+        const rows = data.map(parse);
+        if (rows.some((x) => !x.closed)) throw Error("历史异常");
+        if (body.forming) rows.push(parse(body.forming));
+        validate(rows);
+        if (!full && revised(recent, rows)) {
+          problem = true;
+          status("交易所已修订近期 K 线 · 正在重新核对");
+          return;
+        }
+        if (!full && rows[0]!.time * 1000 > last) {
+          problem = true;
+          throw Error("需要重新同步");
+        }
+        const end = rows.at(-1)!;
+        if (!full && end.time * 1000 < last) throw Error("等待收盘复核");
+        if (full) {
+          previous?.abort();
+          previous = undefined;
+          history("");
+          first = rows[0]!.time * 1000;
+          total = rows.length;
+          more = !!body.next;
+          send("reset", rows);
+        } else {
+          const delta = rows.filter((r) => r.time * 1000 >= last);
+          total += delta.filter((r) => r.time * 1000 > last).length;
+          send("update", delta);
+        }
+        recent = rows.slice(-3);
+        last = end.time * 1000;
+        problem = total > 2400;
+        const fresh = body.forming?.freshness;
+        synced.current = new Date(
+          body.forming?.updated ?? body.quality.asOf,
+        ).toLocaleTimeString("zh-CN");
+        const info = labels[body.quality.state] ?? "状态未知";
+        status(
+          info +
+            " · " +
+            (end.closed
+              ? "仅已收盘缓存"
+              : fresh === "live"
+                ? "未收盘"
+                : "未收盘 · 数据延迟") +
+            " · " +
+            synced.current,
+        );
+      } catch {
+        if (id !== generation) return;
+        problem = true;
+        status(
+          "网络异常、数据缺失或未就绪 · 自动重试" +
+            (synced.current ? " · 缓存于 " + synced.current : ""),
+        );
+      } finally {
+        if (id === generation)
+          timer = setTimeout(
+            () => void poll(id, problem),
+            problem ? 5000 : 2500,
+          );
+      }
+    }
+    load.current = async () => {
+      if (previous || !first) return;
+      if (!more || total >= 2200) {
+        history(more ? "已达本机加载上限" : "已到本地归档起点");
+        return;
+      }
+      const ctrl = new AbortController();
+      previous = ctrl;
+      const id = generation;
+      history("正在加载历史…");
+      try {
+        const body = await request(
+          "klines?interval=" + period + "&before=" + first,
+          ctrl,
+        );
+        if (id !== generation || ctrl.signal.aborted) return;
+        if (body.disputed?.length || body.window?.pending?.length) {
+          history("历史记录仍待核实，已停止加载");
+          return;
+        }
+        const rows: ReturnType<typeof parse>[] = body.history.map(parse);
+        validate(rows);
+        if (rows.length) {
+          if (
+            rows.at(-1)!.time * 1000 + step !== first ||
+            rows.some((r) => !r.closed)
+          )
+            throw Error("跨页缺口");
+          send("older", rows);
+          first = rows[0]!.time * 1000;
+          total += rows.length;
+        }
+        more = !!body.next;
+        history(more ? "" : "已到本地归档起点");
+      } catch {
+        if (!ctrl.signal.aborted) history("历史加载失败或存在缺口，请重试");
+      } finally {
+        if (previous === ctrl) previous = undefined;
+      }
+    };
+    function cancel() {
+      generation++;
+      clearTimeout(timer);
+      poller?.abort();
+      previous?.abort();
+      previous = undefined;
+      first = 0;
+    }
+    function change(active: boolean) {
+      cancel();
+      status(active ? "正在同步…" : "暂停 · 仅缓存");
+      if (active) void poll(generation, true);
+    }
+    const sub = AppState.addEventListener("change", (s) =>
+      change(s === "active"),
+    );
+    change(AppState.currentState !== "background");
+    return () => {
+      cancel();
+      sub.remove();
+      load.current = () => {};
+    };
+  }, [loaded, epoch, period]);
+  return (
+    <>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={{ color: state.startsWith("正常") ? mint : warn }}
+      >
+        {state}
+      </Text>
+      <View style={{ height: 400, marginHorizontal: -14 }}>
+        <WebView<unknown>
+          ref={ref}
+          source={source}
+          style={{ backgroundColor: "#0A111C" }}
+          // Route every URI through the deny-by-default callback instead of opening external apps.
+          originWhitelist={["*"]}
+          onShouldStartLoadWithRequest={(r) => r.url === "about:blank"}
+          allowFileAccess={false}
+          allowFileAccessFromFileURLs={false}
+          allowUniversalAccessFromFileURLs={false}
+          mixedContentMode="never"
+          javaScriptCanOpenWindowsAutomatically={false}
+          thirdPartyCookiesEnabled={false}
+          domStorageEnabled={false}
+          scrollEnabled={false}
+          onOpenWindow={() => {}}
+          onLoadEnd={() => setLoaded(true)}
+          onError={() => status("图表载入失败")}
+        />
+      </View>
+      <View style={group}>
+        <Button text="更早历史" onPress={() => load.current()} />
+        <Button text="回到最新" onPress={() => send("home")} />
+        <Button text="重新同步" onPress={() => retry((v) => v + 1)} />
+      </View>
+      {!!older && <Text style={{ color: warn }}>{older}</Text>}
+    </>
+  );
+}

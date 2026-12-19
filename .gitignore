@@ -25,3 +25,5 @@ ios/
 google-services.json
 credentials.json
 .npmrc
+*.collector.lock
+apps/mobile/src/chartBundle.ts
