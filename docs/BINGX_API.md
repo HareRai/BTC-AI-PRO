@@ -72,6 +72,10 @@ PYTHONPATH=. python tests/check_interruption.py
 
 本次 app.audit 共 138 个请求，137 次 code=0（含正常空窗），1 次 100410 后退避恢复。字段检查及八周期分页最终无失败。独立 [v2/v3 对照和数据库复查](acceptance/evidence/v02/archive.jsonl) 中 v2 返回对象，v3 返回列表。两者在约 4 秒内相同，字段只有 symbol、openInterest、time。相同来源的一致数值不证明计量单位，原始样本只作审计。已禁用业务输出。
 
+### 审核修复后的时间证据
+
+复核仍使用 v3/quote/klines。官方 time 字段为开盘 UTC 毫秒，不能等同于收盘确认。requested、updated、end 和 quality 是项目本地字段，端到端证据见 [跨界实测](acceptance/evidence/v02-fix/close.jsonl)。本期不推断交易所永久最终性。
+
 ### 常驻采集
 
 沿用一期 WS 地址。按 [官方 WS 说明](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md) 和实际帧，发送 reqType=sub、id 与 dataType 同值，订阅 BTC-USDT@trade 和 BTC-USDT@kline_ 后接八个周期。检查 code=0 与对应 id 后才消费该通道。二进制 GZIP 限制解压为 1 MiB。收到 Ping 回复 Pong，约 25 秒无心跳或约 20 秒未收齐订阅确认则重连。

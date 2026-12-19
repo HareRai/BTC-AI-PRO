@@ -55,6 +55,7 @@ pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
 
 ## 第二阶段操作
 
+- 从审核版 742a8da 升级前先停服务并备份，执行 alembic upgrade head。0004 将缺少请求时间证据的原记录保留为待核验或争议，旧断点不能作为确认依据。启动后重新采集近期窗口，较早历史需按[归档说明](docs/ARCHIVE.md)复核。同一版本的客户端会拒绝旧接口缺失时间证据的已收盘记录。
 - 后端启动后等待首批数据。价格就绪见 /ready，八周期实时状态另查 /api/v1/market/quality。服务器重启后，磁盘缓存需重新核验。
 - 安卓首页查看成交价与合约数据。行情页选周期，长按查看 OHLC，横向拖动或双指缩放，点“更早历史”读取服务器上已经归档的数据。图表时间为 UTC，其余界面用设备时区。安卓手势实际表现仍需设备验证。
 - [行情结构和有效性](docs/MARKET_DATA.md) · [迁移、备份与恢复](docs/DATABASE.md) · [历史下载与覆盖检查](docs/ARCHIVE.md)

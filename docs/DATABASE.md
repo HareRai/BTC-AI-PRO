@@ -8,6 +8,13 @@
 | 0002 | market_candles 以 exchange、symbol、interval、open_ms 为主键。价格、量为文本，closed 标记时间资格，received_ms 为接收时间 |
 | 0003 | 新增 end_ms、quality，旧数据默认 pending。candles 视图只取本合约 confirmed 行。disputed 以周期和时间隔离争议。events 记录类型、时间、JSON 详情及类型时间索引 |
 | 0003 | snapshots、collector 按名称覆盖单个 JSON 快照，progress 按下载任务保存下个开盘时刻。funding 按结算时间去重，interest 保留为空，待单位核实 |
+| 0004 | market_candles 增加 requested_ms。inventory 视图含物理记录和状态，candles 只发布符合收盘时间证据、无争议的 confirmed 行 |
+
+### 从 0003 更新
+
+升级前备份。旧记录没有实际请求时间，不能用接收时间倒推。保留原 OHLCV，将有争议者标为 disputed，其余标为 pending。原进度记录保留，未含 requested 的断点重跑时会从请求起点重新验证。回退迁移不能恢复已缺失的时间证据，恢复请使用备份。
+
+检测到新旧冲突时先在一个事务中写入所有冲突的旧值、候选值和隔离状态，提交后才进行精确窗口 HTTP 复核。网络失败、复核不一致或后续事务回滚时隔离仍在。复核通过后，确认行、修订或解除事件、逐个清除争议及进度同一事务提交。读接口单条查询同时取得物理页和有效状态。只允许单一采集写入者。
 
 每页批量写入与进度在同一事务提交。WS 活跃线仅在内存，价格快照随 REST 调度落盘，不承诺每笔成交持久化。SQLite WAL 文件不能在运行时只复制主文件。先停止服务，以下在已有库执行，首次空库直接运行 alembic upgrade head。
 
