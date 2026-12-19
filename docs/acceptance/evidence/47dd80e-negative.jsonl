@@ -1,0 +1,12 @@
+{"synthetic": true, "case": "wrong_symbol", "rejected": "ValueError"}
+{"synthetic": true, "case": "negative", "rejected": "ValueError"}
+{"synthetic": true, "case": "zero", "rejected": "ValueError"}
+{"synthetic": true, "case": "nan", "rejected": "ValueError"}
+{"synthetic": true, "case": "boolean", "rejected": "ValueError"}
+{"synthetic": true, "case": "expired", "rejected": "ValueError"}
+{"synthetic": true, "case": "future", "rejected": "ValueError"}
+{"synthetic": true, "case": "wrong_channel", "rejected": "ValueError"}
+{"synthetic": true, "case": "empty", "rejected": "ValueError"}
+{"synthetic": true, "case": "bad_ack", "rejected": "ValueError"}
+{"synthetic": true, "case": "bad_json", "rejected": "JSONDecodeError"}
+{"synthetic": true, "case": "bad_gzip", "rejected": "EOFError"}
