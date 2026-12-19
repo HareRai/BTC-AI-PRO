@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from .analysis.api import router as analysis_router
 from .collector import Collector
 from .market import quote
 from .routes import router
@@ -84,12 +85,12 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             raise HTTPException(503, x["state"], headers={"Cache-Control": "no-store"})
         return Ticker(**(quote(x["data"], now()) | {"received": x["received"]}))
 
-    api = FastAPI(title="BTC AI Pro", version="0.2.0", lifespan=lifespan)
+    api = FastAPI(title="BTC AI Pro", version="0.3.0", lifespan=lifespan)
 
     @api.get("/health")
     def health(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "up", "version": "0.2.0"}
+        return {"status": "up", "version": "0.3.0"}
 
     @api.get("/ready")
     def ready(response: Response):
@@ -108,6 +109,7 @@ def create_app(feed: Feed | None = None) -> FastAPI:
         return response
 
     api.include_router(router)
+    api.include_router(analysis_router)
     return api
 
 
