@@ -34,3 +34,18 @@ test("public origin only", () => {
   for (const url of ["http://a", "https://a@b", "https://a/?key=bad"])
     assert.throws(() => endpoint(url));
 });
+
+test("preserve high precision strings and reject malformed values", () => {
+  for (const price of ["", "0.0", "-1", "2e3", "123,456", true, " 1 "]) {
+    assert.throws(() =>
+      parse({ code: 0, data: { ...data, price } }, true, now),
+    );
+  }
+  assert.equal(
+    parse({ code: 0, data: { ...data, price: "1234.567890123456" } }, true, now)
+      .price,
+    "1234.567890123456",
+  );
+  assert.equal(fresh(now, now + 15000), true);
+  assert.equal(fresh(now + 5001, now), false);
+});

@@ -38,7 +38,7 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 export function QuotePage({ market = false }: { market?: boolean }) {
-  const { tick, error, clock, lag } = useContext(Feed);
+  const { tick, error, clock, lag, health } = useContext(Feed);
   const color = tick ? mint : error ? amber : muted;
   return (
     <Page title={market ? "行情详情" : "市场概览"}>
@@ -76,6 +76,10 @@ export function QuotePage({ market = false }: { market?: boolean }) {
         <Row
           label="行情来源"
           value={direct ? "BingX 公开接口" : "BingX · 项目后端"}
+        />
+        <Row
+          label="后端状态"
+          value={direct ? "未配置 · 直连模式" : (health ?? "检查中")}
         />
         <Row
           label="数据时间"

@@ -4,7 +4,13 @@ import { endpoint, fresh, parse, type Tick } from "./quote";
 
 const origin = process.env.EXPO_PUBLIC_API_URL?.trim() ?? "";
 export const direct = !origin;
-type Snapshot = { tick?: Tick; error?: string; clock: number; lag?: number };
+type Snapshot = {
+  tick?: Tick;
+  error?: string;
+  clock: number;
+  lag?: number;
+  health?: string;
+};
 export const Feed = createContext<Snapshot>({ clock: 0 });
 
 export function Provider({ children }: { children: ReactNode }) {
@@ -17,10 +23,22 @@ export function Provider({ children }: { children: ReactNode }) {
     async function poll(id: number) {
       const ctrl = new AbortController();
       pending = ctrl;
-      const started = Date.now();
+
+      let health = direct ? "未配置 · 直连模式" : "检查中";
       const timeout = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const response = await fetch(endpoint(origin), {
+        const url = endpoint(origin);
+        if (!direct) {
+          const status = await fetch(origin.replace(/\/$/, "") + "/health", {
+            signal: ctrl.signal,
+            headers: { "Cache-Control": "no-cache" },
+          });
+          if (!status.ok || (await status.json())?.status !== "up")
+            throw Error("后端健康检查失败");
+          health = "运行中";
+        }
+        const requested = Date.now();
+        const response = await fetch(url, {
           signal: ctrl.signal,
           headers: { "Cache-Control": "no-cache" },
         });
@@ -32,7 +50,7 @@ export function Provider({ children }: { children: ReactNode }) {
         const clock = Date.now();
         const tick = parse(body, direct, clock);
         if (id !== generation) return;
-        set({ tick, clock, lag: clock - started });
+        set({ tick, clock, health, lag: clock - requested });
         failures = 0;
       } catch (e) {
         if (id !== generation) return;
@@ -41,7 +59,11 @@ export function Provider({ children }: { children: ReactNode }) {
           e instanceof Error && /[\u4e00-\u9fa5]/.test(e.message)
             ? e.message
             : "网络或接口异常";
-        set({ clock: Date.now(), error });
+        set({
+          clock: Date.now(),
+          error,
+          health: health === "检查中" ? "无法确认" : health,
+        });
       } finally {
         clearTimeout(timeout);
         if (id === generation)
