@@ -1,0 +1,368 @@
+"""One public WS and one serial REST scheduler per database."""
+
+import fcntl
+import gzip
+import io
+import json
+import os
+import random
+import threading
+import time
+from collections import Counter, deque
+
+import httpx
+
+from .archive import Archive, boundary, candle, now
+from .audit import check_fields
+from .market import STEPS, SYMBOL, Invalid, Market, number, timestamp
+from .stream import TOPIC, URL, connect, decode
+
+TOPICS = [TOPIC, *[SYMBOL + "@kline_" + i for i in STEPS]]
+TTL = {
+    "price": 15000,
+    "ticker": 120000,
+    "premiumIndex": 150000,
+    "depth": 90000,
+    "trades": 90000,
+    "openInterest": 240000,
+    "fundingRate": 3600000,
+}
+PERIOD = {
+    "ticker": 40,
+    "premiumIndex": 50,
+    "depth": 35,
+    "trades": 35,
+    "openInterest": 120,
+    "fundingRate": 900,
+}
+
+
+def quality(age, ttl):
+    if age < -5000 or age > ttl:
+        return "stale"
+    return "delayed" if age > ttl * 0.75 else "live"
+
+
+class Collector:
+    def __init__(self, engine):
+        self.db = Archive(engine)
+        self.stop = threading.Event()
+        self.lock = threading.Lock()
+        self.threads: list[threading.Thread] = []
+        self.ws = None
+        self.cache: dict[str, dict] = {}
+        self.forming: dict[str, dict] = {}
+        self.ids: deque = deque(maxlen=2048)
+        self.stats: Counter = Counter()
+        self.state = "connecting"
+        self.pending: set[str] = set(STEPS)
+        self.acks: set[str] = set()
+        self.last_ping = 0
+        self.generation = 0
+        self.error: dict[str, str] = {}
+        self.limited = 0
+        self.handle = None
+        self.latest: dict[str, int] = {}
+        self.due: dict[str, float] = {}
+        self.retry: dict[str, float] = {}
+        self.disputed = False
+        self.rest = Market(httpx.Client(timeout=8), self.observe)
+
+    def observe(self, name, params, status, code, ms):
+        if status in (418, 429) or code == 100410:
+            self.limited = now() + 10000
+            self.stats["limits"] += 1
+
+    def start(self):
+        with self.lock:
+            if self.threads:
+                return False
+            path = os.path.realpath(self.db.engine.url.database)
+            self.handle = open(path + ".collector.lock", "a")
+            try:
+                fcntl.flock(self.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                self.handle.close()
+                return False
+            for item in self.db.read("SELECT body FROM snapshots"):
+                self.cache[item["name"]] = {**item, "cached": True}
+            for target in (self.socket_loop, self.schedule):
+                thread = threading.Thread(target=target, daemon=True)
+                self.threads.append(thread)
+                thread.start()
+            return True
+
+    def close(self):
+        self.stop.set()
+        if self.ws:
+            self.ws.close()
+        for thread in self.threads:
+            thread.join()
+        self.rest.client.close()
+        if self.handle:
+            self.handle.close()
+
+    def accept(self, raw):
+        if isinstance(raw, bytes):
+            if raw.startswith(b"\x1f\x8b"):
+                raw = gzip.GzipFile(fileobj=io.BytesIO(raw)).read(1048577)
+            if len(raw) > 1048576:
+                raise Invalid("oversize")
+            raw = raw.decode()
+        at = now()
+        if raw == "Ping":
+            assert self.ws is not None
+            self.ws.send("Pong")
+            self.last_ping = at
+            self.stats["heartbeat"] += 1
+            return
+        msg = json.loads(raw)
+        if not isinstance(msg, dict) or type(msg.get("code")) is not int or msg["code"] != 0:
+            raise Invalid("response")
+        key = msg.get("id")
+        if key is not None and not msg.get("data"):
+            if key not in TOPICS or key in self.acks:
+                raise Invalid("ack")
+            self.acks.add(key)
+            self.stats["acks"] += 1
+            return
+        channel = msg.get("dataType")
+        if channel not in self.acks:
+            raise Invalid("unsubscribed")
+        if channel == TOPIC:
+            decode(raw)
+            if not msg.get("data"):
+                raise Invalid("empty")
+            for t in msg["data"]:
+                number(t["q"])
+                tid = str(t["t"])
+                if not tid.isdigit():
+                    raise Invalid("id")
+                if tid in self.ids:
+                    self.stats["duplicates"] += 1
+                    continue
+                self.ids.append(tid)
+                self.publish("price", dict(symbol=SYMBOL, price=t["p"], time=t["T"]), t["T"], "WS")
+                self.stats["trades"] += 1
+        else:
+            i = channel.split("_")[-1]
+            if msg.get("s") != SYMBOL or not msg.get("data"):
+                raise Invalid("symbol")
+            for k in msg["data"]:
+                row = candle(
+                    i,
+                    dict(
+                        time=k["T"],
+                        open=k["o"],
+                        high=k["h"],
+                        low=k["l"],
+                        close=k["c"],
+                        volume=k["v"],
+                    ),
+                    at,
+                    "BingX WS",
+                )
+                if row["closed"]:
+                    continue
+                old = self.forming.get(i)
+                if old and old["time"] == row["time"]:
+                    if number(row["volume"], zero=True) < number(old["volume"], zero=True):
+                        raise Invalid("regression")
+                    if all(old[x] == row[x] for x in ("open", "high", "low", "close", "volume")):
+                        self.stats["duplicates"] += 1
+                self.forming[i] = row
+                self.stats[i] += 1
+
+    def socket_loop(self):
+        failures = 0
+        while not self.stop.is_set():
+            try:
+                with connect(URL, open_timeout=12, close_timeout=2) as ws:
+                    self.ws = ws
+                    self.generation += 1
+                    self.acks = set()
+                    self.forming = {}
+                    self.pending = set(STEPS)
+                    self.last_ping = 0
+                    started = now()
+                    self.state = "connecting"
+                    for key in TOPICS:
+                        ws.send(json.dumps(dict(id=key, dataType=key, reqType="sub")))
+                    while not self.stop.is_set():
+                        raw = ws.recv(timeout=20)
+                        try:
+                            self.accept(raw)
+                        except (ValueError, KeyError, TypeError, IndexError):
+                            self.stats["invalid"] += 1
+                        if now() - (self.last_ping or started) > 25000 or (
+                            len(self.acks) != len(TOPICS) and now() - started > 20000
+                        ):
+                            raise TimeoutError("heartbeat/ack")
+                        if len(self.acks) == len(TOPICS):
+                            self.state = "connected"
+                            if now() - started > 30000:
+                                failures = 0
+            except Exception as exc:
+                if self.stop.is_set():
+                    break
+                self.stats["disconnects"] += 1
+                self.pending = set(STEPS)
+                self.state = "reconnecting"
+                self.ws = None
+                try:
+                    self.db.event("disconnect", dict(reason=type(exc).__name__))
+                except Exception:
+                    self.stats["storage_errors"] += 1
+                failures += 1
+                self.stop.wait(min(60, 2 ** min(failures, 6)) + random.random())
+
+    def publish(self, name, data, t, source):
+        if self.cache.get(name, {}).get("time", 0) > t:
+            return
+        self.cache[name] = dict(
+            name=name, time=t, received=now(), source="BingX " + source, data=data, cached=False
+        )
+        self.error.pop(name, None)
+
+    def item(self, name):
+        x = self.cache.get(name)
+        if not x:
+            return dict(data=None, state="unavailable", reason=self.error.get(name, "等待首次采集"))
+        state = "stale" if x["cached"] else quality(now() - x["time"], TTL[name])
+        if name == "premiumIndex" and x["data"]["nextFundingTime"] <= now():
+            state = "stale"
+        return {**x, "state": state, "reason": self.error.get(name)}
+
+    def snapshot(self, name):
+        data = self.rest.get(
+            name, **({"limit": 10} if name in ("depth", "trades", "fundingRate") else {})
+        )
+        row = check_fields(name, data)
+        if name == "fundingRate":
+            with self.db.engine.begin() as c:
+                for r in data:
+                    self.db.save("funding", r["fundingTime"], r, c)
+        t = {"ticker": "closeTime", "price": "time", "depth": "T", "openInterest": "time"}.get(name)
+        stamp = timestamp(row[t], now()) if t else now()
+        if name == "trades":
+            stamp = max(x["time"] for x in data)
+        if name == "premiumIndex" and row.get("time"):
+            stamp = timestamp(row["time"], now())
+        if name == "openInterest":
+            data = None
+        item = dict(
+            name=name, time=stamp, received=now(), source="BingX REST", data=data, cached=False
+        )
+        if self.cache.get(name, {}).get("time", 0) <= stamp:
+            self.db.save("snapshots", name, item)
+            self.publish(name, data, stamp, "REST")
+
+    def reconcile(self, i):
+        gen = self.generation
+        step = STEPS[i]
+        before = boundary(i, now())
+        old = self.db.recent(i, before, 1)
+        if old and before - old[0]["time"] > step * 490:
+            left = old[0]["time"]
+            self.db.download(self.rest, i, left, left + step * 480)
+            return
+        size = 500 if not old else max(4, (before - old[0]["time"]) // step + 2)
+        rows = self.rest.get("klines", interval=i, limit=size)
+        at = now()
+        saved = self.db.ingest(self.rest, i, rows, at)
+        current = candle(i, max(rows, key=lambda x: x["time"]), at, "BingX REST")
+        if not current["closed"] and self.age(i) > 20000:
+            self.forming[i] = current
+        self.retry[i] = time.monotonic() + 2
+        if saved[-1]["end"] != before or (old and saved[0]["time"] > old[0]["time"]):
+            raise Invalid("gap")
+        with self.db.engine.connect() as conn:
+            self.disputed = bool(conn.exec_driver_sql("SELECT 1 FROM disputed LIMIT 1").first())
+        self.latest[i] = before
+        self.error.pop(i, None)
+        if gen == self.generation and self.state == "connected" and i in self.pending:
+            self.pending.discard(i)
+            self.stats["rechecked"] += 1
+
+    def age(self, i):
+        return now() - self.forming.get(i, {}).get("updated", 0)
+
+    def status(self):
+        price = self.item("price")
+        state = self.state
+        if now() < self.limited:
+            state = "limited"
+        elif state == "connected":
+            if self.pending:
+                state = "recovering"
+            elif self.disputed or any(
+                self.latest.get(i) != boundary(i, now()) or i in self.error for i in STEPS
+            ):
+                state = "gap"
+            elif any(self.age(i) > 30000 for i in STEPS) or now() - self.last_ping > 25000:
+                state = "stale"
+            elif (
+                any(self.forming.get(i, {}).get("source") != "BingX WS" for i in STEPS)
+                or price.get("source") != "BingX WS"
+            ):
+                state = "delayed"
+            else:
+                state = price["state"]
+        return dict(
+            state=state,
+            valid=state == "live",
+            connection=self.state,
+            asOf=now(),
+            lastPing=self.last_ping,
+            session=self.generation,
+            subscriptions=len(self.acks),
+            pending=sorted(self.pending),
+            errors=self.error.copy(),
+            stats=dict(self.stats),
+        )
+
+    def schedule(self):
+        while not self.stop.is_set():
+            name = ""
+            try:
+                at = time.monotonic()
+                needed = [
+                    i
+                    for i in STEPS
+                    if self.retry.get(i, 0) <= at
+                    and (
+                        self.latest.get(i) != boundary(i, now())
+                        or self.age(i) > 25000
+                        or (i in self.pending and self.state == "connected")
+                    )
+                ]
+                due = [k for k in PERIOD if self.due.get(k, 0) <= at]
+                if (
+                    self.item("price")["state"] not in ("live", "delayed")
+                    and self.due.get("price", 0) <= at
+                ):
+                    name = "price"
+                elif due and (not needed or self.stats["requests"] % 3 == 1):
+                    name = min(due, key=lambda k: self.due.get(k, 0))
+                elif needed:
+                    name = needed[0]
+                else:
+                    self.stop.wait(0.5)
+                    continue
+                self.stats["requests"] += 1
+                if name in STEPS:
+                    self.reconcile(name)
+                else:
+                    self.due[name] = at + PERIOD.get(name, 8)
+                    self.snapshot(name)
+                self.db.save("collector", "health", self.status())
+                if "price" in self.cache:
+                    self.db.save("snapshots", "price", self.cache["price"])
+            except Exception as exc:
+                self.error[name] = str(exc)[:60] if isinstance(exc, Invalid) else type(exc).__name__
+                self.retry[name] = time.monotonic() + 10
+                try:
+                    self.db.event("error", dict(name=name, reason=self.error[name]))
+                except Exception:
+                    self.stats["storage_errors"] += 1
+                self.stop.wait(1)

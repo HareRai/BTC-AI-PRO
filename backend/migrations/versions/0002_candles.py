@@ -14,9 +14,10 @@ def upgrade():
         sa.Column("symbol", sa.String(16), primary_key=True),
         sa.Column("interval", sa.String(4), primary_key=True),
         sa.Column("open_ms", sa.BigInteger, primary_key=True),
-        *[sa.Column(k, sa.Text, nullable=False) for k in (
-            "open", "high", "low", "close", "volume"
-        )],
+        *[
+            sa.Column(k, sa.Text, nullable=False)
+            for k in ("open", "high", "low", "close", "volume")
+        ],
         sa.Column("closed", sa.Boolean, nullable=False),
         sa.Column("received_ms", sa.BigInteger, nullable=False),
     )

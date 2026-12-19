@@ -9,7 +9,9 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from .market import Market, quote
+from .collector import Collector
+from .market import quote
+from .routes import router
 from .storage import database, record
 
 
@@ -63,43 +65,49 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             yield
             return
         engine = database()
-        stop = asyncio.Event()
-        with httpx.Client(timeout=6) as client:
-            market = Market(client)
+        collector = Collector(engine)
+        if not collector.start():
+            collector.close()
+            raise RuntimeError("collector already active")
+        app.state.collector = collector
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(collector.close)
+            engine.dispose()
 
-            async def monitor():
-                while not stop.is_set():
-                    await asyncio.to_thread(live.poll, market, engine)
-                    try:
-                        await asyncio.wait_for(stop.wait(), timeout=5 if live.latest else 15)
-                    except TimeoutError:
-                        pass
+    def active():
+        if feed is not None:
+            return live.snapshot()
+        x = api.state.collector.item("price")
+        if x["state"] not in ("live", "delayed"):
+            raise HTTPException(503, x["state"], headers={"Cache-Control": "no-store"})
+        return Ticker(**(quote(x["data"], now()) | {"received": x["received"]}))
 
-            task = asyncio.create_task(monitor())
-            try:
-                yield
-            finally:
-                stop.set()
-                await task
-                engine.dispose()
-
-    api = FastAPI(title="BTC AI Pro", version="0.1.0", lifespan=lifespan)
+    api = FastAPI(title="BTC AI Pro", version="0.2.0", lifespan=lifespan)
 
     @api.get("/health")
     def health(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "up", "version": "0.1.0"}
+        return {"status": "up", "version": "0.2.0"}
 
     @api.get("/ready")
     def ready(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "live", "time": live.snapshot().time}
+        return {"status": "live", "time": active().time}
 
     @api.get("/api/v1/market/ticker")
     def ticker(response: Response) -> Ticker:
         response.headers["Cache-Control"] = "no-store"
-        return live.snapshot()
+        return active()
 
+    @api.middleware("http")
+    async def no_cache(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    api.include_router(router)
     return api
 
 
