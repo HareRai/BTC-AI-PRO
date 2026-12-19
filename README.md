@@ -1,1 +1,53 @@
-# BTC-AI-PRO
+# BTC AI Pro · v0.1.0 第一阶段验收候选
+
+个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。当前版本提供最新成交价和连接状态。**不生成策略，不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
+
+## 从手机查看结果
+
+1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.1.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
+2. 查看 [验收记录](docs/acceptance/PHASE_01.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
+3. 如需独立安装的 APK，请按 [安卓构建指南](docs/APK_BUILD.md) 使用本人 Expo 账户的免费额度。CI 的调试编译只验证原生工程，不上传包或签名。真机验证请记录安卓版本、机型、测试时间、网络情况及步骤。
+
+## 后端本地启动
+
+建议 Python 3.12，以下命令从仓库根目录运行。可在允许连接 BingX 公开行情的开发环境执行。初始化无需云服务器或交易所账户。
+
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+生产所需 Python 包单独锁在 requirements.txt。默认 SQLite 文件为 backend/btc.db，使用 BTC_DB 环境变量可替换路径。启动时自动轮询最新成交价。刚启动时 /ready 可暂时返回 503。进程使用单 worker。见 [接口和调试](docs/API.md)、[架构](docs/ARCHITECTURE.md)。
+
+## 安卓开发
+
+Node 24.24.0、npm 11、Expo SDK 58。应用默认直接访问 BingX 官方 HTTPS 价格接口，便于独立验证。接入已部署的个人后端时，在 apps/mobile/.env 设置 EXPO_PUBLIC_API_URL 为 HTTPS 源站，重新启动打包器或重新构建。后端模式出错时不切换来源。
+
+```bash
+cd apps/mobile
+npm ci
+npm run check
+npm test
+npx expo install --check
+npm run export:android
+npm start
+```
+
+首页与行情页展示同一份最新成交价、数据时间、距今秒数及请求耗时。设置页显示连接方式和设备时区。分析、策略、回测为明确标记的未开放页面。正常行情约每 5 秒请求一次；故障时退避，切到后台取消请求。请开启系统自动时间。
+
+## 验证
+
+进入 backend 并激活虚拟环境后执行以下离线测试。测试数据只存在于 tests，CI 不依赖 BingX 的稳定性。
+
+```bash
+ruff check app tests migrations
+ruff format --check app tests migrations
+mypy app
+pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
+```
+
+手动真实探测见 [BingX 接口矩阵](docs/BINGX_API.md)。请勿在多个进程并发补数。部署与密钥边界见 [安全说明](SECURITY.md)。本版不包含常驻云监控、K 线图、历史缓存、通知、AI 或回测功能。

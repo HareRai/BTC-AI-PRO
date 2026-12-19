@@ -1,0 +1,12 @@
+{"utc":"2026-12-19T07:43:19.575412+00:00","name":"klines","params":{"interval":"1m","limit":6,"startTime":1797665460000,"endTime":1797665819999},"status":200,"code":100410,"ms":233}
+{"utc":"2026-12-19T07:44:05.050824+00:00","name":"klines","params":{"interval":"5m","limit":2,"startTime":1788825600000,"endTime":1788826199999},"status":200,"code":100410,"ms":225}
+{"utc":"2026-12-19T07:44:11.588102+00:00","name":"klines","params":{"interval":"5m","limit":2,"startTime":1794351000000,"endTime":1794351599999},"status":200,"code":100410,"ms":239}
+{"utc":"2026-12-19T07:44:14.071620+00:00","name":"klines","params":{"interval":"5m","limit":2,"startTime":1794351000000,"endTime":1794351599999},"status":200,"code":100410,"ms":238}
+{"utc":"2026-12-19T07:44:20.544600+00:00","name":"klines","params":{"interval":"5m","limit":2,"startTime":1793522100000,"endTime":1793522699999},"status":200,"code":100410,"ms":235}
+{"utc":"2026-12-19T07:45:11.108862+00:00","name":"klines","params":{"interval":"1h","limit":2,"startTime":1726941600000,"endTime":1726948799999},"status":200,"code":100410,"ms":238}
+{"utc":"2026-12-19T07:45:23.595581+00:00","name":"klines","params":{"interval":"1h","limit":2,"startTime":1714100400000,"endTime":1714107599999},"status":200,"code":100410,"ms":230}
+{"utc":"2026-12-19T07:45:26.596232+00:00","name":"klines","params":{"interval":"1h","limit":2,"startTime":1714100400000,"endTime":1714107599999},"status":200,"code":100410,"ms":228}
+{"utc":"2026-12-19T07:45:31.557952+00:00","name":"klines","params":{"interval":"1h","limit":2,"startTime":1714100400000,"endTime":1714107599999},"status":200,"code":100410,"ms":248}
+{"utc":"2026-12-19T07:45:31.558303+00:00","failed":"1h","error":"temporarily unavailable"}
+{"utc":"2026-12-19T07:46:02.030992+00:00","name":"klines","params":{"interval":"1w","limit":2,"startTime":1621209600000,"endTime":1622419199999},"status":200,"code":100410,"ms":216}
+{"utc":"2026-12-19T07:46:04.602184+00:00","name":"klines","params":{"interval":"1w","limit":2,"startTime":1621209600000,"endTime":1622419199999},"status":200,"code":100410,"ms":219}

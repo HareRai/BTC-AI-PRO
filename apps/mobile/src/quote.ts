@@ -30,6 +30,8 @@ export function parse(payload: unknown, direct: boolean, now: number): Tick {
     throw Error("数据来源异常");
   if (typeof data.time !== "number" || !fresh(data.time, now))
     throw Error("行情过期或设备时间异常");
+  if (typeof data.price !== "string" && typeof data.price !== "number")
+    throw Error("价格无效");
   const price = String(data.price);
   if (!/^\d{1,12}(\.\d{1,12})?$/.test(price) || Number(price) <= 0)
     throw Error("价格无效");

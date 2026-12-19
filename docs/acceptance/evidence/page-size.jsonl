@@ -1,0 +1,16 @@
+{"utc":"2026-12-19T07:54:23.771483+00:00","name":"klines","params":{"interval":"1m","limit":1440},"status":200,"code":0,"ms":4066}
+{"utc":"2026-12-19T07:54:23.776691+00:00","interval":"1m","requested":1440,"count":1440,"start":1797580500000,"end":1797666840000,"closed":1439}
+{"utc":"2026-12-19T07:54:24.213994+00:00","name":"klines","params":{"interval":"5m","limit":1000},"status":200,"code":0,"ms":437}
+{"utc":"2026-12-19T07:54:24.217441+00:00","interval":"5m","requested":1000,"count":1000,"start":1797366900000,"end":1797666600000,"closed":999}
+{"utc":"2026-12-19T07:54:26.746233+00:00","name":"klines","params":{"interval":"15m","limit":1000},"status":200,"code":0,"ms":469}
+{"utc":"2026-12-19T07:54:26.750137+00:00","interval":"15m","requested":1000,"count":1000,"start":1796767200000,"end":1797666300000,"closed":999}
+{"utc":"2026-12-19T07:54:29.257054+00:00","name":"klines","params":{"interval":"30m","limit":1000},"status":200,"code":0,"ms":480}
+{"utc":"2026-12-19T07:54:29.261419+00:00","interval":"30m","requested":1000,"count":1000,"start":1795867200000,"end":1797665400000,"closed":999}
+{"utc":"2026-12-19T07:54:31.796854+00:00","name":"klines","params":{"interval":"1h","limit":1000},"status":200,"code":0,"ms":517}
+{"utc":"2026-12-19T07:54:31.801858+00:00","interval":"1h","requested":1000,"count":1000,"start":1794067200000,"end":1797663600000,"closed":999}
+{"utc":"2026-12-19T07:54:34.045235+00:00","name":"klines","params":{"interval":"4h","limit":1000},"status":200,"code":0,"ms":265}
+{"utc":"2026-12-19T07:54:34.048697+00:00","interval":"4h","requested":1000,"count":1000,"start":1783267200000,"end":1797652800000,"closed":999}
+{"utc":"2026-12-19T07:54:36.750689+00:00","name":"klines","params":{"interval":"1d","limit":1000},"status":200,"code":0,"ms":470}
+{"utc":"2026-12-19T07:54:36.755263+00:00","interval":"1d","requested":1000,"count":1000,"start":1711324800000,"end":1797638400000,"closed":999}
+{"utc":"2026-12-19T07:54:39.044390+00:00","name":"klines","params":{"interval":"1w","limit":1000},"status":200,"code":0,"ms":263}
+{"utc":"2026-12-19T07:54:39.045556+00:00","interval":"1w","requested":1000,"count":342,"start":1590969600000,"end":1797206400000,"closed":341}

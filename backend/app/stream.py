@@ -17,17 +17,21 @@ TOPIC = "BTC-USDT@trade"
 
 def decode(raw):
     if isinstance(raw, bytes):
-        raw = gzip.decompress(raw).decode()
+        if raw.startswith(b"\x1f\x8b"):
+            raw = gzip.decompress(raw)
+        raw = raw.decode()
     if raw == "Ping":
         return "heartbeat"
     obj = json.loads(raw)
-    if not isinstance(obj, dict) or obj.get("code") != 0:
+    if not isinstance(obj, dict) or type(obj.get("code")) is not int or obj["code"] != 0:
         raise ValueError("subscription error")
     if obj.get("id") == "phase1" and not obj.get("data"):
         return "ack"
     if obj.get("dataType") != TOPIC or not isinstance(obj.get("data"), list) or not obj["data"]:
         raise ValueError("unexpected topic or empty data")
     for tick in obj["data"]:
+        if type(tick["T"]) is not int or isinstance(tick["p"], bool):
+            raise ValueError("invalid trade type")
         if tick["s"] != "BTC-USDT" or not math.isfinite(float(tick["p"])) or float(tick["p"]) <= 0:
             raise ValueError("invalid trade")
         if not -5 <= time.time() - tick["T"] / 1000 <= 30:
@@ -64,6 +68,8 @@ def run(seconds, drills=0, dial=connect):
                     if kind == "heartbeat":
                         ws.send("Pong")
                     if kind == "ack":
+                        if acknowledged:
+                            raise ValueError("duplicate acknowledgement")
                         acknowledged = True
                         report("subscribed")
                     if kind == "trade":
@@ -97,6 +103,13 @@ def run(seconds, drills=0, dial=connect):
 
 
 if __name__ == "__main__":
-    result = run(int(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 0)
-    if result["errors"] or not all(result[k] for k in ("ack", "heartbeat", "trade")):
+    drills = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    result = run(int(sys.argv[1]), drills)
+    if (
+        result["errors"]
+        or not result["heartbeat"]
+        or result["drills"] != drills
+        or result["ack"] != drills + 1
+        or result["trade"] <= drills
+    ):
         sys.exit(1)

@@ -268,3 +268,14 @@ def test_audit_paging(monkeypatch):
     m.get.side_effect = get
     assert audit.sample(m, "1m") == NOW
     audit.history(m, "1m", NOW)
+
+
+def test_bad_frames():
+    assert stream.decode(b"Ping") == "heartbeat"
+    for code in (False, None, 100410):
+        with pytest.raises(ValueError):
+            stream.decode(json.dumps({"code": code, "id": "phase1"}))
+    with pytest.raises(ValueError):
+        stream.decode(
+            json.dumps({"code": 0, "dataType": stream.TOPIC, "data": [{"T": "bad", "p": True}]})
+        )

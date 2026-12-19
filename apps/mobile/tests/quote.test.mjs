@@ -36,7 +36,7 @@ test("public origin only", () => {
 });
 
 test("preserve high precision strings and reject malformed values", () => {
-  for (const price of ["", "0.0", "-1", "2e3", "123,456", true, " 1 "]) {
+  for (const price of ["", "0.0", "-1", "2e3", "123,456", true, [1], " 1 "]) {
     assert.throws(() =>
       parse({ code: 0, data: { ...data, price } }, true, now),
     );
