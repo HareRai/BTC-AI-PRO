@@ -65,7 +65,6 @@ class Collector:
         self.latest: dict[str, int] = {}
         self.due: dict[str, float] = {}
         self.retry: dict[str, float] = {}
-        self.disputed = False
         self.rest = Market(httpx.Client(timeout=8), self.observe)
 
     def observe(self, name, params, status, code, ms):
@@ -267,17 +266,29 @@ class Collector:
             self.db.download(self.rest, i, left, left + step * 480)
             return
         size = 500 if not old else max(4, (before - old[0]["time"]) // step + 2)
-        rows = self.rest.get("klines", interval=i, limit=size)
-        at = now()
-        saved = self.db.ingest(self.rest, i, rows, at)
+        # Retry the entire page once if this HTTP attempt straddled a close.
+        # Never commit even a prefix of a page until its tail and overlap agree.
+        for attempt in range(2):
+            rows, requested, at = self.db.fetch(self.rest, i, limit=size)
+            before = boundary(i, at)
+            if boundary(i, requested) == before:
+                break
+            self.db.event("crossed_close", dict(i=i, requested=requested, received=at, end=before))
+            if attempt:
+                raise Invalid("repeated boundary crossing")
+        self.db.ingest(
+            self.rest,
+            i,
+            rows,
+            at,
+            requested=requested,
+            expected_end=before,
+            overlap=old[0]["time"] if old else None,
+        )
         current = candle(i, max(rows, key=lambda x: x["time"]), at, "BingX REST")
         if not current["closed"] and self.age(i) > 20000:
             self.forming[i] = current
         self.retry[i] = time.monotonic() + 2
-        if saved[-1]["end"] != before or (old and saved[0]["time"] > old[0]["time"]):
-            raise Invalid("gap")
-        with self.db.engine.connect() as conn:
-            self.disputed = bool(conn.exec_driver_sql("SELECT 1 FROM disputed LIMIT 1").first())
         self.latest[i] = before
         self.error.pop(i, None)
         if gen == self.generation and self.state == "connected" and i in self.pending:
@@ -288,6 +299,7 @@ class Collector:
         return now() - self.forming.get(i, {}).get("updated", 0)
 
     def status(self):
+        disputed = self.db.disputed_intervals()
         price = self.item("price")
         state = self.state
         if now() < self.limited:
@@ -295,7 +307,7 @@ class Collector:
         elif state == "connected":
             if self.pending:
                 state = "recovering"
-            elif self.disputed or any(
+            elif disputed or any(
                 self.latest.get(i) != boundary(i, now()) or i in self.error for i in STEPS
             ):
                 state = "gap"
@@ -311,6 +323,7 @@ class Collector:
         return dict(
             state=state,
             valid=state == "live",
+            disputedIntervals=disputed,
             connection=self.state,
             asOf=now(),
             lastPing=self.last_ping,

@@ -118,6 +118,20 @@ function Series({ period }: { period: Interval }) {
           ctrl,
         );
         if (id !== generation) return;
+        if (
+          body.disputed?.length ||
+          body.quality.disputedIntervals?.includes(period)
+        ) {
+          previous?.abort();
+          first = 0;
+          recent = [];
+          send("reset");
+          synced.current = "";
+          history("");
+          problem = true;
+          status("该周期存在争议 K 线 · 暂停显示，等待复核");
+          return;
+        }
         const data: unknown[] = full ? body.history : body.closed;
         if (!data.length) throw Error("尚无已确认历史");
         const rows = data.map(parse);
@@ -198,6 +212,10 @@ function Series({ period }: { period: Interval }) {
           ctrl,
         );
         if (id !== generation || ctrl.signal.aborted) return;
+        if (body.disputed?.length || body.window?.pending?.length) {
+          history("历史记录仍待核实，已停止加载");
+          return;
+        }
         const rows: ReturnType<typeof parse>[] = body.history.map(parse);
         validate(rows);
         if (rows.length) {

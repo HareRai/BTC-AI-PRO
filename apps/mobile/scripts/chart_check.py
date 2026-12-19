@@ -81,8 +81,20 @@ with sync_playwright() as pw:
         zoom = page.evaluate("chart.timeScale().getVisibleLogicalRange()")
         assert abs((after["to"] - after["from"]) - (zoom["to"] - zoom["from"])) > 1
         page.evaluate("renderBars('home',[])")
+        page.evaluate("renderBars('reset',[])")
+        assert page.evaluate(
+            "!price.data().length && !volume.data().length && !selected"
+        )
+        assert page.locator("#info").text_content() == "等待 K 线"
         assert not errors, errors
-        report(width=width, periods=len(data), drag=True, wheel=True, crosshair=True)
+        report(
+            cleared=True,
+            width=width,
+            periods=len(data),
+            drag=True,
+            wheel=True,
+            crosshair=True,
+        )
     t = time.monotonic()
     count = 0
     while time.monotonic() - t < duration:

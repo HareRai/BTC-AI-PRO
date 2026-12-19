@@ -71,3 +71,17 @@ try:
     log("pass")
 finally:
     c.close()
+
+# Freeze evidence after disconnect so the audit cannot race another write.
+with engine.connect() as conn:
+    for interval, count, invalid in conn.exec_driver_sql("""
+        SELECT interval,count(*),sum(requested_ms IS NULL OR requested_ms<end_ms
+          OR received_ms<requested_ms OR quality!='confirmed')
+        FROM market_candles GROUP BY interval ORDER BY interval"""):
+        print(json.dumps(dict(checked=interval, count=count, invalid=invalid)), flush=True)
+        assert not invalid
+    for stamp, kind, body in conn.exec_driver_sql("SELECT at,kind,body FROM events ORDER BY id"):
+        print(json.dumps(dict(utcMs=stamp, kind=kind, detail=json.loads(body))), flush=True)
+    for t, requested, received in conn.exec_driver_sql("""SELECT end_ms,requested_ms,received_ms
+       FROM market_candles WHERE interval='1m' ORDER BY open_ms DESC LIMIT 32"""):
+        print(json.dumps(dict(end=t, requested=requested, received=received)), flush=True)

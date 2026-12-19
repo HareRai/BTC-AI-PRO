@@ -107,6 +107,7 @@
         scale.scrollToRealTime();
         return;
       }
+      if (op === "reset") selected = null;
       if (op === "update") {
         for (const r of batch) {
           const last = rows.at(-1);

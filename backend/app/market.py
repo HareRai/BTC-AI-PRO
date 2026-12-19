@@ -106,6 +106,7 @@ class Market:
         self.next_call = 0.0
 
     def get(self, name: str, **params: Any) -> Any:
+        _timing: dict[str, int] | None = params.pop("_timing", None)
         path = PATHS[name]
         with self.lock:
             for attempt in range(3):
@@ -116,7 +117,12 @@ class Market:
                 status = code = None
                 cooldown = 0
                 try:
+                    # Measure the actual attempt after lock, pacing and any retries.
+                    if _timing is not None:
+                        _timing["requested"] = time.time_ns() // 1_000_000
                     response = self.client.get(BASE + path, params={**params, "symbol": SYMBOL})
+                    if _timing is not None:
+                        _timing["received"] = time.time_ns() // 1_000_000
                     status = response.status_code
                     if status in (418, 429, 503):
                         raw = response.headers.get("Retry-After", "")

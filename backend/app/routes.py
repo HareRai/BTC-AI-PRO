@@ -78,9 +78,12 @@ def coverage(request: Request, interval: str):
 @router.get("/latest")
 def latest(request: Request, interval: str):
     c = service(request)
+    rows, window, _ = c.db.page(period(interval), now(), 2)
     return dict(
-        forming=extra(c, period(interval)),
-        closed=c.db.recent(interval, now(), 2),
+        forming=extra(c, interval),
+        closed=rows,
+        window=window,
+        disputed=window["disputed"],
         quality=c.status(),
     )
 
@@ -93,11 +96,13 @@ def candles(
     limit: int = Query(120, ge=1, le=500),
 ):
     c = service(request)
-    rows = c.db.recent(period(interval), before, limit)
+    rows, window, cursor = c.db.page(period(interval), before, limit)
     return dict(
         history=rows,
         forming=extra(c, interval) if before > now() else None,
-        gaps=c.db.coverage(interval, rows[0]["time"], rows[-1]["end"])["gaps"] if rows else [],
-        next=rows[0]["time"] if len(rows) == limit else None,
+        window=window,
+        gaps=window["gaps"],
+        disputed=window["disputed"],
+        next=cursor,
         quality=c.status(),
     )

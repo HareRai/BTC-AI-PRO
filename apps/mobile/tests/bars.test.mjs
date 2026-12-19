@@ -5,6 +5,8 @@ const fixture = {
   symbol: "BTC-USDT",
   time: 1740000000000,
   end: 1740000060000,
+  requested: 1740000060001,
+  updated: 1740000060002,
   interval: "1m",
   open: "2",
   high: "3",
@@ -42,7 +44,14 @@ test("all eight intervals obey UTC boundaries and reject old periods", () => {
     const step = minutes * 60000,
       offset = period === "1w" ? 345600000 : 0;
     const time = Math.floor((fixture.time - offset) / step) * step + offset;
-    const row = { ...fixture, interval: period, time, end: time + step };
+    const row = {
+      ...fixture,
+      interval: period,
+      time,
+      end: time + step,
+      requested: time + step,
+      updated: time + step + 1,
+    };
     assert.equal(parseBar(row, period, step).time, time / 1000);
     assert.throws(() =>
       parseBar({ ...row, time: time + 1, end: time + step + 1 }, period, step),
@@ -57,4 +66,15 @@ test("closed price and volume revisions require refresh but forming updates do n
   assert.ok(revised([r], [{ ...r, volume: 12 }]));
   assert.ok(!revised([{ ...r, closed: false }], [{ ...r, close: 2 }]));
   assert.ok(!revised([r], [r]));
+});
+
+test("reject unproven, disputed and crossed-close history", () => {
+  for (const diff of [
+    { requested: fixture.end - 1 },
+    { requested: undefined },
+    { updated: fixture.end },
+    { quality: "disputed" },
+    { quality: "pending" },
+  ])
+    assert.throws(() => parseBar({ ...fixture, ...diff }, "1m", 60000));
 });

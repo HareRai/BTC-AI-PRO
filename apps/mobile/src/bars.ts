@@ -24,6 +24,11 @@ export function parseBar(raw: unknown, interval: string, step: number) {
     (time - (interval === "1w" ? 345600000 : 0)) % step ||
     x.end !== time + step ||
     typeof x.closed !== "boolean" ||
+    (x.closed &&
+      (!Number.isSafeInteger(x.requested) ||
+        !Number.isSafeInteger(x.updated) ||
+        Number(x.requested) < time + step ||
+        Number(x.updated) < Number(x.requested))) ||
     low <= 0 ||
     low > Math.min(open, close) ||
     high < Math.max(open, close) ||
