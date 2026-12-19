@@ -10,7 +10,7 @@ const mint = "#75E9CB",
   white = "#F1F6FC",
   muted = "#A7B7CA",
   amber = "#FFBA72";
-function Page({ title, children }: { title: string; children: ReactNode }) {
+export function Page({ title, children }: { title: string; children: ReactNode }) {
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
@@ -21,7 +21,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
           <Text style={s.brand}>
             BTC <Text style={{ color: mint }}>AI PRO</Text>
           </Text>
-          <Text style={s.note}>v0.2.0</Text>
+          <Text style={s.note}>v0.3.0</Text>
         </View>
         <Text style={s.title}>{title}</Text>
         {children}

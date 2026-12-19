@@ -64,13 +64,117 @@
       wickDownColor: down,
       borderVisible: false,
     });
-    const volume = chart.addSeries(lib.HistogramSeries, {
-      priceScaleId: "vol",
-      priceFormat: { type: "volume" },
-    });
-    volume
-      .priceScale()
-      .applyOptions({ scaleMargins: { top: 0.81, bottom: 0 } });
+    const volume = chart.addSeries(
+      lib.HistogramSeries,
+      {
+        priceScaleId: "right",
+        priceFormat: { type: "volume" },
+      },
+      1,
+    );
+    chart.panes()[1].setHeight(90);
+    const pins = lib.createSeriesMarkers(price, []);
+    let overlay = null,
+      plots = [],
+      bands = [];
+    function clearLayers() {
+      pins.setMarkers([]);
+      plots.forEach((x) => chart.removeSeries(x));
+      bands.forEach((x) => price.removePriceLine(x));
+      plots = [];
+      bands = [];
+      volume.applyOptions({ visible: true });
+    }
+    function draw() {
+      clearLayers();
+      if (!overlay) return;
+      const { points, layers, pane, markers, zones, ma } = overlay;
+      const closed = new Map(
+        rows.filter((r) => r.closed).map((r) => [r.time, r]),
+      );
+      const subset = points.filter((q) => closed.has(q.time / 1000));
+      if (
+        !subset.length ||
+        subset.at(-1).time / 1000 !== [...closed.keys()].at(-1) ||
+        subset.some(
+          (q) =>
+            closed.get(q.time / 1000).close !== q.close ||
+            closed.get(q.time / 1000).volume !== q.volume,
+        )
+      ) {
+        document.querySelector("#info").textContent =
+          "图层与行情时间或数值不一致 · 暂停图层";
+        return;
+      }
+      function plot(key, color, idx = 0) {
+        const line = chart.addSeries(
+          lib.LineSeries,
+          {
+            title: key,
+            color,
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+          },
+          idx,
+        );
+        plots.push(line);
+        line.setData(
+          subset.map((q) =>
+            q[key] == null
+              ? { time: q.time / 1000 }
+              : { time: q.time / 1000, value: q[key] },
+          ),
+        );
+      }
+      if (layers.includes("SMA")) plot("sma" + ma, "#eebb63");
+      if (layers.includes("EMA"))
+        plot("ema" + (ma === 20 ? 21 : ma), "#6edfff");
+      if (layers.includes("布林带"))
+        ["bbHigh", "bbMid", "bbLow"].forEach((k) => plot(k, "#a899fa"));
+      if (layers.includes("Supertrend")) plot("supertrend", "#ff88ba");
+      if (layers.includes("VWAP")) plot("vwap", "#96ecbe");
+      if (layers.includes("区域"))
+        for (const [lo, hi, j] of zones)
+          for (const value of [lo, hi])
+            bands.push(
+              price.createPriceLine({
+                price: value,
+                title: j ? "当前阻力" : "当前支撑",
+                color: j ? down : up,
+                lineWidth: 1,
+                lineStyle: 2,
+              }),
+            );
+      pins.setMarkers(
+        markers
+          .filter(
+            ([t, _, d]) =>
+              closed.has(t) && layers.includes(d ? "背离" : "结构"),
+          )
+          .sort((a, b) => a[0] - b[0])
+          .map(([time, text, d]) => ({
+            time,
+            text,
+            position: d ? "belowBar" : "aboveBar",
+            color: d ? "#eebb63" : "#6edfff",
+            shape: "circle",
+            size: 0.4,
+          })),
+      );
+      if (pane !== "成交量") {
+        volume.applyOptions({ visible: false });
+        plot(pane.toLowerCase(), "#6edfff", 1);
+        if (pane === "MACD") {
+          plot("signal", "#eebb63", 1);
+          plot("hist", "#b9a4ff", 1);
+        }
+      }
+    }
+    window.layers = (payload) => {
+      overlay = payload;
+      draw();
+    };
     let rows = [],
       selected = null;
     function describe(r) {
@@ -130,6 +234,7 @@
         else scale.scrollToRealTime();
       }
       if (!selected) describe(rows.at(-1));
+      if (overlay && (op !== "update" || batch.some((r) => r.closed))) draw();
     };
   </script>
 </html>

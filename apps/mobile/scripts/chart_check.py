@@ -54,6 +54,67 @@ with sync_playwright() as pw:
     )
     duration = int(sys.argv[2]) if len(sys.argv) > 2 else 0
     data = history(sys.argv[1])
+    if len(sys.argv) > 3:
+        import subprocess
+
+        # Use the same mobile sanitization code and server outputs as the app.
+        payloads = json.loads(
+            subprocess.check_output(
+                [
+                    "node",
+                    "--experimental-strip-types",
+                    "--input-type=module",
+                    "-e",
+                    """import {layerData} from './src/layers.ts';
+import fs from 'node:fs';
+const frames=JSON.parse(fs.readFileSync(process.argv[1]));
+console.log(JSON.stringify(Object.fromEntries(Object.entries(frames).map(([i,f])=>[i,layerData(f)]))));""",
+                    sys.argv[3],
+                ]
+            )
+        )
+        for interval, payload in payloads.items():
+            end = payload["points"][-1]["time"] // 1000
+            sample = [r for r in data[interval] if r["time"] <= end][-120:]
+            page.evaluate("r=>renderBars('reset',r)", sample)
+            for pane, count in (
+                ("MACD", 10),
+                ("RSI", 8),
+                ("ATR", 8),
+                ("ADX", 8),
+                ("OBV", 8),
+                ("成交量", 7),
+            ):
+                payload.update(
+                    ma=50,
+                    pane=pane,
+                    layers=[
+                        "SMA",
+                        "EMA",
+                        "布林带",
+                        "VWAP",
+                        "Supertrend",
+                        "区域",
+                        "结构",
+                        "背离",
+                    ],
+                )
+                page.evaluate("x=>window.layers(x)", payload)
+                assert page.evaluate("plots.length") == count
+                assert page.evaluate("bands.length") == 2 * len(payload["zones"])
+                assert (
+                    page.evaluate("plots[0].data().at(-1).value")
+                    == payload["points"][-1]["sma50"]
+                )
+                assert page.evaluate("pins.markers().length") == sum(
+                    t >= sample[0]["time"] for t, _, _ in payload["markers"]
+                )
+            page.evaluate("x=>{x.points.at(-1).close+=1;window.layers(x)}", payload)
+            assert page.evaluate(
+                "plots.length===0 && bands.length===0 && pins.markers().length===0"
+            )
+            page.evaluate("window.layers(null)")
+        report(overlays=True, panes=6, periods=len(payloads), mismatchCleared=True)
     session = page.context.new_cdp_session(page)
     for width in (320, 412, 640):
         page.set_viewport_size({"width": width, "height": 400})

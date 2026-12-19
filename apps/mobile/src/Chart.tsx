@@ -1,3 +1,5 @@
+import { layerData } from "./layers";
+import { useLayers } from "./useAnalysis";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
@@ -79,6 +81,27 @@ function Series({ period }: { period: Interval }) {
   const [loaded, setLoaded] = useState(false);
   const [epoch, retry] = useState(0);
   const [state, status] = useState("正在载入…");
+  const [layers, setLayers] = useState<string[]>([]);
+  const [pane, subchart] = useState("成交量");
+  const [ma, lengthMA] = useState(50);
+  const enabled = layers.length > 0 || pane !== "成交量";
+  const { data, error } = useLayers(period, enabled);
+  const active = state.startsWith("正常");
+  const [bad, flag] = useState(false);
+  useEffect(() => {
+    if (!loaded) return;
+    let payload = null;
+    try {
+      if (active && data?.analysis_validity && enabled)
+        payload = { ...layerData(data), layers, pane, ma };
+      flag(false);
+    } catch {
+      flag(true);
+    }
+    ref.current?.injectJavaScript(
+      "window.layers(" + JSON.stringify(payload) + ");true;",
+    );
+  }, [loaded, active, data, layers, pane, ma, enabled, epoch]);
   const synced = useRef("");
   const [older, history] = useState("");
   const load = useRef(() => {});
@@ -267,6 +290,72 @@ function Series({ period }: { period: Interval }) {
       >
         {state}
       </Text>
+      <View style={group}>
+        {[
+          "SMA",
+          "EMA",
+          "布林带",
+          "Supertrend",
+          "VWAP",
+          "区域",
+          "结构",
+          "背离",
+        ].map((x) => (
+          <Button
+            key={x}
+            text={x}
+            active={layers.includes(x)}
+            onPress={() =>
+              setLayers((a) =>
+                a.includes(x) ? a.filter((k) => k !== x) : [...a, x],
+              )
+            }
+          />
+        ))}
+      </View>
+      {(layers.includes("SMA") || layers.includes("EMA")) && (
+        <View style={group}>
+          {[20, 50, 100, 200].map((n) => (
+            <Button
+              key={n}
+              text={String(n)}
+              active={ma === n}
+              onPress={() => lengthMA(n)}
+            />
+          ))}
+        </View>
+      )}
+      <View style={group}>
+        {["成交量", "MACD", "RSI", "ADX", "ATR", "OBV"].map((x) => (
+          <Button
+            key={x}
+            text={x}
+            active={pane === x}
+            onPress={() => subchart(x)}
+          />
+        ))}
+      </View>
+      {enabled && (
+        <Text
+          style={{
+            color: active && data?.analysis_validity && !bad ? muted : warn,
+          }}
+        >
+          {bad
+            ? "图层数据异常"
+            : (error ??
+              (!active
+                ? "等待行情恢复"
+                : !data
+                  ? "正在核对…"
+                  : !data.analysis_validity
+                    ? data.analysis_reasons.join(" · ")
+                    : "仅已确认 · 缺值留空 · VWAP 为滚动20根近似值 · 区域为当前快照" +
+                      (ma === 20 && layers.includes("EMA")
+                        ? " · EMA 使用21期"
+                        : "")))}
+        </Text>
+      )}
       <View style={{ height: 400, marginHorizontal: -14 }}>
         <WebView<unknown>
           ref={ref}
