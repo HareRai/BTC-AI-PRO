@@ -1,13 +1,32 @@
-# v0.1.0 开发接口
+# v0.2.0 只读接口
 
-仅 GET。应用路由不需要也不接受交易凭据。FastAPI 的 /docs 与 /openapi.json 仅供开发。所有业务响应禁用缓存。时间字段是 Unix UTC 毫秒。
+服务只提供公共 BTC-USDT 永续行情。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。以下为 GET，未开放写入，不需要交易所身份信息。交互文档位于 /docs。
 
-| 路径 | 成功结果 | 失败行为 |
-| --- | --- | --- |
-| /health | status 为 up，version 为 0.1.0 | 只表示进程可响应 |
-| /ready | status 为 live，time 为最新有效交易所时间 | 503，含 detail |
-| /api/v1/market/ticker | symbol 固定 BTC-USDT，source 固定 BingX，price 为最新成交价十进制字符串（USDT/BTC），time 为交易所时间，received 为服务端收到并校验数据的时间 | 503，不附过期报价 |
+| 路径 | 含义 |
+| --- | --- |
+| /health | status=up、version=0.2.0，只检查进程 |
+| /ready | 最新成交有效时返回 status=live、time，未就绪或过期返回 HTTP 503 |
+| /api/v1/market/ticker | 兼容一期 symbol、source=BingX、price 正十进制字符串、time 成交时间、received 接收时间。超过 15 秒或未来超 5 秒拒绝返回 |
 
-detail 为 starting（尚无首次结果）、unavailable（上游异常或校验未通过）、storage（数据库写入异常）、stale（旧快照超过 15 秒或时钟偏差超过容忍值）。客户端应隐藏价格并显示原因。未来时间最多容忍 5 秒，需同步设备时钟。最新成交价不代表标记价、指数价或可成交报价。
+其余路径统一加前缀 /api/v1/market。周期 interval 必填，可取 1m、5m、15m、30m、1h、4h、1d、1w。
 
-本地检查使用 curl -i http://127.0.0.1:8000/health ，再检查 /ready 和 /api/v1/market/ticker。Android 真机访问自有后端须使用受控 HTTPS 源站；手机上的 localhost 指向手机自身。
+| 路径 | 内容 |
+| --- | --- |
+| /overview | symbol、quality、price、ticker（24h）、premiumIndex（标记价、指数价和费率）、interest |
+| /quality | state、valid、connection、asOf、lastPing、session、subscriptions、pending、errors、stats。成交可用不代表八周期已核验 |
+| /klines?interval=1m&limit=120 | history 升序、forming、gaps、next、quality。limit 为 1–500，默认 120。下页传 before=上一页 next，排除该开盘时间，范围 1500000000000–9000000000000。空页结束。历史页不带当前线 |
+| /latest?interval=1h | 最新两根归档 closed、当前 forming 或 null、quality |
+| /coverage?interval=1w | 本地归档 count、continuous、gaps 半开区间。无记录返回空数组，不能证明交易所无数据 |
+| /funding?limit=10 | current 同 premiumIndex，history 最近已下载结算记录按时间倒序，limit 为 1–100，historical=true。未回填全部历史 |
+| /open-interest | data 和 unit 为 null，state=unavailable 并有中文 reason |
+| /depth | 当前 REST 档位快照，最多请求 10 档，不维护逐笔增量 |
+| /trades | 最近 REST 成交列表，最多请求 10 条，不作逐笔历史 |
+
+有值的快照包含 name、source、time、received、state、cached、data、reason。价格的 WS 与 REST 来源见 overview。缺失时 data=null 并给出原因。业务异常采用 HTTP 状态和 detail，参数错误返回 422，服务未就绪返回 503。可降级的单项故障保留 200 及状态字段，不能仅凭 HTTP 200 认定有效。详见 [字段说明](MARKET_DATA.md)。
+
+本机示例
+
+```bash
+curl -i http://127.0.0.1:8000/ready
+curl 'http://127.0.0.1:8000/api/v1/market/klines?interval=15m&limit=50'
+```

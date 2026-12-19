@@ -1,6 +1,6 @@
 # BTC AI Pro 开发路线图
 
-2026-12-19 · 规划已批准 · 阶段一 v0.1.0 待验收
+2026-12-19 · 规划已批准 · 阶段一已验收 · 阶段二 v0.2.0 待复核
 
 范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。本次仅实施第一阶段，见 [验收记录](docs/acceptance/PHASE_01.md)。以下版本为目标里程碑，不表示已发布。
 
@@ -131,4 +131,4 @@
 - [BingX WebSocket 参考](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md) · [限流公告](https://bingx.com/en/support/articles/31103871611289)
 - [Expo APK 配置](https://docs.expo.dev/build-reference/apk/) · [Expo 价格](https://expo.dev/pricing) · [Railway 价格](https://railway.com/pricing)
 
-等待用户验收阶段一。未经明确授权，不进入阶段二。
+阶段一已通过，PR #3 合并于 19c11f4。阶段二[验收与限制](docs/acceptance/PHASE_02.md)待独立复核。阶段三尚未启动。

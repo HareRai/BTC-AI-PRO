@@ -1,0 +1,30 @@
+# SQLite 迁移和恢复
+
+在 backend 使用 Python 3.12，运行 Linux 单进程。BTC_DB 指向持久化本地路径，默认 btc.db。不要跨主机共享文件、提交数据库或把签名材料放进工作区。
+
+| 版本 | 数据结构 |
+| --- | --- |
+| 0001 | 一期 feed_health，保留原表 |
+| 0002 | market_candles 以 exchange、symbol、interval、open_ms 为主键。价格、量为文本，closed 标记时间资格，received_ms 为接收时间 |
+| 0003 | 新增 end_ms、quality，旧数据默认 pending。candles 视图只取本合约 confirmed 行。disputed 以周期和时间隔离争议。events 记录类型、时间、JSON 详情及类型时间索引 |
+| 0003 | snapshots、collector 按名称覆盖单个 JSON 快照，progress 按下载任务保存下个开盘时刻。funding 按结算时间去重，interest 保留为空，待单位核实 |
+
+每页批量写入与进度在同一事务提交。WS 活跃线仅在内存，价格快照随 REST 调度落盘，不承诺每笔成交持久化。SQLite WAL 文件不能在运行时只复制主文件。先停止服务，以下在已有库执行，首次空库直接运行 alembic upgrade head。
+
+```bash
+export BTC_DB=btc.db
+python - <<'PY'
+import os, sqlite3
+from pathlib import Path
+src=Path(os.environ["BTC_DB"]).resolve()
+dst=src.with_name(src.name+".backup")
+assert src.exists() and not dst.exists()
+with sqlite3.connect(src) as db, sqlite3.connect(dst) as out:
+    db.backup(out)
+    assert out.execute("PRAGMA integrity_check").fetchone()==("ok",)
+PY
+alembic upgrade head
+alembic current
+```
+
+恢复演练在独立路径进行，禁止直接覆盖运行库。用 sqlite3.Connection.backup 将备份恢复到新文件，切换 BTC_DB 指向新文件后检查 integrity_check、版本、表行数、各周期覆盖、争议及断点；只在副本上执行升级。确认新实例完成重查后再切换。downgrade 会移除数据或质量字段，不能用作保留历史的恢复手段。离线测试 test_resume 比较源库和恢复库的 K 线、进度、事件。

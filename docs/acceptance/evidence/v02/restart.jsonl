@@ -1,0 +1,23 @@
+{"utc":"2026-12-19T12:51:04.530198+00:00","table":"market_candles","restored":3839}
+{"utc":"2026-12-19T12:51:04.531065+00:00","table":"snapshots","restored":7}
+{"utc":"2026-12-19T12:51:04.531150+00:00","table":"funding","restored":10}
+{"utc":"2026-12-19T12:51:04.531188+00:00","table":"events","restored":2}
+{"utc":"2026-12-19T12:51:04.531218+00:00","table":"collector","restored":1}
+{"utc":"2026-12-19T12:51:04.531241+00:00","table":"progress","restored":0}
+{"utc":"2026-12-19T12:51:53.763833+00:00","restarted":{"state":"live","valid":true,"connection":"connected","asOf":1797684713762,"lastPing":1797684710770,"session":1,"subscriptions":9,"pending":[],"errors":{},"stats":{"requests":15,"acks":9,"trades":250,"5m":96,"1d":95,"30m":95,"15m":96,"1w":95,"1h":95,"4h":95,"1m":96,"rechecked":8,"heartbeat":8,"limits":2,"invalid":4}}}
+{"utc":"2026-12-19T12:51:53.768106+00:00","path":"/health","status":200,"state":null}
+{"utc":"2026-12-19T12:51:53.770929+00:00","path":"/ready","status":200,"state":null}
+{"utc":"2026-12-19T12:51:53.773376+00:00","path":"/api/v1/market/ticker","status":200,"state":null}
+{"utc":"2026-12-19T12:51:53.776254+00:00","path":"/api/v1/market/overview","status":200,"state":null}
+{"utc":"2026-12-19T12:51:53.779812+00:00","path":"/api/v1/market/funding","status":200,"state":null}
+{"utc":"2026-12-19T12:51:53.782466+00:00","path":"/api/v1/market/open-interest","status":200,"state":"unavailable"}
+{"utc":"2026-12-19T12:51:53.785235+00:00","path":"/api/v1/market/depth","status":200,"state":"live"}
+{"utc":"2026-12-19T12:51:53.788156+00:00","path":"/api/v1/market/trades","status":200,"state":"live"}
+{"utc":"2026-12-19T12:51:53.794693+00:00","interval":"1m","count":508,"continuous":[[1797654180000,1797684660000]],"gaps":[],"forming":1797684660000,"source":"BingX WS"}
+{"utc":"2026-12-19T12:51:53.801557+00:00","interval":"5m","count":501,"continuous":[[1797534300000,1797684600000]],"gaps":[],"forming":1797684600000,"source":"BingX WS"}
+{"utc":"2026-12-19T12:51:53.807215+00:00","interval":"15m","count":500,"continuous":[[1797234300000,1797684300000]],"gaps":[],"forming":1797684300000,"source":"BingX WS"}
+{"utc":"2026-12-19T12:51:53.813547+00:00","interval":"30m","count":499,"continuous":[[1796785200000,1797683400000]],"gaps":[],"forming":1797683400000,"source":"BingX WS"}
+{"utc":"2026-12-19T12:51:53.817729+00:00","interval":"1h","count":499,"continuous":[[1795885200000,1797681600000]],"gaps":[],"forming":1797681600000,"source":"BingX WS"}
+{"utc":"2026-12-19T12:51:53.822229+00:00","interval":"4h","count":499,"continuous":[[1790496000000,1797681600000]],"gaps":[],"forming":1797681600000,"source":"BingX WS"}
+{"utc":"2026-12-19T12:51:53.826102+00:00","interval":"1d","count":499,"continuous":[[1754524800000,1797638400000]],"gaps":[],"forming":1797638400000,"source":"BingX WS"}
+{"utc":"2026-12-19T12:51:53.829712+00:00","interval":"1w","count":341,"continuous":[[1590969600000,1797206400000]],"gaps":[],"forming":1797206400000,"source":"BingX WS"}
