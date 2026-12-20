@@ -1,4 +1,10 @@
-import { Pending } from "../src/view";
+import { Page } from "../src/view";
+import { StrategyList } from "../src/StrategyPanel";
+
 export default function Screen() {
-  return <Pending title="策略" info="第四阶段接入策略单和风险校验。" />;
+  return (
+    <Page title="策略中心">
+      <StrategyList />
+    </Page>
+  );
 }

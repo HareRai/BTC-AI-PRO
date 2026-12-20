@@ -1,0 +1,2 @@
+{"synthetic": true, "side": 1, "critical_conflict": false, "state": "已进入区间", "active": 1, "accepted_tampering": {"id": true, "anchor": true, "min_volume": true, "score": true, "warnings": true, "input_hash": true, "evidence": true}}
+{"synthetic": true, "side": -1, "critical_conflict": false, "state": "已进入区间", "active": 1, "accepted_tampering": {"id": true, "anchor": true, "min_volume": true, "score": true, "warnings": true, "input_hash": true, "evidence": true}}

@@ -1,0 +1,2 @@
+{"synthetic": true, "side": 1, "critical_conflict": false, "state": "已失效", "active": 0, "accepted_tampering": {"id": false, "anchor": false, "min_volume": false, "score": false, "warnings": false, "input_hash": false, "evidence": false}}
+{"synthetic": true, "side": -1, "critical_conflict": false, "state": "已失效", "active": 0, "accepted_tampering": {"id": false, "anchor": false, "min_volume": false, "score": false, "warnings": false, "input_hash": false, "evidence": false}}

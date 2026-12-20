@@ -115,6 +115,16 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(frames).map(([i,f])
                 assert page.evaluate("pins.markers().length") == sum(
                     t >= sample[0]["time"] for t, _, _ in payload["markers"]
                 )
+            # Synthetic overlay only, never a strategy published on archived data.
+            page.evaluate("""x=>{
+                x.layers.push("策略");
+                x.plan={prices:Array.from({length:9},(_,i)=>x.points.at(-1).close+i),
+                        expires:Date.now()+60000};
+                window.layers(x);
+            }""",payload)
+            assert page.evaluate("bands.length")==2*len(payload["zones"])+9
+            page.evaluate("overlay.plan.expires=0;draw()")
+            assert page.evaluate("bands.length")==2*len(payload["zones"])
             page.evaluate("x=>{x.points.at(-1).close+=1;window.layers(x)}", payload)
             assert page.evaluate(
                 "plots.length===0 && bands.length===0 && pins.markers().length===0"
@@ -150,7 +160,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(frames).map(([i,f])
             lateResponse=True,
             periodSwitch=True,
         )
-        report(overlays=True, panes=6, periods=len(payloads), mismatchCleared=True)
+        report(syntheticPlanLines=9, expiredHidden=True, overlays=True, panes=6, periods=len(payloads), mismatchCleared=True)
     session = page.context.new_cdp_session(page)
     for width in (320, 412, 640):
         page.set_viewport_size({"width": width, "height": 400})

@@ -8,6 +8,8 @@ type Area = {
 };
 type Point = Record<string, number | null>;
 export type Frame = {
+  algorithm_version?: string;
+  config_version?: string;
   timeframe: Interval;
   analysis_validity: boolean;
   data_quality: string;
