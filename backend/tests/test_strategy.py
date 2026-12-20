@@ -741,3 +741,202 @@ def test_monitor_preserves_conflicting_evidence(runner):
         q = dict(QUOTE, data=dict(QUOTE["data"], price=p["stop"]))
         s.monitor(sql, AT + 120000, True, q, [], None)
         assert records(sql, AT + 120000)[0]["state"] == "事件顺序不确定"
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_normal_close_reversal(runner, monkeypatch, side):
+    from check_phase4_guards import quote, window
+
+    s = runner
+    clock = AT - 6000
+    previous = window(clock, side)
+    current = window(AT, -side)
+    current["frames"]["5m"]["indicators"]["rvol"] = 0.8
+    assert not admit(current, AT) and not current["critical_conflict"]
+    for k in ("4h", "1h"):
+        old, new = previous["frames"][k], current["frames"][k]
+        assert old["trend"]["direction"] == side and new["trend"]["direction"] == -side
+        assert old["data_version"] != new["data_version"]
+        assert old["latest_confirmed_candle_time"] + STEPS[k] == new["latest_confirmed_candle_time"]
+    monkeypatch.setattr(service, "now", lambda: clock)
+    monkeypatch.setattr(api, "now", lambda: clock)
+    s.c.item = lambda k: quote(clock) if k == "price" else dict(state="stale")
+    s.contract = specification(clock)
+    s.configure(Profile(**(PARAM | dict(enabled=[NAMES[0]]))))
+    s.engine.run = lambda *args, **kw: previous if clock < AT else current
+    s.tick()
+    snapshot = json.loads(api.current(s).body)["active"][0]["snapshot"]
+    assert snapshot["revision"] == [0, 0] and snapshot["side"] == side
+    clock = AT
+    s.tick()
+    response = json.loads(api.current(s).body)
+    assert response["ready"] and not response["active"]
+    assert list(s.key[0][2:]) == snapshot["revision"]
+    detail = json.loads(api.detail(snapshot["id"], s).body)
+    assert detail["record"]["snapshot"] == snapshot
+    assert [e["state"] for e in detail["events"]] == ["已失效", "等待入场"]
+    assert "取消待入场计划" in detail["record"]["note"]
+    assert "主要趋势" in detail["record"]["note"]
+
+
+@pytest.mark.parametrize("j", range(6))
+@pytest.mark.parametrize("d", [-1, 1])
+def test_continuity_without_new_signal(runner, j, d):
+    from app.strategy.continuity import REASONS, invalidation
+    from app.strategy.validation import publication
+
+    s = runner
+    a = sample(j, d)
+    t = ticket(j, d)
+    publication(t, detect(a), a, P, DEFAULT, AT, QUOTE, RULE)
+    assert t["basis"]["version"] == DEFAULT.lifecycle[j]
+    f = a["frames"]
+    f["5m"]["indicators"]["rvol"] = 0.5
+    assert not any(x["confirmed"] for x in detect(a))
+    assert not invalidation(t, f, DEFAULT)
+    assert invalidation(dict(t, basis=dict(version="old")), f, DEFAULT)
+    s.analysis = a
+    m = f["15m"]
+    with s.db.begin() as conn:
+        sql = conn.exec_driver_sql
+        assert not publish(sql, t, [], P, AT)
+        original = records(sql, AT)[0]["snapshot"]
+        s.monitor(sql, AT + 1000, True, QUOTE, [], None)
+        assert records(sql, AT + 1000, active=True)[0]["state"] == "已进入区间"
+        if j in (0, 1):
+            for k in ("4h", "1h", "1d", "1w"):
+                f[k]["trend"]["direction"] = -d
+        elif j == 2:
+            m["indicators"]["close"] = t["basis"]["level"]
+        elif j == 3:
+            m["volatility"]["phase"] = "扩张"
+            assert invalidation(t, f, DEFAULT)
+            m["volatility"]["phase"] = "平稳"
+            m["indicators"]["close"] = t["basis"]["high"] + 1
+        elif j == 4:
+            m["divergences"][0]["status"] = "已失效"
+        else:
+            f["30m"]["trend"]["direction"] = 0
+        assert invalidation(t, f, DEFAULT) == REASONS[j]
+        s.monitor(sql, AT + 2000, True, QUOTE, [], None)
+        assert not records(sql, AT + 2000, active=True)
+        row = records(sql, AT + 2000)[0]
+        assert row["state"] == "已失效" and REASONS[j] in row["note"]
+        assert row["snapshot"] == original
+
+
+@pytest.mark.parametrize("d", [1, -1])
+def test_volume_and_observed_entry_preserved(runner, d):
+    from check_phase4_guards import BEFORE, quote, window
+
+    s = runner
+    old = window(BEFORE - 10000, d)
+    q = quote(BEFORE - 10000)
+    t = build(old, detect(old)[0], q, specification(q["time"]), q["time"], P, DEFAULT, {})
+    current = window(AT, d)
+    f = current["frames"]
+    with s.db.begin() as conn:
+        sql = conn.exec_driver_sql
+        assert not publish(sql, t, [], P, q["time"])
+        original = records(sql, AT)[0]["snapshot"]
+        s.analysis = old
+        s.monitor(sql, q["time"] + 1000, True, q, [], None)
+        s.analysis = current
+        f["5m"]["indicators"]["rvol"] = DEFAULT.rvol - 0.01
+        s.monitor(sql, AT, True, QUOTE, [], None)
+        assert records(sql, AT)[0]["state"] == "已进入区间"
+        f["5m"]["indicators"]["rvol"] = DEFAULT.rvol
+        s.monitor(sql, AT + 1000, True, QUOTE, [], None)
+        assert records(sql, AT + 1000)[0]["state"] == "入场条件满足"
+        s.analysis = window(AT, -d)
+        s.monitor(sql, AT + 2000, True, QUOTE, [], None)
+        row = records(sql, AT + 2000)[0]
+        assert "未推断成交或平仓" in row["note"]
+        assert row["snapshot"] == original and not records(sql, AT + 2000, active=True)
+        sequence = sql("SELECT state FROM strategy_event ORDER BY seq").scalars().all()
+        assert sequence == ["等待入场", "已进入区间", "入场条件满足", "已失效"]
+
+
+@pytest.mark.parametrize(
+    "field",
+    (
+        "id name side mode basis anchor min_volume condition algorithm config risk_version "
+        "analysis analysis_config input_hash inputs versions score warnings grade cancel signal "
+        "created next_check expires available market_time reason evidence funding validation "
+        "zone room stop_basis confirmation main"
+    ).split(),
+)
+def test_single_field_rejection(field):
+    from app.strategy.validation import PublicationError, publication
+
+    a = sample()
+    t = ticket()
+    signals = detect(a)
+    publication(t, signals, a, P, DEFAULT, AT, QUOTE, RULE)
+    mutations = dict(
+        id="f" * 64,
+        name=NAMES[1],
+        side=-1,
+        mode="限价区间",
+        anchor=t["anchor"] + 1,
+        min_volume=0,
+        inputs=dict(t["inputs"], **{"4h": "changed"}),
+        versions=dict(t["versions"], **{"1h": "changed"}),
+        score=dict(t["score"], total=100),
+        warnings=t["warnings"][1:],
+        signal=t["signal"] - 1,
+        basis=dict(version="trend-0"),
+    )
+    t[field] = mutations.get(field, "altered")
+    with pytest.raises(PublicationError) as error:
+        publication(t, signals, a, P, DEFAULT, AT, QUOTE, RULE)
+    assert error.value.detail["field"] == field
+    assert error.value.detail["blocking"] and error.value.detail["stage"] == "publication"
+
+
+def test_independent_nested_evidence_and_candidate():
+    from app.strategy.validation import PublicationError, publication
+
+    a = sample()
+    signals = detect(a)
+    t = ticket()
+    for path, value in (
+        (("score", "parts", 0, "points"), 0),
+        (("score", "parts", 3, "reason"), "changed"),
+        (("score", "parts", 1, "weight"), 0),
+        (("score", "parts", 2, "deduction"), 99),
+        (("evidence", "5m", "indicators", "rvol"), 0),
+        (("evidence", "4h", "available"), AT + 1),
+        (("warnings", 0), "changed"),
+        (("min_volume",), True),
+    ):
+        altered = deepcopy(t)
+        part = altered
+        for name in path[:-1]:
+            part = part[name]
+        part[path[-1]] = value
+        with pytest.raises(PublicationError) as error:
+            publication(altered, signals, a, P, DEFAULT, AT, QUOTE, RULE)
+        assert error.value.detail["field"] == path[0]
+    with pytest.raises(PublicationError, match="unexpected_field"):
+        publication(dict(t, published=AT), signals, a, P, DEFAULT, AT, QUOTE, RULE)
+    signals[0]["anchor"] = t["anchor"] = 49999
+    with pytest.raises(PublicationError, match="candidate_mismatch"):
+        publication(t, signals, a, P, DEFAULT, AT, QUOTE, RULE)
+
+
+def test_publication_block_exposed_without_persistence(runner, monkeypatch):
+    def corrupt(*args):
+        plan, reasons = choose(*args)
+        plan["id"] = "0" * 64
+        return plan, reasons
+
+    monkeypatch.setattr(service, "choose", corrupt)
+    runner.tick()
+    body = json.loads(api.current(runner).body)
+    assert not body["active"] and runner.stats["rejected"] == 1
+    assert body["blocks"][0] == dict(
+        stage="publication", code="field_mismatch", field="id", blocking=True
+    )
+    with runner.db.connect() as conn:
+        assert not records(conn.exec_driver_sql, AT)

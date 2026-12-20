@@ -59,6 +59,8 @@ def sample(label):
             },
             ends=s.analysis.get("timeframe_alignment"),
             assessed=s.observed,
+            publication_ready=s.summary()["ready"],
+            rejections=s.stats["rejected"],
             reasons=s.reasons,
             counters=dict(s.stats),
             ms=s.elapsed,
@@ -161,18 +163,27 @@ try:
     session = c.generation
     count = s.stats["assessments"]
     sample("drill_start")
+    rechecked = c.stats["rechecked"]
+    drill = time.monotonic()
     c.ws.socket.shutdown(socket.SHUT_RDWR)
     for _ in range(100):
         if not c.status()["valid"]:
             break
         time.sleep(0.05)
+    assert not c.status()["valid"]
     assert not s.summary()["ready"]
     sample("paused")
     ready(session + 1, count)
     sample("recovered")
     assert len(c.acks) == 9 and not c.pending and not c.db.disputed_intervals()
     assert not s.stats["exceptions"] and files() == sha
-    log("complete", session=c.generation, assessments=s.stats["assessments"])
+    assert c.stats["rechecked"] >= rechecked + len(STEPS)
+    log(
+        "complete",
+        session=c.generation,
+        assessments=s.stats["assessments"],
+        recovery_seconds=time.monotonic() - drill,
+    )
 except Exception as exc:
     log("failed", error=type(exc).__name__)
     raise

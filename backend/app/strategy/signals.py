@@ -7,6 +7,7 @@ from ..analysis.config import VERSION as ANALYSIS_VERSION
 from ..archive import boundary
 from ..market import STEPS, SYMBOL
 from .config import DEFAULT, MODES, NAMES
+from .continuity import basis
 
 
 def admit(a, at, p=DEFAULT, *, quality_only=False):
@@ -283,6 +284,7 @@ def detect(a, p=DEFAULT):
             found.append(
                 dict(
                     name=NAMES[j],
+                    basis=basis(j, f, d, z, other, p),
                     side=d,
                     mode=MODES[j],
                     anchor=x,

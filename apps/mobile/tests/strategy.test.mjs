@@ -263,3 +263,17 @@ test("candidates disappear on expiry, pause or stale observation", () => {
     { candidates: [{ ...item, confirmed: "false" }] },
   ]) assert.deepEqual(currentCandidates({ ...body, ...patch }, at), []);
 });
+
+test("invalidated plan loses overlay and copy even with matching original versions", () => {
+  const body = sample();
+  const row = currentRows(body, at)[0];
+  const draw = (rows) => lines(rows, "15m", "v1", "0.3.0", "old");
+  assert.equal(draw([row]).id, row.snapshot.id);
+  const history = { ...row, state: "已失效", updated: at + 1000 };
+  const fresh = { ...body, time: history.updated, active: [history] };
+  assert.equal(validRecord(history), true);
+  assert.deepEqual(currentRows(fresh, history.updated), []);
+  assert.equal(draw([history]), null);
+  assert.equal(draw(currentRows({ ...fresh, active: [] }, history.updated)), null);
+  assert.throws(() => copyText(history, history.updated), /计划不可用/);
+});

@@ -352,6 +352,8 @@ export function lines(
 ) {
   const t = rows.find(
     (x) =>
+      validRecord(x) &&
+      live.includes(x.state) &&
       x.snapshot.versions[period] === version &&
       x.snapshot.analysis === algorithm &&
       x.snapshot.analysis_config === config,

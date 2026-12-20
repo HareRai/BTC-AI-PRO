@@ -42,11 +42,21 @@ class Rules:
     multiples: tuple[float, ...] = (1.5, 2.25, 3.0)
     weights: tuple[int, ...] = WEIGHTS
     conflict: str = "观望"
-    revision: str = "2026-12-20.2"
+    revision: str = "2026-12-20.3"
+    lifecycle: tuple[str, ...] = (
+        "trend-1",
+        "pullback-1",
+        "breakout-1",
+        "range-1",
+        "reversal-1",
+        "consensus-1",
+    )
 
     def __post_init__(self):
         if (
-            len(self.weights) != 7
+            len(self.lifecycle) != len(NAMES)
+            or not all(self.lifecycle)
+            or len(self.weights) != 7
             or sum(self.weights) != 100
             or min(self.weights) < 0
             or len(self.ttl) != 6

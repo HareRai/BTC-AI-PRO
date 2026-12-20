@@ -1,10 +1,12 @@
+from copy import deepcopy
 from decimal import Decimal as D
 from decimal import localcontext
 
 from ..analysis.config import DEFAULT as ANALYSIS
 from ..analysis.service import fingerprint
 from ..market import STEPS, SYMBOL
-from .config import GATES, RISK_VERSION, VERSION, Profile, Rules, specification
+from .config import GATES, NAMES, RISK_VERSION, VERSION, Profile, Rules, specification
+from .continuity import REASONS
 from .risk import levels, scenario
 from .signals import admit, detect
 from .validation import verify
@@ -105,6 +107,7 @@ def build(a, s, quote, rules, at, profile: Profile, p: Rules, funding):
         name=s["name"],
         side=s["side"],
         mode=s["mode"],
+        basis=deepcopy(s["basis"]),
         status="等待入场",
         min_volume=p.rvol,
         anchor=s["anchor"],
@@ -118,7 +121,7 @@ def build(a, s, quote, rules, at, profile: Profile, p: Rules, funding):
         market_time=quote["time"],
         price=price,
         source=quote["source"],
-        funding=funding,
+        funding=deepcopy(funding),
         plan=plan,
         risk=r,
         score=grade,
@@ -129,10 +132,10 @@ def build(a, s, quote, rules, at, profile: Profile, p: Rules, funding):
         else "正常观察风险",
         validation="价格、成本、预算与数量已独立核对；未核验强平",
         warnings=risks,
-        cancel="超过允许偏离、结构破坏、版本修订、关键冲突或到期即取消",
+        cancel="超过允许偏离、版本修订、关键冲突、到期或" + REASONS[NAMES.index(s["name"])],
         reason=s["evidence"],
         condition=s["condition"],
-        zone=s["zone"],
+        zone=list(s["zone"]),
         room=s["room"],
         stop_basis=f"结构边界 {s['edge']} 外扩 {p.buffer} × ATR {s['atr']}",
         evidence={
@@ -156,7 +159,7 @@ def build(a, s, quote, rules, at, profile: Profile, p: Rules, funding):
         versions=versions,
         input_hash=fingerprint(hashes),
         inputs=hashes,
-        contract=rules,
+        contract=rules.copy(),
     )
 
 

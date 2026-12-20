@@ -9,11 +9,12 @@ from time import perf_counter
 from ..analysis.service import Engine, fingerprint
 from ..archive import boundary, now
 from .config import DEFAULT, NAMES, RISK_VERSION, Profile, contract
+from .continuity import invalidation
 from .engine import choose, market_check
-from .lifecycle import PAUSE, advance, observe
+from .lifecycle import PAUSE, PENDING, TERMINAL, advance, observe
 from .repository import dump, event, publish, records, watermark
 from .signals import admit, detect
-from .validation import publication
+from .validation import PublicationError, publication
 
 
 class Scheduler:
@@ -35,6 +36,7 @@ class Scheduler:
         self.reasons = ["等待首次行情"]
         self.observed = 0
         self.elapsed = 0.0
+        self.rejection: dict | None = None
         self.assessed = None
         self.generation = None
 
@@ -48,6 +50,7 @@ class Scheduler:
                 at = now()
                 for r in records(sql, at, active=True):
                     event(sql, r["snapshot"]["id"], at, "已失效", "风险设置变更")
+            self.rejection = None
             self.profile = profile
             self.assessed = None
             self.reasons = ["等待重新核验"]
@@ -137,6 +140,7 @@ class Scheduler:
                 ok = True
                 key = (self.key, self.profile)
                 if self.assessed != key:
+                    funding = self.funding(at)
                     ticket, reasons = choose(
                         a,
                         self.signals,
@@ -145,7 +149,7 @@ class Scheduler:
                         at,
                         self.profile,
                         self.p,
-                        self.funding(at),
+                        funding,
                     )
                 else:
                     reasons = self.reasons
@@ -181,6 +185,8 @@ class Scheduler:
                                 "启动或监控中断，期间时序未知",
                             )
                 self.monitor(sql, stamp, ok, quote, reasons, mark)
+                if not ok or key != self.assessed:
+                    self.rejection = None
                 if ok and key != self.assessed:
                     sql(
                         "INSERT OR IGNORE INTO strategy_config VALUES(?,?)",
@@ -205,24 +211,32 @@ class Scheduler:
                         )
                         self.stats["duplicates"] += int(not inserted.rowcount)
                     if ticket and mark:
-                        publication(
-                            ticket,
-                            self.signals,
-                            a,
-                            self.profile,
-                            self.p,
-                            stamp,
-                            current,
-                            self.contract,
-                        )
-                        ticket["revision"] = mark[2:]
-                        deny = publish(
-                            sql, ticket, records(sql, stamp, active=True), self.profile, stamp
-                        )
-                        if deny:
-                            reasons.append(deny)
+                        try:
+                            publication(
+                                ticket,
+                                self.signals,
+                                a,
+                                self.profile,
+                                self.p,
+                                stamp,
+                                current,
+                                self.contract,
+                                created=at,
+                                funding=funding,
+                            )
+                        except PublicationError as exc:
+                            self.rejection = exc.detail
+                            reasons.append(str(exc))
+                            self.stats["rejected"] += 1
                         else:
-                            self.stats["published"] += 1
+                            ticket["revision"] = mark[2:]
+                            deny = publish(
+                                sql, ticket, records(sql, stamp, active=True), self.profile, stamp
+                            )
+                            if deny:
+                                reasons.append(deny)
+                            else:
+                                self.stats["published"] += 1
             if ok:
                 self.assessed = key
             else:
@@ -279,20 +293,25 @@ class Scheduler:
                 x = D(str(quote["data"]["price"]))
                 minute = frames["1m"]["candles"][-1]
                 state = observe(t, prev, at, x, bar, minute, r["updated"])
-                m = frames["15m"]
-                if (
-                    t["name"] == "震荡区间"
-                    and (
-                        m["volatility"]["phase"] == "扩张"
-                        or m["market_structure"]["direction"] != 0
-                    )
-                ) or max(v["volatility"]["rank"] for v in frames.values()) * 100 >= float(
-                    self.profile.max_rank
-                ):
-                    state, note = "已失效", "市场环境不再符合限制"
+                reason = invalidation(t, frames, self.p)
+                rank = max(D(str(v["volatility"]["rank"])) for v in frames.values())
+                if rank * 100 >= self.profile.max_rank:
+                    reason = "超过用户波动上限"
+                if reason and state not in TERMINAL:
+                    if prev not in PENDING and state != prev:
+                        event(sql, t["id"], at, state, "失效时的行情观察，非成交")
+                        self.stats["events"] += 1
+                    state, note = "已失效", reason
+                if state == "已失效" and not reason:
+                    note = "价格越过偏离上限或止损边界"
                 if state == "事件顺序不确定":
                     note = "监控中断或多处触价，无法判定先后"
             if state != prev:
+                if state == "已失效":
+                    if prev in PENDING:
+                        note = "取消待入场计划 · " + note
+                    else:
+                        note = "停止后续观察，保留原事件，未推断成交或平仓 · " + note
                 event(sql, t["id"], at, state, note)
                 self.stats["events"] += 1
 
@@ -306,7 +325,7 @@ class Scheduler:
             and self.key == (current, self.p.version, boundary("1m", at), status["session"])
             and status["valid"]
             and 0 <= at - self.observed <= 10000
-            and self.assessed
+            and self.assessed == (self.key, self.profile)
             and self.contract
             and 0 <= at - self.contract["checked"] <= 3600000
             and 0 <= at - self.c.item("price")["time"] <= self.p.freshness
@@ -324,7 +343,8 @@ class Scheduler:
             if self.key and self.key[0] == current and status["valid"]
             else None,
             reasons=self.reasons or ([] if ready else ["等待行情复核"]),
-            blocks=[
+            blocks=([self.rejection] if self.rejection else [])
+            + [
                 dict(stage="strategy" if ready else "admission", reason=x, blocking=True)
                 for x in self.reasons
             ],

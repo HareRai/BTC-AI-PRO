@@ -30,6 +30,9 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip check
       - run: ruff check app tests migrations && ruff format --check app tests migrations
+      - name: Show formatting differences on failure
+        if: failure()
+        run: ruff format --diff app tests migrations
       - run: mypy app
       - run: alembic upgrade head
       - name: Backend coverage >= 90%
@@ -44,6 +47,10 @@ jobs:
           package-manager-cache: false
       - name: Backend-to-Android strategy snapshot contract (12 synthetic cases)
         run: PYTHONPATH=. python tests/check_device_contract.py
+      - name: Strategy publication, lifecycle and analysis regressions
+        run: |
+          PYTHONPATH=. python tests/check_phase4_guards.py
+          pytest -v tests/test_strategy.py tests/test_analysis.py
       - name: Reject sensitive file paths
         working-directory: .
         run: |
