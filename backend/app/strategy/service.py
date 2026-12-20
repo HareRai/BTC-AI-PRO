@@ -10,7 +10,7 @@ from ..analysis.service import Engine, fingerprint
 from ..archive import boundary, now
 from .config import DEFAULT, NAMES, RISK_VERSION, Profile, contract
 from .engine import choose, market_check
-from .lifecycle import PAUSE, advance
+from .lifecycle import PAUSE, advance, observe
 from .repository import dump, event, publish, records, watermark
 from .signals import admit, detect
 from .validation import publication
@@ -277,14 +277,8 @@ class Scheduler:
                 t["entered"] = r["updated"]
                 bar = {**f["candles"][-1], **f["indicators"], "trend": f["trend"]["direction"]}
                 x = D(str(quote["data"]["price"]))
-                state = advance(t, prev, at, x, x, bar)
-                # Full post-confirmation minute ranges may reveal multiple
-                # thresholds between samples. Never award a favorable ordering.
                 minute = frames["1m"]["candles"][-1]
-                if prev.startswith(("入场条件满足", "触及TP")) and minute["time"] >= r["updated"]:
-                    historical = advance(t, prev, at, D(str(minute["low"])), D(str(minute["high"])))
-                    if historical != prev:
-                        state = historical
+                state = observe(t, prev, at, x, bar, minute, r["updated"])
                 m = frames["15m"]
                 if (
                     t["name"] == "震荡区间"

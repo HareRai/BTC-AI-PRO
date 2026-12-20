@@ -38,6 +38,12 @@ jobs:
         run: coverage report --include='app/analysis/*' --precision=2 --fail-under=90
       - name: Strategy and risk coverage >= 95%
         run: coverage report --include='app/strategy/*' --precision=2 --fail-under=95
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Backend-to-Android strategy snapshot contract (12 synthetic cases)
+        run: PYTHONPATH=. python tests/check_device_contract.py
       - name: Reject sensitive file paths
         working-directory: .
         run: |

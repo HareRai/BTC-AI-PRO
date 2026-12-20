@@ -1,11 +1,11 @@
-# BTC AI Pro · v0.3.0 第三阶段开发分支
+# BTC AI Pro · v0.4.0 第四阶段开发分支
 
-个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。直连模式显示最新成交价，配置个人 HTTPS 后端后可用综合行情、八周期蜡烛图、历史归档及已确认行情分析。**不生成策略，不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
+个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。直连模式显示最新成交价，配置个人 HTTPS 后端后可用综合行情、八周期蜡烛图、历史归档及已确认行情分析；经专用 HTTPS 后端授权并完成风险配置后，可生成供手动参考的策略单。**不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
 
 ## 从手机查看结果
 
-1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.3.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
-2. 查看 [验收记录](docs/acceptance/PHASE_03.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
+1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.4.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
+2. 查看 [本阶段验收记录](docs/acceptance/PHASE_04.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
 3. 如需独立安装的 APK，请按 [安卓构建指南](docs/APK_BUILD.md) 使用本人 Expo 账户的免费额度。CI 的调试编译只验证原生工程，不上传包或签名。真机验证请记录安卓版本、机型、测试时间、网络情况及步骤。
 
 ## 后端本地启动
@@ -37,7 +37,7 @@ npm run export:android
 npm start
 ```
 
-首页与行情页展示同一份最新成交价、数据时间、距今秒数及请求耗时。设置页显示连接方式和设备时区。分析页需后端。策略和回测未开放。正常行情约每 5 秒请求一次；故障时退避，切到后台取消请求。请开启系统自动时间。
+首页与行情页展示同一份最新成交价、数据时间、距今秒数及请求耗时。设置页显示连接方式和设备时区。分析页需后端。策略页还需专用私有服务、设备凭据与风险设置；回测尚未开放。正常行情约每 5 秒请求一次；故障时退避，切到后台取消请求。请开启系统自动时间。
 
 ## 验证
 
@@ -47,8 +47,11 @@ npm start
 ruff check app tests migrations
 ruff format --check app tests migrations
 mypy app
-pytest -q --cov=app --cov-report=term-missing --cov-fail-under=85 --cov-precision=2
+pytest -q --cov=app --cov-report=term-missing --cov-fail-under=90 --cov-precision=2
 coverage report --include="app/analysis/*" --precision=2 --fail-under=90
+coverage report --include="app/strategy/*" --precision=2 --fail-under=95
+# Node 24；用 12 份合成快照验证后端到安卓解析契约
+PYTHONPATH=. python tests/check_device_contract.py
 ```
 
 手动真实探测见 [BingX 接口矩阵](docs/BINGX_API.md)。请勿在多个进程并发补数。部署与密钥边界见 [安全说明](SECURITY.md)。本版未部署服务器，没有通知、AI 或回测功能。
@@ -69,3 +72,11 @@ coverage report --include="app/analysis/*" --precision=2 --fail-under=90
 - [分析接口](docs/API.md) · [数据准入](docs/DATA_QUALITY.md) · [计算引擎](docs/ANALYSIS_ENGINE.md)
 - [公式](docs/INDICATORS.md) · [参数](docs/ANALYSIS_CONFIG.md) · [结构](docs/MARKET_STRUCTURE.md) · [多周期](docs/MULTI_TIMEFRAME.md)
 - [第三阶段测试和限制](docs/acceptance/PHASE_03.md)
+
+## 第四阶段（PR #7，未验收）
+
+- 先停服并备份，执行 `alembic upgrade head` 至 0006；使用专用单所有者 SQLite 卷。不要上传策略库、账户参考资金、私有配置或设备凭据。
+- 后端按确认行情生成六类候选，并在公开合约参数、实时 WS 报价、入场条件、独立成本对账和用户风险预算均有效时发布不可变快照。默认没有风险配置，不发布策略。
+- 安卓设置页输入自己的设备凭据和风险参数（不是 BingX 凭据）；后端必须配置对应 `BTC_PRIVATE_OWNER_SHA256`，通过受控 HTTPS 访问。策略页在复制前重验状态。失效、过期、暂停或顺序不明的记录不代表可执行策略。
+- 价格触及、观察入区和入场条件满足均不是成交，不形成实际盈亏；不提供回测、自动交易、通知或付费 AI。
+- [策略引擎与风控](docs/STRATEGY_ENGINE.md) · [私有接口](docs/API.md#第四阶段策略接口) · [第四阶段验收证据及限制](docs/acceptance/PHASE_04.md)

@@ -24,8 +24,8 @@ from app.storage import database
 from app.strategy import api, service
 from app.strategy.config import DEFAULT, NAMES, Profile, contract, specification
 from app.strategy.engine import build, choose, market_check
-from app.strategy.lifecycle import PAUSE, advance
-from app.strategy.repository import publish, records
+from app.strategy.lifecycle import PAUSE, advance, observe
+from app.strategy.repository import event, publish, records
 from app.strategy.risk import levels, scenario
 from app.strategy.service import Scheduler
 from app.strategy.signals import admit, detect
@@ -704,3 +704,40 @@ def test_lifecycle_unfavorable_departure():
     assert advance(t, "已进入区间", AT, 50251, 50251) == "已失效"
     bar = dict(open=49999, close=50000, time=AT, hist=2, rvol=2, trend=1)
     assert advance(dict(t, entered=AT), "已进入区间", AT + 300000, 50060, 50060, bar) == "等待入场"
+
+
+@pytest.mark.parametrize("d", [1, -1])
+def test_observe_combines_minute_and_quote(d):
+    t = ticket(0, d)
+    p = t["plan"]
+    entry, stop, target = p["entry"], p["stop"], p["targets"][0]
+    at = AT + 120000
+    updated = AT + 1
+
+    def minute(a, b):
+        return dict(time=AT + 60000, low=min(a, b), high=max(a, b))
+
+    state = "入场条件满足"
+    assert observe(t, state, at, stop, None, minute(entry, target), updated) == "事件顺序不确定"
+    assert observe(t, state, at, target, None, minute(entry, stop), updated) == "事件顺序不确定"
+    assert observe(t, state, at, entry, None, minute(entry, target), updated) == "触及TP1"
+    assert observe(t, state, at, entry, None, minute(entry, stop), updated) == "触及止损"
+    old = dict(minute(entry, target), time=AT)
+    assert observe(t, state, at, stop, None, old, updated) == "触及止损"
+    assert observe(t, state, at, entry, None, old, updated) == state
+
+
+def test_monitor_preserves_conflicting_evidence(runner):
+    s = runner
+    s.tick()
+    with s.db.begin() as conn:
+        sql = conn.exec_driver_sql
+        t = records(sql, AT)[0]["snapshot"]
+        event(sql, t["id"], AT + 1, "入场条件满足", "合成测试")
+        p = t["plan"]
+        s.analysis["frames"]["1m"]["candles"][-1].update(
+            time=AT + 60000, low=50000, high=float(p["targets"][0])
+        )
+        q = dict(QUOTE, data=dict(QUOTE["data"], price=p["stop"]))
+        s.monitor(sql, AT + 120000, True, q, [], None)
+        assert records(sql, AT + 120000)[0]["state"] == "事件顺序不确定"

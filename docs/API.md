@@ -1,10 +1,10 @@
-# v0.3.0 只读接口
+# BTC AI Pro API · v0.4.0
 
-服务只提供公共 BTC-USDT 永续行情。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。以下为 GET，未开放写入，不需要交易所身份信息。交互文档位于 /docs。
+服务只提供公共 BTC-USDT 永续行情。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。公共行情与分析均为 GET；第四阶段另有受保护的个人风险配置接口。无需交易所身份信息。交互文档位于 /docs。
 
 | 路径 | 含义 |
 | --- | --- |
-| /health | status=up、version=0.2.0，只检查进程 |
+| /health | status=up、version=0.4.0，只检查进程 |
 | /ready | 最新成交有效时返回 status=live、time，未就绪或过期返回 HTTP 503 |
 | /api/v1/market/ticker | 兼容一期 symbol、source=BingX、price 正十进制字符串、time 成交时间、received 接收时间。超过 15 秒或未来超 5 秒拒绝返回 |
 
@@ -59,3 +59,25 @@ HTTP 422 参数无效，503 无采集器，沿用 FastAPI detail（参数验证�
 - /multi 新增 raw_score、critical_conflict、conflict_pairs 与 countertrend_periods。关键周期冲突时 trend_score 为空。analysis_validity 仅表示输入合格，不代表方向一致。
 - /structure 及 /frame 的 market_structure 下提供 liquidity_references、supply_demand、fibonacci。区域字段、事件及失效规则见 [结构说明](MARKET_STRUCTURE.md)。
 - /chart 有效响应中 candles 与 series 等长同序，candles 为 time 及完整 OHLCV。data_version 是当前周期及日、周三个去重窗口中有序状态和原始载荷的 SHA256，包含品种、时间、修订及请求/接收证据。/api/v1/market/latest 与 /api/v1/market/klines 在同一 SQLite 读事务内计算当前版本并返回页面。摘要涵盖图表未显示的预热根，不等于仅对可见 K 线取哈希。历史分析不能和实时页面混用。
+
+## 第四阶段策略接口
+
+前缀 `/api/v1/strategies`。仅公开行情分析，不存在下单或成交回报接口。所有策略响应为 JSON，包含 version、risk_version、time（UTC 毫秒）与 config_version；十进制金额、费率及精确数量以字符串序列化。公共 config/health 不含用户配置。其余路径均需专用 HTTPS 服务的 Authorization Bearer 设备凭据，64 位小写十六进制字符串；服务器只从环境变量验证对应 SHA256 摘要。不是交易所 API key。
+
+| 方法与路径 | 用途 |
+| --- | --- |
+| GET /config | 策略名称、规则、合约确认状态；execution=false |
+| GET /health | 最近观察时间、调度线程、合约是否核查 |
+| POST /preflight | 校验风险配置，返回计算预算，不改变当前配置 |
+| POST /profile | 确认风险配置，仅服务内存保存当前参数，变更会使旧有效策略失效 |
+| POST /sizing | 对当前候选执行纯预估；不创建快照，不视作成交 |
+| POST /clear | 停用风险配置并使当前有效策略失效 |
+| GET /current | ready、configured、方向、候选、拒绝原因、当前有效快照；未就绪时 active 为空 |
+| GET /history?before=…&limit=10 | 历史快照按信号时间倒序。before 排他，limit 1–30，使用响应 cursor 翻页 |
+| GET /history/{key} | 64 位十六进制快照 ID 的详情及最近 100 个状态事件 |
+
+`preflight/profile/sizing` 接受 capital、risk、cap、notional、leverage、min_rr、fee、slip、funding、max_rank（十进制，所有百分比字段为百分数点）、max_active、minutes、shares（三个正整数且合计 100）、enabled（策略名称列表）。不接受交易、仓位实际持有情况或任意策略价格。配置、快照、事件及历史均仅供个人服务。禁止在文档、日志或公开仓库使用真实私人配置。
+
+私有授权失败 403，配置不合法 422（请求体超过 4096 字节为 413），预估时行情未就绪 409，找不到快照 404，限流 429，服务未启动 503。策略接口当前进程共享 120 请求/分钟配额；正式部署还需反向代理访问控制、限流与日志脱敏。
+
+快照中的 price、market_time 记录发布前报价；plan 是数学参考区间、止损及三个目标；risk 包含净成本与分批参考数量；score 是规则质量分而非盈利概率。snapshot 不随事件修改。响应 state/updated/note 表示最新行情观察，并不表示成交。监控中断、多阈值命中或不能确定顺序时禁止把触价解释为盈利。

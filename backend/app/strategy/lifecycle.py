@@ -48,3 +48,14 @@ def advance(ticket, state, at, low, high, bar=None):
     if hit_stop:
         return "触及止损"
     return f"触及TP{hits[0]}" if hits else state
+
+
+def observe(ticket, state, at, price, bar, minute, updated):
+    """Combine the current print and a fully post-event confirmed minute."""
+    low = high = price
+    if state.startswith(("入场条件满足", "触及TP")) and minute["time"] >= updated:
+        # A closed minute and a later print can each reveal a different
+        # threshold. Do not overwrite a stop/uncertain result with a target.
+        low = min(low, D(str(minute["low"])))
+        high = max(high, D(str(minute["high"])))
+    return advance(ticket, state, at, low, high, bar)

@@ -1,8 +1,8 @@
 # BTC AI Pro 开发路线图
 
-2026-12-20 · 阶段一、二已验收 · 阶段三 v0.3.0 开发分支，待独立验收
+2026-12-20 · 阶段一至三已合并 · 阶段四 v0.4.0 草稿 PR #7，待完整测试与独立验收
 
-范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。本次仅实施第一阶段，见 [验收记录](docs/acceptance/PHASE_01.md)。以下版本为目标里程碑，不表示已发布。
+范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。各阶段记录见 docs/acceptance；目前仅推进第四阶段，见 [验收记录](docs/acceptance/PHASE_04.md)。以下版本为目标里程碑，不表示已发布。
 
 ## 1. 结论与证据边界
 
@@ -131,8 +131,12 @@
 - [BingX WebSocket 参考](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md) · [限流公告](https://bingx.com/en/support/articles/31103871611289)
 - [Expo APK 配置](https://docs.expo.dev/build-reference/apk/) · [Expo 价格](https://expo.dev/pricing) · [Railway 价格](https://railway.com/pricing)
 
-阶段一已通过，PR #3 合并于 19c11f4。阶段二[验收与限制](docs/acceptance/PHASE_02.md)待独立复核。阶段三尚未启动。
+阶段一 PR #3、阶段二 PR #4、阶段三 PR #5 与历史回放修复 PR #6 已合并。阶段四 PR #7 尚未合并；真机、部署和全历史覆盖限制继续保留。
 
 ### 第三阶段验收边界
 
 按本次指令分别报告八类市场状态、七档趋势及独立波动维度。与原九态、EMA 参数等差异保留在[配置说明](docs/ANALYSIS_CONFIG.md)。专项门槛为后端85%、分析90%、真实行情连续60分钟、独立对账与防未来函数检查。验收前不启动策略开发。
+
+### 第四阶段验收边界
+
+六类策略、确定性风控及原始快照须分别通过多空、拒绝及独立对账测试。当前 CI 配置门槛为后端 90%、分析 90%、策略和风险 95%，安卓包含类型、测试、导出、ARM64 调试编译。真实行情连续 120 分钟及受控断线恢复需提供绑定代码版本的原始日志，不能用 CI 合成样本代替。策略仅为观察及手动参考，不开发第五阶段回测或模拟收益，待用户独立验收后再进入下一阶段。
