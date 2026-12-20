@@ -230,6 +230,7 @@ class Archive:
         # Commit all quarantines with evidence BEFORE any network recheck.
         # A failed second read or process crash must leave every suspect key isolated.
         review = []
+        writes = []
         with self.engine.begin() as c:
             c.exec_driver_sql("BEGIN IMMEDIATE")
             old = {
@@ -242,10 +243,14 @@ class Archive:
             for row in new:
                 t = row["time"]
                 previous = old.get(t)
-                if previous and (previous["quality"] == "disputed" or not equal(previous, row)):
-                    self.event(
-                        "conflict" if not equal(previous, row) else "recheck", [previous, row], c
-                    )
+                unchanged = previous is not None and equal(previous, row)
+                # Replacing a confirmed duplicate would retire its observation version.
+                # Pending and disputed rows still require their usual confirmation path.
+                if previous and previous["quality"] == "confirmed" and unchanged:
+                    continue
+                writes.append(row)
+                if previous and (previous["quality"] == "disputed" or not unchanged):
+                    self.event("recheck" if unchanged else "conflict", [previous, row], c)
                     c.exec_driver_sql("INSERT OR IGNORE INTO disputed VALUES (?,?)", (i, t))
                     c.exec_driver_sql(
                         """UPDATE market_candles SET quality='disputed'
@@ -279,26 +284,27 @@ class Archive:
 
         with self.engine.begin() as c:
             c.exec_driver_sql("BEGIN IMMEDIATE")
-            c.exec_driver_sql(
-                """INSERT OR REPLACE INTO market_candles
-                (exchange,symbol,interval,open_ms,open,high,low,close,volume,closed,received_ms,end_ms,quality,requested_ms)
-                VALUES ('BingX','BTC-USDT',?,?,?,?,?,?,?,1,?,?,'confirmed',?)""",
-                [
-                    (
-                        i,
-                        r["time"],
-                        r["open"],
-                        r["high"],
-                        r["low"],
-                        r["close"],
-                        r["volume"],
-                        at,
-                        r["end"],
-                        requested,
-                    )
-                    for r in new
-                ],
-            )
+            if writes:
+                c.exec_driver_sql(
+                    """INSERT OR REPLACE INTO market_candles
+                    (exchange,symbol,interval,open_ms,open,high,low,close,volume,closed,received_ms,end_ms,quality,requested_ms)
+                    VALUES ('BingX','BTC-USDT',?,?,?,?,?,?,?,1,?,?,'confirmed',?)""",
+                    [
+                        (
+                            i,
+                            r["time"],
+                            r["open"],
+                            r["high"],
+                            r["low"],
+                            r["close"],
+                            r["volume"],
+                            at,
+                            r["end"],
+                            requested,
+                        )
+                        for r in writes
+                    ],
+                )
             for previous, proof in evidence:
                 self.event(
                     "resolved" if equal(previous, proof) else "revision", [previous, proof], c
