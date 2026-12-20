@@ -70,6 +70,11 @@ def market_check(a, quote, rules, at, p):
 
 def build(a, s, quote, rules, at, profile: Profile, p: Rules, funding):
     price = market_check(a, quote, rules, at, p)
+    return construct(a, s, quote, rules, at, profile, p, funding, price)
+
+
+def construct(a, s, quote, rules, at, profile, p, funding, price):
+    """Shared arithmetic only. The caller must enforce live or historical admission."""
     f = a["frames"]
     if not s["confirmed"] or s not in detect(a, p) or s["name"] not in profile.enabled:
         raise ValueError("信号未确认或配置不符")
