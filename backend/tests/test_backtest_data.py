@@ -30,7 +30,7 @@ from app.strategy.signals import detect
 
 
 def pages():
-    first = boundary("1w", START)
+    first = boundary("1w", START) - 14 * DAY
     end = first + 8 * DAY
     yield dict(symbol=SYMBOL, exchange="BingX", market="swap", end=end, downloaded=end, days=8)
     minutes = {}
