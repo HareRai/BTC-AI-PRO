@@ -1,6 +1,7 @@
 """OFFLINE. Every bar here is synthetic."""
 
 import math
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -10,6 +11,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from reference import compare, reference
+from sqlalchemy import event
 
 from app import main
 from app.analysis.alignment import combine
@@ -206,10 +208,35 @@ def test_cache_and_alignment():
 
 
 @pytest.fixture
-def collector(tmp_path, monkeypatch):
+def observation_time():
+    return [1797724804000]
+
+
+@pytest.fixture
+def collector(tmp_path, monkeypatch, request):
     monkeypatch.setenv("BTC_DB", str(tmp_path / "analysis.db"))
     command.upgrade(Config("alembic.ini"), "head")
     db = database()
+    # Only opt-in tests use a deterministic UTC clock. SQLite retirement
+    # triggers must observe the same timeline as the analysis reader.
+    if "observation_time" in request.fixturenames:
+        clock = request.getfixturevalue("observation_time")
+        monkeypatch.setattr(sys.modules[__name__], "now", lambda: clock[0])
+        monkeypatch.setattr("app.analysis.history.now", lambda: clock[0])
+        monkeypatch.setattr("app.archive.now", lambda: clock[0])
+
+        def stamp(fmt, source):
+            assert source == "now" and fmt in ("%s", "%f")
+            return (
+                str(clock[0] // 1000)
+                if fmt == "%s"
+                else f"{clock[0] // 1000 % 60:02}.{clock[0] % 1000:03}"
+            )
+
+        @event.listens_for(db, "connect")
+        def set_clock(conn, record):
+            conn.create_function("strftime", 2, stamp)
+
     c = Collector(db)
     c.status = lambda: dict(state="live", valid=True)
     for i in STEPS:
@@ -219,7 +246,7 @@ def collector(tmp_path, monkeypatch):
     db.dispose()
 
 
-def test_time_travel(collector):
+def test_time_travel(collector, observation_time):
     c = collector
     e = Engine()
     a = e.run(c)
@@ -228,7 +255,8 @@ def test_time_travel(collector):
     assert e.run(c, as_of=t - 1)["missing"] == list(STEPS)
     past = e.run(c, as_of=t)
     assert past["frames"]["1d"]["latest_confirmed_candle_time"] == boundary("1d", t)
-    time.sleep(0.01)
+    clock = observation_time
+    clock[0] += 10
 
     def sql(q):
         with c.db.engine.begin() as conn:
@@ -236,17 +264,41 @@ def test_time_travel(collector):
 
     sql("INSERT INTO disputed SELECT i,min(t) FROM inventory WHERE i='1m'")
     assert "争议" in Engine().run(c, "1m")["data_quality"]
+    clock[0] += 10
     sql("DELETE FROM disputed")
     sql("UPDATE market_candles SET close=open,volume='777' WHERE interval='1m'")
     b = e.run(c, "1m")
     assert b["analysis_validity"] and b["input_hash"] != past["frames"]["1m"]["input_hash"]
     assert e.run(c, as_of=t) == past
+    clock[0] += 10
     sql(
         "DELETE FROM market_candles WHERE interval='1m' AND open_ms=(SELECT min(t) FROM inventory WHERE i='1m')"
     )
     assert not e.run(c, "1m")["analysis_validity"]
     c.status = lambda: dict(valid=False, state="stale")
     assert not e.run(c)["analysis_validity"]
+
+
+def test_minute_rollover_during_recheck(collector, observation_time):
+    e = Engine()
+    before = e.run(collector, "1m", as_of=None)
+    t = before["as_of"]
+    assert before["analysis_validity"]
+    past = e.run(collector, "1m", as_of=t)
+    observation_time[0] += 10
+    with collector.db.engine.begin() as conn:
+        sql = conn.exec_driver_sql
+        sql("INSERT INTO disputed SELECT i,min(t) FROM inventory WHERE i='1m'")
+    assert "争议" in e.run(collector, "1m")["data_quality"]
+    observation_time[0] = boundary("1m", t) + 60000
+    with collector.db.engine.begin() as conn:
+        sql = conn.exec_driver_sql
+        sql("DELETE FROM disputed")
+        sql("UPDATE market_candles SET close=open,volume='777' WHERE interval='1m'")
+    after = e.run(collector, "1m")
+    assert not after["analysis_validity"]
+    assert after["data_quality"] == "最新收盘尚未确认或行情过期"
+    assert e.run(collector, "1m", as_of=t) == past
 
 
 def test_api(collector):
