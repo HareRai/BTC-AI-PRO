@@ -130,3 +130,24 @@ def test_restart_and_capacity(lab, monkeypatch):
     key = enqueue(study)
     q.supervise(key)
     assert fetch(key)["state"] == "已失败"
+
+
+def test_failure_boundary_and_recursive_worker_limits(lab, monkeypatch):
+    from app.backtest import worker
+
+    _, study, s = lab
+    # Only intercept process settings so the test suite keeps its own limits.
+    limits = []
+    monkeypatch.setattr(worker.os, "nice", lambda v: limits.append(v))
+    monkeypatch.setattr(worker.resource, "setrlimit", lambda k, v: limits.append(v))
+    key = enqueue(study)
+    worker.main(key)
+    assert limits == [10, (3 * 1024**3,) * 2]
+    assert fetch(key)["checksum"]
+    cancelled = enqueue(study)
+    finish(cancelled, "已取消")
+    worker.main(cancelled)
+    assert fetch(cancelled)["state"] == "已取消"
+    bad = enqueue(study.model_copy(update={"start": s.end - 360 * 86400000}))
+    worker.main(bad)
+    assert fetch(bad)["state"] == "已失败" and not fetch(bad)["report"]

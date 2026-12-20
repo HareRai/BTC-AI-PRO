@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, feat/phase5-backtesting]
   workflow_dispatch:
 
 permissions:
@@ -41,12 +41,18 @@ jobs:
         run: coverage report --include='app/analysis/*' --precision=2 --fail-under=90
       - name: Strategy and risk coverage >= 95%
         run: coverage report --include='app/strategy/*' --precision=2 --fail-under=95
+      - name: Historical simulation coverage >= 90%
+        run: coverage report --include='app/backtest/*' --precision=2 --fail-under=90
+      - name: Ledger, causal replay, validation, migration, queue and API
+        run: pytest -v tests/test_backtest*.py
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.24.0'
           package-manager-cache: false
       - name: Backend-to-Android strategy snapshot contract (12 synthetic cases)
         run: PYTHONPATH=. python tests/check_device_contract.py
+      - name: Android form to historical job, results and export (synthetic)
+        run: PYTHONPATH=. python tests/check_backtest_device.py
       - name: Strategy publication, lifecycle and analysis regressions
         run: |
           PYTHONPATH=. python tests/check_phase4_guards.py
@@ -96,4 +102,9 @@ jobs:
           NODE_ENV: development
         run: |
           ./gradlew :app:assembleDebug --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
-          test -s app/build/outputs/apk/debug/app-debug.apk
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          stat -c '%s bytes' "$apk"
+          sha256sum "$apk"
+          unzip -Z1 "$apk" | grep '^lib/arm64-v8a/' > "$RUNNER_TEMP/arm64-libs"
+          test -s "$RUNNER_TEMP/arm64-libs"

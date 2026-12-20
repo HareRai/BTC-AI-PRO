@@ -187,3 +187,40 @@ def test_downloader():
     out = io.StringIO()
     collect(Offline(), out, START, 1)
     assert "unavailable" in out.getvalue() and "complete" in out.getvalue()
+
+
+def test_insufficient_warmup_and_cost_scenarios(fixture):
+    from app.backtest.report import result
+
+    _, data = fixture
+    s = deepcopy(data)
+    study = cfg(start=s.end - 12 * MINUTE, end=s.end, research=False)
+    del s.rates[s.end]
+    report, _ = result(s, study)
+    assert report["metrics"]["missing_funding"] == 1
+    assert report["credibility"]["status"] == "数据不完整"
+    assert report["benchmarks"]["perpetual"] is None
+    assert report["quality"]["missing_settlements"] == 1
+    del s.rows["4h"][s.end - STEPS["4h"] * 150]
+    with pytest.raises(Invalid):
+        result(s, study)
+
+
+def test_monitor_rejects_lookahead_structure_and_protects_prior_order():
+    from test_backtest import history
+
+    from app.backtest.replay import Replay
+
+    a = history(0, 1)
+    at = a["as_of"]
+    before = deepcopy(a)
+    replay = Replay(cfg())
+    replay.decide(a, D(50000), detect(a), None)
+    assert len(replay.orders) == 1
+    ticket = deepcopy(replay.orders[0]["ticket"])
+    assert ticket["signal"] <= ticket["created"] == at
+    a["frames"]["15m"]["market_structure"].setdefault("pivots", []).append(
+        dict(time=at - MINUTE * 15, confirmed_at=at + 1)
+    )
+    assert gate(a, DEFAULT) and gate(before, DEFAULT) is None
+    assert ticket == replay.orders[0]["ticket"] and not replay.book.positions
