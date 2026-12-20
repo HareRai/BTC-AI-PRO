@@ -1,0 +1,32 @@
+{
+  "commit": "9122c31b932eb52f8377fb54bd21bc4dd035bd10",
+  "run": "https://github.com/HareRai/BTC-AI-PRO/actions/runs/50614471871",
+  "backend": [
+    "2026-12-20T10:40:05.2437541Z TOTAL                         2513    132  94.75%",
+    "2026-12-20T10:40:05.2438085Z 171 passed, 1 warning, 12 subtests passed in 8.13s",
+    "2026-12-20T10:40:05.6810915Z TOTAL                          739     13  98.24%",
+    "2026-12-20T10:40:05.8547917Z TOTAL                          740      9  98.78%",
+    "2026-12-20T10:40:07.0619272Z synthetic 趋势跟随 1 OK",
+    "2026-12-20T10:40:07.0633287Z synthetic 趋势跟随 -1 OK",
+    "2026-12-20T10:40:07.0658209Z synthetic 趋势回调 1 OK",
+    "2026-12-20T10:40:07.0658702Z synthetic 趋势回调 -1 OK",
+    "2026-12-20T10:40:07.0667135Z synthetic 结构突破 1 OK",
+    "2026-12-20T10:40:07.0679775Z synthetic 结构突破 -1 OK",
+    "2026-12-20T10:40:07.0702159Z synthetic 震荡区间 1 OK",
+    "2026-12-20T10:40:07.0710383Z synthetic 震荡区间 -1 OK",
+    "2026-12-20T10:40:07.0719388Z synthetic 假突破反转 1 OK",
+    "2026-12-20T10:40:07.0729321Z synthetic 假突破反转 -1 OK",
+    "2026-12-20T10:40:07.0736741Z synthetic 多周期共振 1 OK",
+    "2026-12-20T10:40:07.0744369Z synthetic 多周期共振 -1 OK",
+    "2026-12-20T10:40:14.4313471Z No known vulnerabilities found"
+  ],
+  "android": [
+    "2026-12-20T10:39:54.7972048Z found 0 vulnerabilities",
+    "2026-12-20T10:39:57.6382625Z ℹ tests 19",
+    "2026-12-20T10:39:57.6384311Z ℹ pass 19",
+    "2026-12-20T10:39:57.6385178Z ℹ fail 0",
+    "2026-12-20T10:39:57.6386786Z ℹ skipped 0",
+    "2026-12-20T10:39:58.1536064Z found 0 vulnerabilities",
+    "2026-12-20T10:50:33.9357362Z BUILD SUCCESSFUL in 10m 17s"
+  ]
+}

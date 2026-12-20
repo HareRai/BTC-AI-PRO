@@ -73,7 +73,9 @@ PYTHONPATH=. python tests/check_device_contract.py
 - [公式](docs/INDICATORS.md) · [参数](docs/ANALYSIS_CONFIG.md) · [结构](docs/MARKET_STRUCTURE.md) · [多周期](docs/MULTI_TIMEFRAME.md)
 - [第三阶段测试和限制](docs/acceptance/PHASE_03.md)
 
-## 第四阶段（PR #7，未验收）
+## 第四阶段（PR #7，等待最终验收）
+
+[真实行情长测与恢复报告](docs/acceptance/PHASE_04.md) 已收录原始证据。运行 7201 秒，计时内单会话零断线，另行演练后约 52 秒恢复。期间存在限流与极端波动，未产生正式策略单。
 
 - 先停服并备份，执行 `alembic upgrade head` 至 0006；使用专用单所有者 SQLite 卷。不要上传策略库、账户参考资金、私有配置或设备凭据。
 - 后端按确认行情生成六类候选，并在公开合约参数、实时 WS 报价、入场条件、独立成本对账和用户风险预算均有效时发布不可变快照。默认没有风险配置，不发布策略。
