@@ -151,3 +151,38 @@ def test_failure_boundary_and_recursive_worker_limits(lab, monkeypatch):
     bad = enqueue(study.model_copy(update={"start": s.end - 360 * 86400000}))
     worker.main(bad)
     assert fetch(bad)["state"] == "已失败" and not fetch(bad)["report"]
+
+
+def test_upgrade_preserves_phase4_tickets_and_triggers(tmp_path, monkeypatch):
+    import sqlite3
+
+    from test_strategy import ticket
+
+    from app.strategy.repository import dump
+
+    monkeypatch.setenv("BTC_DB", str(tmp_path / "upgrade.db"))
+    alembic = Config("alembic.ini")
+    command.upgrade(alembic, "0006")
+    t = ticket(0, 1)
+    expected = (t["id"], t["signal"], t["expires"], dump(t))
+    with db() as connection:
+        connection.execute("INSERT INTO strategy_ticket VALUES(?,?,?,?)", expected)
+        connection.execute(
+            "INSERT INTO strategy_event VALUES(1,?,?,?,?)",
+            (t["id"], t["created"], "等待入场", "合成测试"),
+        )
+    for step in (command.upgrade, command.downgrade, command.upgrade):
+        is_upgrade = step is command.upgrade
+        step(alembic, "head" if is_upgrade else "0006")
+        with db() as connection:
+            assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+            assert tuple(connection.execute("SELECT * FROM strategy_ticket").fetchone()) == expected
+            assert connection.execute("SELECT note FROM strategy_event").fetchone()[0] == "合成测试"
+            with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+                connection.execute("UPDATE strategy_ticket SET body='{}'")
+            if is_upgrade:
+                with pytest.raises(sqlite3.IntegrityError):
+                    connection.execute(
+                        "INSERT INTO backtest_row VALUES('orphan','trades',0,0,NULL,NULL,'{}')"
+                    )
