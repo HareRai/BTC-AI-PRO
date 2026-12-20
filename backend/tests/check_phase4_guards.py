@@ -5,7 +5,7 @@ import sqlite3
 from copy import deepcopy
 from types import SimpleNamespace
 
-from test_strategy import AT, P, QUOTE, sample
+from test_strategy import AT, QUOTE, P, sample
 
 from app.archive import boundary
 from app.strategy.config import DEFAULT, NAMES, specification

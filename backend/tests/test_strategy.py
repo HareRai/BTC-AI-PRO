@@ -940,3 +940,25 @@ def test_publication_block_exposed_without_persistence(runner, monkeypatch):
     )
     with runner.db.connect() as conn:
         assert not records(conn.exec_driver_sql, AT)
+
+
+def test_thesis_breaks_and_observation_limits(runner):
+    from app.strategy.continuity import invalidation
+
+    t = ticket(2)
+    f = sample(2)["frames"]
+    structure = f["15m"]["market_structure"]
+    structure["failed"].append(structure["breaks"][-1])
+    assert invalidation(t, f, DEFAULT)
+    t = ticket(4)
+    f = sample(4)["frames"]
+    f["15m"]["indicators"]["close"] = t["basis"]["level"]
+    assert invalidation(t, f, DEFAULT)
+    s = runner
+    s.tick()
+    s.analysis["frames"]["15m"]["volatility"]["rank"] = 0.9
+    s.profile = Profile(**(PARAM | dict(max_rank="85")))
+    with s.db.begin() as conn:
+        sql = conn.exec_driver_sql
+        s.monitor(sql, AT, True, QUOTE, [], None)
+        assert "波动上限" in records(sql, AT)[0]["note"]

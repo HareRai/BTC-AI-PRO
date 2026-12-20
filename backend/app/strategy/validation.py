@@ -215,7 +215,22 @@ def _check(t, signals, a, profile, p, at, quote, rule, created, funding):
         raise PublicationError("not_confirmed", "name")
     d = s["side"]
     j = NAMES.index(s["name"])
-    expires = min(s["expires"], s["signal"] + 60000 * profile.minutes)
+    short = frames["5m"]
+    q = short["indicators"]
+    closed = short["latest_confirmed_candle_time"]
+    condition = f"5m同向实体、MACD柱同向、RVOL≥{p.rvol}且趋势不反向；入区后再等新5m收盘确认"
+    if (
+        not same(s["anchor"], q["close"])
+        or s["signal"] != closed
+        or s["expires"] != closed + p.ttl[j] * 60000
+        or s["condition"] != condition
+        or d * (q["close"] - short["candles"][-1]["open"]) <= 0
+        or d * q["hist"] <= 0
+        or q["rvol"] < p.rvol
+        or short["trend"]["direction"] == -d
+    ):
+        raise PublicationError("confirmation", "signals")
+    expires = closed + 60000 * min(p.ttl[j], profile.minutes)
     price = D(str(quote["data"]["price"]))
     if (
         quote["data"]["symbol"] != SYMBOL
@@ -279,9 +294,9 @@ def _check(t, signals, a, profile, p, at, quote, rule, created, funding):
         market_time=quote["time"],
         source=quote["source"],
         price=price,
-        anchor=s["anchor"],
+        anchor=q["close"],
         min_volume=p.rvol,
-        condition=s["condition"],
+        condition=condition,
         reason=s["evidence"],
         zone=s["zone"],
         room=s["room"],
