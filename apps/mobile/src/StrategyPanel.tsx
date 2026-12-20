@@ -19,6 +19,7 @@ import {
   stamp,
   copyText,
   currentRows,
+  currentCandidates,
   validRecord,
   type RecordView,
   type Form,
@@ -109,7 +110,9 @@ export function Brief() {
           {t.name} · {side(t.side)} · {state} · {t.grade}
         </Note>
       ))}
-      {!active.length && <Note>当前无符合条件的策略，继续观察。</Note>}
+      {!active.length && data?.configured && data.ready && (
+        <Note>当前无符合条件的策略，继续观察。</Note>
+      )}
       {!!error && <Note color={amber}>{error}</Note>}
       {data && (
         <>
@@ -272,6 +275,7 @@ export function StrategyList() {
     ),
   );
   const archived = filter === "历史";
+  const candidates = currentCandidates(data, time);
   async function older(before?: number) {
     reset();
     change("历史");
@@ -370,13 +374,14 @@ export function StrategyList() {
         ))}
       </View>
       {filter === "待观察" ? (
-        data?.candidates.length ? (
-          data.candidates.map((x) => (
+        candidates.length ? (
+          candidates.map((x) => (
             <View key={x.name + x.side} style={s.card}>
               <Text style={s.h}>
                 {x.name} · {side(x.side)}
               </Text>
               <Note>{x.evidence}</Note>
+              <Note>观察截止 {stamp(x.expires)}</Note>
               <Note color={amber}>
                 待观察 ·{" "}
                 {x.confirmed ? "信号已确认，仍须核验风险与去重" : "入场未确认"}{" "}

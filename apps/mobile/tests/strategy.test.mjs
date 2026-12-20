@@ -5,6 +5,7 @@ import {
   profile,
   validRecord,
   currentRows,
+  currentCandidates,
   copyText,
   lines,
   sections,
@@ -36,6 +37,7 @@ function sample() {
     symbol: "BTC-USDT",
     exchange: "BingX",
     side: 1,
+    risk_version: "linear-1",
     published: at,
     available: at - 1000,
     signal: at - 4000,
@@ -72,7 +74,7 @@ function sample() {
       funding_pct: "0.1",
       assumptions: "测试",
       outcomes: [1, 2, 3].map((x) => ({
-        quantity: "0.1",
+        quantity: ["0.5", "0.3", "0.2"][x - 1],
         partial_net: "1",
         full_net: "2",
         net_rr: String(x),
@@ -80,12 +82,12 @@ function sample() {
       })),
     },
     score: {
-      total: 80,
+      total: 70,
       note: "非胜率",
-      parts: Array.from({ length: 7 }, () => ({
+      parts: [20, 15, 20, 15, 10, 10, 10].map((weight) => ({
         label: "测试",
-        points: 1,
-        weight: 2,
+        points: 10,
+        weight,
         reason: "依据",
       })),
     },
@@ -105,7 +107,11 @@ function sample() {
     analysis_config: "old",
     config: "profile",
     input_hash: "b".repeat(64),
-    versions: { "15m": "v1" },
+    versions: Object.fromEntries(
+      ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"].map((k) => [
+        k, k === "15m" ? "v1" : "v-" + k,
+      ]),
+    ),
     zone: [98, 99],
     room: 122,
   };
@@ -210,4 +216,50 @@ test("rapid switching, delayed analysis or revised candle drops plan overlay", (
   ])
     assert.equal(lines(rows, ...args), null);
   assert.equal(lines([], "15m", "v1", "0.3.0", "old"), null);
+});
+
+test("corrupted risk, versions and score cannot be displayed or copied", () => {
+  for (const mutate of [
+    (t) => { t.risk.quantity = "1.0001"; },
+    (t) => { t.risk.outcomes[1].quantity = "0.30001"; },
+    (t) => { t.risk.shares = [80, 21, -1]; },
+    (t) => { t.risk.utilization = "1.1"; },
+    (t) => { t.risk.combined = "NaN"; },
+    (t) => { t.risk.fee_pct = true; },
+    (t) => { t.plan.stop = ["96"]; },
+    (t) => { t.risk_version = "old"; },
+    (t) => { t.market_time = t.signal - 1; },
+    (t) => { t.score.total = 100; },
+    (t) => { t.score.parts[0].points = -1; },
+    (t) => { t.evidence["5m"].indicators.adx = null; },
+    (t) => { delete t.versions["4h"]; },
+    (t) => { delete t.risk; },
+  ]) {
+    const body = sample();
+    const row = body.active[0];
+    mutate(row.snapshot);
+    assert.equal(validRecord(row), false);
+    assert.deepEqual(currentRows(body, at), []);
+    assert.throws(() => copyText(row, at));
+  }
+  assert.equal(validRecord(null), false);
+  assert.throws(() => profile(form, [names[0], names[0]]));
+  const body = sample();
+  body.active[0].updated = at + 1;
+  assert.deepEqual(currentRows(body, at), []);
+  assert.throws(() => copyText(body.active[0], NaN));
+});
+
+test("candidates disappear on expiry, pause or stale observation", () => {
+  const item = {
+    name: names[0], confirmed: false, side: 1, expires: at + 1000, evidence: "测试",
+  };
+  const body = { ...sample(), candidates: [item] };
+  assert.deepEqual(currentCandidates(body, at), [item]);
+  assert.deepEqual(currentCandidates(body, at + 1000), []);
+  for (const patch of [
+    { configured: false }, { ready: false }, { as_of: at - 20000 },
+    { connection: "recovering" }, { time: at + 2000 },
+    { candidates: [{ ...item, confirmed: "false" }] },
+  ]) assert.deepEqual(currentCandidates({ ...body, ...patch }, at), []);
 });

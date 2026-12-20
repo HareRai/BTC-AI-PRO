@@ -45,8 +45,12 @@ export function profile(form: Form, enabled: string[]) {
   const { tp1, tp2, tp3, ...rest } = values;
   if (Number(tp1) + Number(tp2) + Number(tp3) !== 100)
     throw Error("减仓比例总和须为 100%");
-  if (!enabled.length || !enabled.every((x) => names.includes(x)))
-    throw Error("至少选择一类策略");
+  if (
+    !enabled.length ||
+    new Set(enabled).size !== enabled.length ||
+    !enabled.every((x) => names.includes(x))
+  )
+    throw Error("请选择有效且不重复的策略");
   return { ...rest, shares: [tp1, tp2, tp3], enabled };
 }
 type Evidence = {
@@ -152,7 +156,33 @@ export type Current = {
   config_version: string;
 };
 const live = ["等待入场", "已进入区间", "入场条件满足", "触及TP1", "触及TP2"];
-export function validRecord(row: RecordView) {
+const periods = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"] as const;
+
+// Reject implicit JavaScript conversions such as true, arrays or hexadecimal.
+function numeric(x: unknown) {
+  return (typeof x === "number" ||
+    (typeof x === "string" && /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(x))) &&
+    Number.isFinite(Number(x));
+}
+
+function units(value: string) {
+  if (typeof value !== "string" || !/^\d+(?:\.\d{1,4})?$/.test(value))
+    return NaN;
+  const [whole, part = ""] = value.split(".");
+  const n = Number(`${whole}${part.padEnd(4, "0")}`);
+  return Number.isSafeInteger(n) ? n : NaN;
+}
+
+export function validRecord(row: RecordView): boolean {
+  try {
+    return checkRecord(row);
+  } catch {
+    // Malformed nested objects must never reach the UI or clipboard.
+    return false;
+  }
+}
+
+function checkRecord(row: RecordView): boolean {
   const t = row.snapshot,
     p = t.plan,
     r = t.risk;
@@ -163,6 +193,14 @@ export function validRecord(row: RecordView) {
     ...p.targets,
     ...t.zone,
     t.room,
+    p.deviation,
+    t.price,
+    r.combined,
+    r.combined_rr,
+    r.fee_pct,
+    r.slip_pct,
+    r.funding_pct,
+    r.utilization,
     r.notional,
     r.quantity,
     r.stop_loss,
@@ -184,7 +222,11 @@ export function validRecord(row: RecordView) {
     [1, -1].includes(t.side) &&
     t.published < t.expires &&
     t.published <= row.updated &&
+    t.signal > 0 &&
+    t.signal <= t.market_time &&
     t.market_time <= t.published &&
+    t.published - t.market_time <= 10000 &&
+    t.risk_version === "linear-1" &&
     [
       t.published,
       t.market_time,
@@ -195,7 +237,10 @@ export function validRecord(row: RecordView) {
     ].every(Number.isSafeInteger) &&
     typeof t.analysis_config === "string" &&
     typeof t.config === "string" &&
-    typeof t.input_hash === "string" &&
+    /^[a-f0-9]{64}$/.test(t.input_hash) &&
+    Array.isArray(t.zone) &&
+    Array.isArray(p.targets) &&
+    Array.isArray(r.outcomes) &&
     [
       row.note,
       t.condition,
@@ -212,14 +257,24 @@ export function validRecord(row: RecordView) {
     ].every((x) => typeof x === "string") &&
     t.zone.length === 2 &&
     t.zone[0]! <= t.zone[1]! &&
-    t.versions &&
+    t.versions != null &&
     typeof t.versions === "object" &&
     r.shares.length === 3 &&
-    r.shares.every(Number.isInteger) &&
+    r.shares.every((x) => Number.isInteger(x) && x > 0) &&
     r.shares.reduce((a, b) => a + b, 0) === 100 &&
     t.signal <= t.available &&
     t.available <= t.published &&
-    numbers.every((x) => Number.isFinite(Number(x)) && Number(x) > 0) &&
+    numbers.every((x) => numeric(x) && Number(x) > 0) &&
+    Number(r.utilization) <= 1 &&
+    Number(r.fee_pct) <= fields.fee[1] &&
+    Number(r.slip_pct) <= fields.slip[1] &&
+    Number(r.funding_pct) <= fields.funding[1] &&
+    units(r.quantity) === r.outcomes.reduce((n, x) => n + units(x.quantity), 0) &&
+    (t.funding?.indicative == null || numeric(t.funding.indicative)) &&
+    (t.funding?.settlement == null || Number.isSafeInteger(t.funding.settlement)) &&
+    (t.funding?.settled == null ||
+      (numeric(t.funding.settled.fundingRate) &&
+        Number.isSafeInteger(t.funding.settled.fundingTime))) &&
     p.targets.length === 3 &&
     r.outcomes.length === 3 &&
     Number(p.low) <= Number(p.high) &&
@@ -229,39 +284,61 @@ export function validRecord(row: RecordView) {
       (x, j) =>
         (Number(x) - Number(j ? p.targets[j - 1] : p.entry)) * t.side > 0,
     ) &&
+    Number.isFinite(t.score.total) &&
     t.score.total >= 0 &&
     t.score.total <= 100 &&
     t.score.parts.length === 7 &&
+    t.score.parts.reduce((n, x) => n + x.weight, 0) === 100 &&
+    Math.abs(t.score.parts.reduce((n, x) => n + x.points, 0) - t.score.total) < 1e-6 &&
     t.score.parts.every(
       (x) =>
         Number.isFinite(x.points) &&
         Number.isFinite(x.weight) &&
+        x.points >= 0 && x.points <= x.weight &&
         typeof x.reason === "string" &&
         typeof x.label === "string",
     ) &&
     Object.keys(t.evidence).length === 8 &&
-    Object.values(t.evidence).every((v) => v && v.indicators) &&
+    periods.every((k) => {
+      const v = t.evidence[k];
+      return typeof t.versions[k] === "string" && t.versions[k].length > 0 &&
+        typeof v?.direction === "string" && typeof v.structure === "string" &&
+        typeof v.volatility === "string" && Number.isFinite(v.indicators.adx) &&
+        Number.isFinite(v.indicators.rvol);
+    }) &&
+    Array.isArray(t.warnings) &&
     t.warnings.length > 0 &&
     typeof row.state === "string"
   );
 }
+function usable(data: Current | undefined, now: number): data is Current {
+  return Number.isSafeInteger(now) &&
+    data?.ready === true && data.configured === true &&
+    data.connection === "live" &&
+    Number.isSafeInteger(data.time) && Number.isSafeInteger(data.as_of) &&
+    now - data.time >= -5000 && now - data.time <= 10000 &&
+    data.as_of <= data.time && now - data.as_of <= 12000;
+}
+
+export function currentCandidates(data: Current | undefined, now: number) {
+  if (!usable(data, now) || !Array.isArray(data.candidates)) return [];
+  return data.candidates.filter((item) =>
+    names.includes(item.name) && [1, -1].includes(item.side) &&
+    typeof item.confirmed === "boolean" && typeof item.evidence === "string" &&
+    Number.isSafeInteger(item.expires) && item.expires > Math.max(now, data.time)
+  );
+}
+
 export function currentRows(data: Current | undefined, now: number) {
   if (
-    data?.ready !== true ||
-    data.configured !== true ||
-    data.connection !== "live" ||
-    !(
-      now - data.time >= -5000 &&
-      now - data.time <= 10000 &&
-      data.as_of <= data.time &&
-      now - data.as_of <= 12000
-    )
+    !usable(data, now) || !Array.isArray(data.active) ||
+    data.active.length > 6 || !data.active.every(validRecord)
   )
     return [];
   return data.active.filter(
     (r) =>
-      validRecord(r) &&
       live.includes(r.state) &&
+      r.updated <= data.time &&
       r.snapshot.expires > Math.max(now, data.time) &&
       r.snapshot.config === data.config_version,
   );
@@ -337,7 +414,7 @@ export function sections(row: RecordView) {
       `估计止损亏损 ${fmt(r.stop_loss)} USDT · 预算占用 ${fmt(+r.utilization * 100)}%`,
       `单侧手续费 ${r.fee_pct}% · 单侧滑点 ${r.slip_pct}% · 全期资金费 ${r.funding_pct}%`,
       r.assumptions,
-      "当前显示费率 " +
+      "发布时参考费率 " +
         (t.funding?.indicative != null
           ? fmt(Number(t.funding.indicative) * 100) + "%"
           : "不可用") +
@@ -392,6 +469,8 @@ export function copyText(row: RecordView, now: number) {
   if (
     !validRecord(row) ||
     !live.includes(row.state) ||
+    !Number.isSafeInteger(now) ||
+    now + 5000 < row.updated ||
     now >= row.snapshot.expires
   )
     throw Error("计划不可用");
