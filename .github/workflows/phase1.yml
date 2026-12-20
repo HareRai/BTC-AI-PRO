@@ -32,13 +32,18 @@ jobs:
       - run: ruff check app tests migrations && ruff format --check app tests migrations
       - run: mypy app
       - run: alembic upgrade head
-      - name: Backend coverage >= 85%
-        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=85 --cov-precision=2
+      - name: Backend coverage >= 90%
+        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=90 --cov-precision=2
       - name: Analysis coverage >= 90%
         run: coverage report --include='app/analysis/*' --precision=2 --fail-under=90
+      - name: Strategy and risk coverage >= 95%
+        run: coverage report --include='app/strategy/*' --precision=2 --fail-under=95
       - name: Reject sensitive file paths
         working-directory: .
         run: |
+          if git grep -IlE '(BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[a-zA-Z0-9]{36,}|sk-proj-[a-zA-Z0-9_-]{40,}|AKIA[A-Z0-9]{16})'; then
+            exit 1
+          fi
           if git ls-files | grep -Ei '(^|/)(\.env($|\.(local|production|development|test)$)|google-services\.json|credentials\.json)|\.(jks|keystore|key|pem|p8|db)$'; then
             exit 1
           fi

@@ -1,0 +1,151 @@
+"""BingX live only. A dedicated, empty BTC_DB. Never logs account inputs."""
+
+import hashlib
+import json
+import resource
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+from app.collector import STEPS, Collector, now
+from app.storage import database
+from app.strategy.config import NAMES, Profile
+from app.strategy.service import Scheduler
+
+
+def log(event, **fields):
+    print(
+        json.dumps(
+            dict(utcMs=now(), event=event, **fields), ensure_ascii=False, separators=(",", ":")
+        ),
+        flush=True,
+    )
+
+
+def files():
+    return {
+        str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(
+            [
+                *Path("app").rglob("*.py"),
+                *Path("migrations").rglob("*.py"),
+                Path("tests/check_phase4.py"),
+                Path("requirements.txt"),
+            ]
+        )
+    }
+
+
+def sample(label):
+    with s.lock, c.db.engine.connect() as conn:
+        stats = c.stats.copy()
+        sql = conn.exec_driver_sql
+        log(
+            label,
+            session=c.generation,
+            connection=c.state,
+            acks=len(c.acks),
+            live=c.status()["state"],
+            market={
+                k: stats[k]
+                for k in ("heartbeat", "trades", "disconnects", "rechecked", "limits", *STEPS)
+            },
+            ends=s.analysis.get("timeframe_alignment"),
+            assessed=s.observed,
+            reasons=s.reasons,
+            counters=dict(s.stats),
+            ms=s.elapsed,
+            rssKiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            revisions=sql("SELECT count(*) FROM events WHERE kind='revision'").scalar(),
+            disputed=sql("SELECT count(*) FROM disputed").scalar(),
+            published=sql("SELECT count(*) FROM strategy_ticket").scalar(),
+            events=sql("SELECT count(*) FROM strategy_event").scalar(),
+        )
+        return stats
+
+
+def ready(g, after):
+    for j in range(300):
+        if (
+            c.generation >= g
+            and c.status()["valid"]
+            and s.contract
+            and s.stats["assessments"] > after
+            and s.generation == c.generation
+        ):
+            return
+        if j % 30 == 0:
+            sample("waiting")
+        time.sleep(1)
+    raise TimeoutError("waiting for eight verified windows")
+
+
+c = Collector(database())
+s = Scheduler(c)
+# Explicit nonpersonal, offline-risk-only fixture. Does not alter signal rules.
+s.configure(
+    Profile(
+        capital="10000",
+        risk="0.5",
+        cap="50",
+        notional="5000",
+        leverage="1",
+        min_rr="1",
+        fee="0.06",
+        slip="0.03",
+        funding="0.05",
+        max_rank="98",
+        max_active=1,
+        minutes=15,
+        shares=(50, 30, 20),
+        enabled=NAMES,
+    )
+)
+sha = files()
+log(
+    "boot",
+    commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+    sha256=sha,
+    config=s.p.version,
+    risk="explicit synthetic settings only; live public data; no orders",
+)
+assert c.start()
+s.start()
+try:
+    ready(1, 0)
+    session = c.generation
+    log("start", contract=s.contract)
+    start = time.monotonic()
+    previous = sample("initial")
+    for j in range(1, 121):
+        time.sleep(max(0, start + j * 60 + 1 - time.monotonic()))
+        current = sample("minute")
+        assert all(current[k] > previous[k] for k in ("heartbeat", "trades", *STEPS))
+        previous = current
+    assert files() == sha
+    log(
+        "continuous",
+        seconds=time.monotonic() - start,
+        initial_session=session,
+        final_session=c.generation,
+        errors=s.stats["exceptions"],
+    )
+    assert all(s.stats[k] > 1 for k in NAMES)
+    ready(c.generation, 0)
+    session = c.generation
+    count = s.stats["assessments"]
+    sample("drill_start")
+    c.ws.socket.shutdown(socket.SHUT_RDWR)
+    for _ in range(100):
+        if not c.status()["valid"]:
+            break
+        time.sleep(0.05)
+    assert not s.summary()["ready"]
+    sample("paused")
+    ready(session + 1, count)
+    sample("recovered")
+    assert files() == sha
+finally:
+    s.close()
+    c.close()

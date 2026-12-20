@@ -1,0 +1,591 @@
+"""Synthetic offline evidence only. No exchange access or performance inference."""
+
+import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from dataclasses import replace
+from decimal import Decimal as D
+from decimal import localcontext
+from hashlib import sha256
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
+
+from app import main
+from app.analysis.config import DEFAULT as ANALYSIS
+from app.archive import boundary
+from app.collector import Collector
+from app.market import STEPS
+from app.storage import database
+from app.strategy import api, service
+from app.strategy.config import DEFAULT, NAMES, Profile, contract, specification
+from app.strategy.engine import build, choose, market_check
+from app.strategy.lifecycle import PAUSE, advance
+from app.strategy.repository import publish, records
+from app.strategy.risk import levels, scenario
+from app.strategy.service import Scheduler
+from app.strategy.signals import admit, detect
+from app.strategy.validation import verify
+
+AT = 1797724804000
+PARAM = dict(
+    capital="20000",
+    risk="1",
+    cap="150",
+    min_rr="1",
+    notional="30000",
+    leverage="2",
+    fee="0.05",
+    slip="0.02",
+    funding="0.01",
+    max_rank="98",
+    max_active=2,
+    minutes=15,
+    shares=[50, 30, 20],
+    enabled=NAMES,
+)
+P = Profile(**PARAM)
+RULE = specification(AT)
+QUOTE = dict(
+    state="live", source="BingX WS", data=dict(symbol="BTC-USDT", price="50000", time=AT), time=AT
+)
+
+
+def sample(j=0, d=1):
+    a = dict(
+        symbol="BTC-USDT",
+        exchange="BingX",
+        algorithm_version="0.3.0",
+        config_version=ANALYSIS.version,
+        mode="正式",
+        data_source="BingX REST",
+        preview=False,
+        as_of=AT,
+        analysis_validity=True,
+        missing=[],
+        critical_conflict=False,
+        conflicts=[],
+        freshness="live",
+        direction="同向",
+        frames={},
+    )
+    x = 50000
+    for k, step in STEPS.items():
+        end = boundary(k, AT)
+        trend = 0 if j == 3 else d
+        bars = [
+            dict(time=end - step * n, high=x + 100, low=x - 100, close=x, open=x - d * 10)
+            for n in range(10, 0, -1)
+        ]
+        q = dict(
+            time=end - step,
+            close=x,
+            ema9=x - d * 30,
+            ema21=x - d * 100,
+            ema50=x - d * 300,
+            atr=500,
+            rvol=1.2 if j == 3 else 2,
+            adx=12 if j == 3 else 32,
+            plusDI=25 + d * 10,
+            minusDI=25 - d * 10,
+            superDir=d,
+            hist=d * 10,
+            rsi=50 - d * 15,
+            bbLow=x - 10,
+            bbHigh=x + 10,
+        )
+        m = dict(direction=trend, state="测试", failed=[], breaks=[], fibonacci=None)
+        event = dict(
+            time=end - step,
+            confirmed_at=AT,
+            price=x - 150 * d,
+            volume_confirmed=True,
+            direction=d,
+            type="BOS",
+        )
+        if j == 0 and k == "1h" or j == 2 and k == "15m":
+            m["breaks"] = [event]
+        if j == 4:
+            if k == "15m":
+                m["failed"] = [dict(event, direction=-d, time=end - 2 * step)]
+            if k == "5m":
+                m["breaks"] = [dict(event, type="CHoCH")]
+        if j == 1:
+            m["fibonacci"] = dict(
+                available_at=AT, prices=[x - 100 * d, x + 100 * d], levels=[dict(price=x)]
+            )
+
+        def zone(side):
+            center = x - side * (250 if side == d else 4000)
+            return dict(
+                active=True,
+                low=center - 50,
+                high=center + 50,
+                center=center,
+                formed_available_at=AT - 1000,
+                available_at=AT,
+                role_touches=2,
+            )
+
+        a["frames"][k] = dict(
+            symbol="BTC-USDT",
+            algorithm_version="0.3.0",
+            config_version=ANALYSIS.version,
+            mode="正式",
+            data_source="BingX REST",
+            timeframe=k,
+            analysis_validity=True,
+            preview=False,
+            as_of=AT,
+            data_quality="已确认连续",
+            latest_confirmed_candle_time=end,
+            available_at=AT,
+            data_version=k,
+            input_hash=k,
+            candles=bars,
+            indicators=q,
+            series=[dict(q, rvol=0.6, hist=d * 5, rsi=q["rsi"] - d)] * 9 + [q],
+            trend=dict(direction=trend, label="测试", stack=trend),
+            trend_strength=60,
+            market_regime="测试",
+            volatility=dict(rank=0.4, phase="平稳", level="正常波动"),
+            market_structure=m,
+            support_zones=[zone(1)],
+            resistance_zones=[zone(-1)],
+            divergences=[
+                dict(
+                    indicator="rsi",
+                    type="底背离" if d > 0 else "顶背离",
+                    confirmed_at=AT,
+                    time=end - step,
+                    status="已确认",
+                )
+            ],
+        )
+    return a
+
+
+def ticket(j=0, d=1):
+    a = sample(j, d)
+    s = next(x for x in detect(a) if x["name"] == NAMES[j])
+    return build(a, s, QUOTE, RULE, AT, P, DEFAULT, {})
+
+
+@pytest.mark.parametrize("j", range(6))
+@pytest.mark.parametrize("d", [1, -1])
+def test_six(j, d):
+    t = ticket(j, d)
+    assert t == ticket(j, d) and t["side"] == d and 0 < t["score"]["total"] <= 100
+    assert sum(r["weight"] for r in t["score"]["parts"]) == 100
+    assert t["expires"] == AT - 4000 + DEFAULT.ttl[j] * 60000
+    assert advance(t, "等待入场", t["expires"], None, None) == "已过期"
+    assert advance(t, "等待入场", AT, 100, 99999) == "已失效"
+    assert replace(DEFAULT, adx=26).version != t["config"]
+    a = sample(j, d)
+    s = next(x for x in detect(a) if x["name"] == NAMES[j])
+
+    def decision(p=P):
+        return choose(a, [s], QUOTE, RULE, AT, p, DEFAULT, {})
+
+    assert not decision(Profile(**(PARAM | dict(cap="0.01"))))[0]
+    assert not decision(Profile(**(PARAM | dict(min_rr="4"))))[0]
+    assert not decision(Profile(**(PARAM | dict(max_rank="20"))))[0]
+    assert not decision(None)[0]
+    a["critical_conflict"] = True
+    assert not decision()[0]
+    a["critical_conflict"] = False
+    m = a["frames"]["15m"]
+    m["volatility"]["rank"] = 1
+    assert not decision()[0]
+    m["volatility"]["rank"] = 0.5
+    m["support_zones"][0]["available_at"] = AT + 1
+    assert not decision()[0]
+    m["support_zones"][0]["available_at"] = AT
+    a["frames"]["5m"]["candles"][-1]["open"] = 50000
+    assert not decision()[0]
+    assert not choose(a, detect(a), QUOTE, RULE, AT, P, DEFAULT, {})[0]
+    m["indicators"]["atr"] = None
+    assert not decision()[0]
+    a = sample(j, d)
+    f = a["frames"]
+    if j == 0:
+        f["4h"]["trend"]["direction"] = 0
+    if j == 1:
+        f["15m"]["market_structure"]["fibonacci"]["available_at"] = AT + 1
+    if j == 2:
+        f["15m"]["market_structure"]["breaks"][0]["confirmed_at"] = AT + 1
+    if j == 3:
+        f["15m"]["volatility"]["phase"] = "扩张"
+    if j == 4:
+        f["15m"]["divergences"][0]["status"] = "潜在"
+    if j == 5:
+        f["1m"]["trend"]["direction"] = -d
+    assert not decision()[0]
+
+
+@pytest.mark.parametrize("d", [1, -1])
+def test_independent_costs(d):
+    t = ticket(0, d)
+    r = t["risk"]
+    # Independent cash flows at manually derived entry, exit and stop prices.
+    e = D(50000 + 50 * d)
+    stop = D(50000 - 500 * d)
+    assert t["plan"]["entry"] == e and t["plan"]["stop"] == stop
+    with localcontext() as c:
+        c.prec = 50
+        paid = e * (10000 + 2 * d) / 10000
+
+        def cash(x):
+            exit = x * (10000 - 2 * d) / 10000
+            return exit * (d - D("0.0005")) - paid * (d + D("0.0006"))
+
+        unit = -cash(stop)
+        qty = (D(1500000) // unit) / 10000
+        assert (
+            r["quantity"] == qty
+            and r["stop_loss"] == qty * unit <= 150 < (qty + D("0.0001")) * unit
+        )
+        for j, m in enumerate(map(D, ["1.5", "2.25", "3"])):
+            target = e + 550 * d * m
+            assert t["plan"]["targets"][j] == target
+            out = r["outcomes"][j]
+            assert (
+                out["gross_rr"] == m
+                and out["net_rr"] == cash(target) / unit
+                and out["full_net"] == qty * cash(target)
+            )
+        for field in ("net_rr", "entry_fee", "quantity", "net", "exit_slippage", "partial_net"):
+            bad = deepcopy(r)
+            bad["outcomes"][0][field] += D("0.001")
+            with pytest.raises(ValueError):
+                verify(t["plan"], d, bad, P)
+        for field in ("quantity", "notional", "combined", "stop_loss"):
+            with pytest.raises(ValueError):
+                verify(t["plan"], d, dict(r, **{field: 99999}), P)
+        for change in (
+            dict(stop=e),
+            dict(entry=e - d * 100),
+            dict(targets=[e] * 3),
+            dict(high=e + D(".01")),
+        ):
+            with pytest.raises(ValueError):
+                verify(t["plan"] | change, d, r, P)
+    small = Profile(**(PARAM | dict(notional=10)))
+    with pytest.raises(ValueError, match="分批"):
+        scenario(t["plan"], d, small)
+    with pytest.raises(ValueError):
+        scenario(t["plan"] | dict(stop=e), d, P)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        dict(capital=0),
+        dict(risk="NaN"),
+        dict(risk=101),
+        dict(fee=0),
+        dict(shares=[0, 50, 50]),
+        dict(slip=-1),
+        dict(funding=None),
+        dict(enabled=["unknown"]),
+        dict(limit=1),
+        dict(cap="Infinity"),
+        dict(leverage=0),
+        dict(risk="0.000000001"),
+    ],
+)
+def test_profile(bad):
+    with pytest.raises(ValueError):
+        Profile(**(PARAM | bad))
+
+
+def test_blocks():
+    a = sample()
+    assert not admit(a, AT)
+    assert admit(dict(a, preview=True), AT)
+    assert admit(dict(a, frames={}), AT)
+    assert admit(a, AT + 60000)
+    assert admit(a, AT - 1)
+    for r in (None, dict(RULE, tick="1"), dict(RULE, checked=0)):
+        with pytest.raises(ValueError):
+            market_check(a, QUOTE, r, AT, DEFAULT)
+    for q in (
+        dict(QUOTE, time=AT - 12000),
+        dict(QUOTE, source="REST"),
+        dict(QUOTE, data=dict(symbol="BTC-USDT", price="NaN")),
+    ):
+        with pytest.raises(ValueError):
+            market_check(a, q, RULE, AT, DEFAULT)
+    assert not choose(a, [], QUOTE, RULE, AT, P, DEFAULT, {})[0]
+    s = detect(a)[0]
+    assert not choose(a, [s, dict(s, side=-1)], QUOTE, RULE, AT, P, DEFAULT, {})[0]
+    assert not choose(
+        a, [s], dict(QUOTE, data=dict(symbol="BTC-USDT", price=51000)), RULE, AT, P, DEFAULT, {}
+    )[0]
+    for change in [
+        dict(edge=51000),
+        dict(room=50010),
+        dict(edge=40000),
+        dict(anchor=100, edge=-100),
+    ]:
+        with pytest.raises(ValueError):
+            levels(s | change, DEFAULT)
+    with pytest.raises(ValueError):
+        replace(DEFAULT, weights=(90,))
+    for k in ("1h", "1w", "4h", "5m"):
+        b = sample()
+        b["frames"][k]["data_quality"] = "争议K线"
+        assert admit(b, AT)
+    a["frames"]["1w"]["trend"]["direction"] = -1
+    assert admit(a, AT) == "关键周期冲突"
+
+
+def test_life():
+    for d in (1, -1):
+        t = ticket(0, d)
+        assert advance(t, "等待入场", AT, None, None) == PAUSE
+        assert advance(t, PAUSE, AT, 50000, 50000) == "事件顺序不确定"
+        assert advance(t, "已失效", AT, 50000, 50000) == "已失效"
+        assert advance(t, "等待入场", AT, 50000, 50000) == "已进入区间"
+        assert advance(t, "已进入区间", AT, 50000, 50000) == "已进入区间"
+        bar = dict(open=50000 - d, close=50000, time=AT, hist=d, rvol=2, trend=d)
+        assert (
+            advance(dict(t, entered=AT), "已进入区间", AT + 300000, 50000, 50000, bar)
+            == "入场条件满足"
+        )
+        assert advance(t, "入场条件满足", AT, 45000, 55000) == "事件顺序不确定"
+        stop = t["plan"]["stop"]
+        assert advance(t, "入场条件满足", AT, stop, stop) == "触及止损"
+        state = "入场条件满足"
+        for j, x in enumerate(t["plan"]["targets"], 1):
+            state = advance(t, state, AT, x, x)
+            assert state == f"触及TP{j}"
+
+
+@pytest.fixture
+def runner(tmp_path, monkeypatch):
+    monkeypatch.setenv("BTC_DB", str(tmp_path / "test.db"))
+    command.upgrade(Config("alembic.ini"), "head")
+    c = Collector(database())
+    c.state = "connected"
+    c.status = lambda: dict(valid=True, session=1, state="live")
+    c.item = lambda k: QUOTE if k == "price" else dict(state="stale")
+    s = Scheduler(c)
+    s.contract = RULE
+    s.engine.run = lambda *args, **kw: sample()
+    s.configure(P)
+    monkeypatch.setattr(service, "now", lambda: AT)
+    monkeypatch.setattr(api, "now", lambda: AT)
+    yield s
+    c.close()
+    c.db.engine.dispose()
+
+
+def test_archive(runner, tmp_path):
+    s = runner
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda n: s.tick(), range(8)))
+    assert s.summary()["ready"]
+    with s.db.begin() as conn:
+        sql = conn.exec_driver_sql
+        rows = records(sql, AT)
+        assert len(rows) == 1 and rows[0]["state"] == "已进入区间"
+        old = rows[0]["snapshot"]
+        assert publish(sql, ticket(), [], P, AT)
+        assert publish(sql, dict(ticket(), signal=AT), rows, P, AT)
+        assert publish(sql, dict(ticket(), signal=AT), rows * 2, P, AT)
+        new = dict(ticket(), signal=AT)
+        new["plan"]["low"] = D(60000)
+        assert "累计" in publish(sql, new, rows, P, AT)
+        for cmd in (
+            "DELETE FROM strategy_ticket",
+            "UPDATE strategy_ticket SET body='{}'",
+            "DELETE FROM strategy_event",
+            "INSERT OR REPLACE INTO strategy_ticket SELECT * FROM strategy_ticket",
+            "INSERT OR REPLACE INTO strategy_event SELECT * FROM strategy_event",
+        ):
+            with pytest.raises(IntegrityError):
+                sql(cmd)
+        assert len(records(sql, AT, key=old["id"])) == 1
+    with pytest.raises(RuntimeError):
+        with s.db.begin() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO strategy_event(ticket,at,state,note) VALUES(?,?,?,?)",
+                (old["id"], AT, "错误", "回滚"),
+            )
+            raise RuntimeError
+    src = sqlite3.connect(s.db.url.database)
+    copy = sqlite3.connect(tmp_path / "copy.db")
+    src.backup(copy)
+    assert json.loads(copy.execute("SELECT body FROM strategy_ticket").fetchone()[0]) == old
+    assert copy.execute("SELECT count(*) FROM strategy_event").fetchone()[0] == 2
+    src.close()
+    copy.close()
+    restart = Scheduler(s.c)
+    restart.contract = RULE
+    restart.engine = s.engine
+    restart.tick()
+    with s.db.connect() as conn:
+        rows = records(conn.exec_driver_sql, AT)
+        assert rows[0]["state"] == PAUSE and rows[0]["snapshot"] == old
+    restart.configure(P)
+    restart.tick()
+    with s.db.connect() as conn:
+        assert records(conn.exec_driver_sql, AT)[0]["state"] == "已失效"
+    assert restart.stats["published"] == 0
+
+
+def test_version_race(runner, monkeypatch):
+    s = runner
+
+    def race(*args, **kw):
+        with s.db.begin() as conn:
+            conn.exec_driver_sql("INSERT INTO analysis_dirty VALUES ('1h',1)")
+        return sample()
+
+    s.engine.run = race
+    s.tick()
+    assert not s.summary()["ready"] and "版本竞争" in s.reasons[0]
+    with s.db.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM analysis_dirty")
+    s.engine.run = lambda *a, **k: sample()
+    q = iter([QUOTE, dict(QUOTE, data={})])
+    s.c.item = lambda k: next(q) if k == "price" else dict(state="stale")
+    s.tick()
+    assert s.stats["races"] == 1
+    with s.db.connect() as conn:
+        assert not records(conn.exec_driver_sql, AT)
+    s.c.item = lambda k: QUOTE if k == "price" else dict(state="stale")
+    s.tick()
+    assert s.stats["published"] == 1
+    with s.db.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO analysis_versions(i,t,state,retired) VALUES('1h',10,'disputed',1)"
+        )
+    s.tick()
+    with s.db.connect() as conn:
+        assert records(conn.exec_driver_sql, AT)[0]["state"] == "已失效"
+    s.key = None
+    s.engine.run = lambda *a, **k: dict(sample(), preview=True)
+    s.tick()
+    assert not s.summary()["ready"]
+    s.c.status = lambda: dict(state="stale", valid=False, session=1)
+    s.tick()
+    assert not s.summary()["ready"]
+
+
+def test_pause(runner):
+    s = runner
+    s.tick()
+    s.c.status = lambda: dict(state="stale", valid=False, session=2)
+    s.tick()
+    s.c.status = lambda: dict(state="live", valid=True, session=2)
+    s.tick()
+    with s.db.connect() as c:
+        assert records(c.exec_driver_sql, AT)[0]["state"] == "事件顺序不确定"
+
+
+def test_contract(runner):
+    r = dict(
+        symbol="BTC-USDT",
+        asset="BTC",
+        currency="USDT",
+        pricePrecision=1,
+        quantityPrecision=4,
+        status=1,
+        size="0.0001",
+        tradeMinQuantity=0.0001,
+        tradeMinUSDT=2,
+        offTime=0,
+        maintainTime=0,
+    )
+    assert contract([r], AT) == RULE
+    for x in ([], [dict(r, asset="ETH")], [dict(r, tradeMinUSDT=3)]):
+        with pytest.raises(ValueError):
+            contract(x, AT)
+    s = runner
+    s.c.rest.get = lambda _: [r]
+    original = s.tick
+
+    def once():
+        original()
+        s.stop.set()
+
+    s.tick = once
+    s.start()
+    assert s.stop.wait(3)
+    s.close()
+    assert s.stats["published"] == 1
+
+
+def test_api(runner, monkeypatch):
+    s = runner
+    app = main.create_app(main.Feed())
+    base = "/api/v1/strategies/"
+    client = TestClient(app)
+    api.requests.clear()
+    assert client.get(base + "health").status_code == 503
+    app.state.strategies = s
+    assert client.get(base + "health").status_code == 200
+    assert not client.get(base + "config").json()["execution"]
+    assert client.get(base + "current").status_code == 403
+    key = sha256(b"test-only").hexdigest()
+    monkeypatch.setenv("BTC_PRIVATE_OWNER_SHA256", sha256(key.encode()).hexdigest())
+    client.headers["Authorization"] = "Bearer " + key
+    assert client.post(base + "preflight", json=PARAM).json()["budget"] == "150"
+    assert client.post(base + "profile", json=PARAM).status_code == 200
+    assert (
+        client.post(
+            base + "profile", json=PARAM | dict(capital="private", publish=True)
+        ).status_code
+        == 422
+    )
+    assert client.post(base + "profile", content=b"x" * 4100).status_code == 413
+    assert client.post(base + "sizing", json=PARAM).status_code == 409
+    s.tick()
+    out = client.get(base + "current").json()
+    assert len(out["active"]) == 1 and "capital" not in json.dumps(out)
+    assert client.post(base + "sizing", json=PARAM).json()["estimate"]
+    assert client.get(base + "history?limit=31").status_code == 422
+    page = client.get(base + "history?limit=1").json()
+    assert not client.get(base + "history?before=" + str(page["cursor"])).json()["rows"]
+    assert client.get(base + "history/bad").status_code == 404
+    assert client.get(base + "history/" + page["rows"][0]["snapshot"]["id"]).json()["events"]
+    assert not client.post(base + "clear").json()["configured"]
+    api.requests.extend([api.monotonic()] * 120)
+    assert client.get(base + "health").status_code == 429
+    api.requests.clear()
+
+
+def test_final_guard_even_at_full_score():
+    from app.strategy.validation import publication
+
+    a = sample()
+    t = ticket()
+    t["score"]["total"] = 100
+    for change in (
+        dict(versions={}),
+        dict(expires=AT),
+        dict(side=-1),
+        dict(symbol="ETH-USDT"),
+        dict(status="已失效"),
+        dict(contract=None),
+        dict(market_time=0),
+        dict(config="old"),
+        dict(risk=t["risk"] | dict(quantity=D(10))),
+    ):
+        with pytest.raises(ValueError):
+            publication(t | change, detect(a), a, P, DEFAULT, AT, QUOTE, RULE)
+    for arg in [None, Profile(**(PARAM | dict(cap="0.001")))]:
+        with pytest.raises(ValueError):
+            publication(t, detect(a), a, arg, DEFAULT, AT, QUOTE, RULE)
+    with pytest.raises(ValueError):
+        publication(t, detect(a), dict(a, critical_conflict=True), P, DEFAULT, AT, QUOTE, RULE)
+    with pytest.raises(ValueError):
+        build(a, detect(a)[0], dict(QUOTE, time=AT - 5000), RULE, AT, P, DEFAULT, {})
+    with pytest.raises(ValueError):
+        market_check(a, QUOTE, None, AT, DEFAULT)
