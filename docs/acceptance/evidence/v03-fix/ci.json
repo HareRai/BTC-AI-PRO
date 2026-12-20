@@ -1,0 +1,144 @@
+{
+  "run": 50563688037,
+  "sha": "eff946d8ff983c0130e3945eba4f553aa215b3d5",
+  "jobs": [
+    {
+      "id": 156019830270,
+      "name": "android",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "success"
+        ],
+        [
+          "Run npm ci",
+          "success"
+        ],
+        [
+          "Run npm run check",
+          "success"
+        ],
+        [
+          "Run npm test",
+          "success"
+        ],
+        [
+          "Run npm audit --audit-level=moderate",
+          "success"
+        ],
+        [
+          "Run npx expo install --check",
+          "success"
+        ],
+        [
+          "Run npx expo prebuild -p android --no-install",
+          "success"
+        ],
+        [
+          "Run npm run export:android -- --max-workers 2",
+          "success"
+        ],
+        [
+          "Run actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
+          "success"
+        ],
+        [
+          "Verify Android ARM64 debug compilation (no artifact published)",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ]
+    },
+    {
+      "id": 156019830571,
+      "name": "backend",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Run actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+          "success"
+        ],
+        [
+          "Run python -m pip install -r requirements-dev.txt",
+          "success"
+        ],
+        [
+          "Run python -m pip check",
+          "success"
+        ],
+        [
+          "Run ruff check app tests migrations && ruff format --check app tests migrations",
+          "success"
+        ],
+        [
+          "Run mypy app",
+          "success"
+        ],
+        [
+          "Run alembic upgrade head",
+          "success"
+        ],
+        [
+          "Backend coverage >= 85%",
+          "success"
+        ],
+        [
+          "Analysis coverage >= 90%",
+          "success"
+        ],
+        [
+          "Reject sensitive file paths",
+          "success"
+        ],
+        [
+          "Audit locked Python packages",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ]
+    }
+  ]
+}

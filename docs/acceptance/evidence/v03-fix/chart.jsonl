@@ -1,0 +1,25 @@
+{"utc": "2026-12-20T01:12:11.312167+00:00", "syntheticMutations": ["time", "open", "high", "low", "close", "volume"], "versionChange": true, "lateResponse": true, "periodSwitch": true}
+{"utc": "2026-12-20T01:12:11.312331+00:00", "overlays": true, "panes": 6, "periods": 8, "mismatchCleared": true}
+{"utc": "2026-12-20T01:12:12.985414+00:00", "cleared": true, "width": 320, "periods": 8, "drag": true, "wheel": true, "crosshair": true}
+{"utc": "2026-12-20T01:12:14.919443+00:00", "cleared": true, "width": 412, "periods": 8, "drag": true, "wheel": true, "crosshair": true}
+{"utc": "2026-12-20T01:12:16.641965+00:00", "cleared": true, "width": 640, "periods": 8, "drag": true, "wheel": true, "crosshair": true}
+{"utc": "2026-12-20T01:12:18.887078+00:00", "seconds": 2, "cycles": 1, "heap": 232728932}
+{"utc": "2026-12-20T01:13:25.522611+00:00", "seconds": 69, "cycles": 31, "heap": 207188716}
+{"utc": "2026-12-20T01:14:31.448353+00:00", "seconds": 135, "cycles": 61, "heap": 207884660}
+{"utc": "2026-12-20T01:15:36.441742+00:00", "seconds": 200, "cycles": 91, "heap": 41067372}
+{"utc": "2026-12-20T01:16:41.557561+00:00", "seconds": 265, "cycles": 121, "heap": 25760684}
+{"utc": "2026-12-20T01:17:46.342276+00:00", "seconds": 330, "cycles": 151, "heap": 6399300}
+{"utc": "2026-12-20T01:18:51.910557+00:00", "seconds": 395, "cycles": 181, "heap": 13047072}
+{"utc": "2026-12-20T01:19:56.728416+00:00", "seconds": 460, "cycles": 211, "heap": 7889416}
+{"utc": "2026-12-20T01:21:01.253626+00:00", "seconds": 525, "cycles": 241, "heap": 7494640}
+{"utc": "2026-12-20T01:22:07.141892+00:00", "seconds": 590, "cycles": 271, "heap": 26824464}
+{"utc": "2026-12-20T01:23:12.217239+00:00", "seconds": 656, "cycles": 301, "heap": 13902928}
+{"utc": "2026-12-20T01:24:16.909076+00:00", "seconds": 720, "cycles": 331, "heap": 20292724}
+{"utc": "2026-12-20T01:25:21.031014+00:00", "seconds": 784, "cycles": 361, "heap": 32044952}
+{"utc": "2026-12-20T01:26:24.776894+00:00", "seconds": 848, "cycles": 391, "heap": 26006072}
+{"utc": "2026-12-20T01:27:28.553672+00:00", "seconds": 912, "cycles": 421, "heap": 19405744}
+{"utc": "2026-12-20T01:28:32.034277+00:00", "seconds": 975, "cycles": 451, "heap": 14171092}
+{"utc": "2026-12-20T01:29:35.421888+00:00", "seconds": 1039, "cycles": 481, "heap": 32769248}
+{"utc": "2026-12-20T01:30:38.471398+00:00", "seconds": 1102, "cycles": 511, "heap": 20573532}
+{"utc": "2026-12-20T01:31:41.630818+00:00", "seconds": 1165, "cycles": 541, "heap": 32017988}
+{"utc": "2026-12-20T01:32:17.463645+00:00", "browser": "158.0.8127.0", "errors": [], "cycles": 558, "seconds": 1201}

@@ -1,0 +1,98 @@
+Sun Dec 20 01:13:46 UTC 2026
+eff946d8ff983c0130e3945eba4f553aa215b3d5
+Python 3.12.16
+All checks passed!
+43 files already formatted
+Success: no issues found in 22 source files
+........................................................................ [ 75%]
+........................                                                 [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <repo>/backend/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+
+Name                         Stmts   Miss   Cover   Missing
+-----------------------------------------------------------
+app/__init__.py                  0      0 100.00%
+app/analysis/__init__.py         0      0 100.00%
+app/analysis/alignment.py       54      0 100.00%
+app/analysis/api.py             32      0 100.00%
+app/analysis/config.py          53      0 100.00%
+app/analysis/history.py         55      1  98.18%   35
+app/analysis/indicators.py     155      0 100.00%
+app/analysis/references.py      31      1  96.77%   16
+app/analysis/regime.py          90      3  96.67%   33-34, 137
+app/analysis/service.py        125      5  96.00%   197, 209-212
+app/analysis/structure.py      144      3  97.92%   65, 86-87
+app/archive.py                 198     15  92.42%   112, 176, 183, 193, 327, 351-363
+app/audit.py                   127     35  72.44%   22, 77, 100, 104, 111, 127, 131, 137-178, 182
+app/candle_archive.py           48      3  93.75%   42, 52, 59
+app/candle_coverage.py          24      2  91.67%   12, 26
+app/collector.py               282     42  85.11%   78, 83-85, 87, 120, 130, 134, 139, 149, 165, 170-171, 199, 201-203, 206, 213-214, 220, 232, 241-243, 247, 249, 251, 265-267, 278, 290, 313, 320, 360-364, 367, 379-380
+app/data_version.py              6      0 100.00%
+app/main.py                     91      3  96.70%   71-72, 85
+app/market.py                  106      1  99.06%   159
+app/routes.py                   53      1  98.11%   14
+app/storage.py                   8      0 100.00%
+app/stream.py                   79      8  89.87%   72, 77, 81-82, 106-115
+-----------------------------------------------------------
+TOTAL                         1761    123  93.02%
+Required test coverage of 85% reached. Total coverage: 93.02%
+96 passed, 1 warning in 5.88s
+Name                         Stmts   Miss   Cover
+-------------------------------------------------
+app/analysis/__init__.py         0      0 100.00%
+app/analysis/alignment.py       54      0 100.00%
+app/analysis/api.py             32      0 100.00%
+app/analysis/config.py          53      0 100.00%
+app/analysis/history.py         55      1  98.18%
+app/analysis/indicators.py     155      0 100.00%
+app/analysis/references.py      31      1  96.77%
+app/analysis/regime.py          90      3  96.67%
+app/analysis/service.py        125      5  96.00%
+app/analysis/structure.py      144      3  97.92%
+-------------------------------------------------
+TOTAL                          739     13  98.24%
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- <repo>/backend/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: <repo>/backend
+configfile: pyproject.toml
+plugins: cov-7.1.0, anyio-4.16.0
+collecting ... collected 30 items / 8 deselected / 22 selected
+
+tests/test_analysis.py::test_admission PASSED                            [  4%]
+tests/test_analysis.py::test_prefix PASSED                               [  9%]
+tests/test_analysis.py::test_divergence[1-high-1] PASSED                 [ 13%]
+tests/test_analysis.py::test_divergence[1-low--1] PASSED                 [ 18%]
+tests/test_analysis.py::test_divergence[-1-high-1] PASSED                [ 22%]
+tests/test_analysis.py::test_divergence[-1-low--1] PASSED                [ 27%]
+tests/test_analysis.py::test_cache_and_alignment PASSED                  [ 31%]
+tests/test_analysis.py::test_time_travel PASSED                          [ 36%]
+tests/test_analysis.py::test_pair_conflicts[1w] PASSED                   [ 40%]
+tests/test_analysis.py::test_pair_conflicts[1d] PASSED                   [ 45%]
+tests/test_analysis.py::test_pair_conflicts[4h] PASSED                   [ 50%]
+tests/test_analysis.py::test_pair_conflicts[1h] PASSED                   [ 54%]
+tests/test_analysis.py::test_pair_conflicts[1m] PASSED                   [ 59%]
+tests/test_analysis.py::test_pair_conflicts[5m] PASSED                   [ 63%]
+tests/test_analysis.py::test_pair_conflicts[15m] PASSED                  [ 68%]
+tests/test_analysis.py::test_zone_replay PASSED                          [ 72%]
+tests/test_analysis.py::test_confirmed_references PASSED                 [ 77%]
+tests/test_analysis.py::test_chart_versions[open] PASSED                 [ 81%]
+tests/test_analysis.py::test_chart_versions[high] PASSED                 [ 86%]
+tests/test_analysis.py::test_chart_versions[low] PASSED                  [ 90%]
+tests/test_analysis.py::test_chart_versions[close] PASSED                [ 95%]
+tests/test_analysis.py::test_chart_versions[volume] PASSED               [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <repo>/backend/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 22 passed, 8 deselected, 1 warning in 1.72s ==================
+Sun Dec 20 01:13:56 UTC 2026

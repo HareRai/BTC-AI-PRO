@@ -47,7 +47,8 @@ npm start
 ruff check app tests migrations
 ruff format --check app tests migrations
 mypy app
-pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
+pytest -q --cov=app --cov-report=term-missing --cov-fail-under=85 --cov-precision=2
+coverage report --include="app/analysis/*" --precision=2 --fail-under=90
 ```
 
 手动真实探测见 [BingX 接口矩阵](docs/BINGX_API.md)。请勿在多个进程并发补数。部署与密钥边界见 [安全说明](SECURITY.md)。本版未部署服务器，没有通知、AI 或回测功能。

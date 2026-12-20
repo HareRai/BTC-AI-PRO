@@ -53,3 +53,9 @@ curl 'http://127.0.0.1:8000/api/v1/market/klines?interval=15m&limit=50'
 interval 仅限 1m、5m、15m、30m、1h、4h、1d、1w。as_of 最多回看30天，不可晚于服务器当前时间。每周期最多读取640根。时点接口以 analysis_time=as_of 表达分析基准，available_at 为窗口内最晚观察时间，latest_confirmed_candle_time 为确认结束边界。freshness 为实时状态或历史标识，preview 固定 false。algorithm_version 和 config_version 供复核。input_hash 用于输入追溯。
 
 HTTP 422 参数无效，503 无采集器，沿用 FastAPI detail（参数验证可为数组）。HTTP 200 仍须检查 analysis_validity。无效响应中的方向不可用于判断，部分数值为 null 时查 unavailable_fields。配置接口不携带行情。历史查询限制见 [质量说明](DATA_QUALITY.md)。
+
+### PR #5 修订
+
+- /multi 新增 raw_score、critical_conflict、conflict_pairs 与 countertrend_periods。关键周期冲突时 trend_score 为空。analysis_validity 仅表示输入合格，不代表方向一致。
+- /structure 及 /frame 的 market_structure 下提供 liquidity_references、supply_demand、fibonacci。区域字段、事件及失效规则见 [结构说明](MARKET_STRUCTURE.md)。
+- /chart 有效响应中 candles 与 series 等长同序，candles 为 time 及完整 OHLCV。data_version 是当前周期及日、周三个去重窗口中有序状态和原始载荷的 SHA256，包含品种、时间、修订及请求/接收证据。/api/v1/market/latest 与 /api/v1/market/klines 在同一 SQLite 读事务内计算当前版本并返回页面。摘要涵盖图表未显示的预热根，不等于仅对可见 K 线取哈希。历史分析不能和实时页面混用。
