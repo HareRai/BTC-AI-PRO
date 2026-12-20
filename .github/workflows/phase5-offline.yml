@@ -21,7 +21,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
-      - run: python -m pip download --only-binary=:all: -r requirements-dev.txt -d "$RUNNER_TEMP/wheels"
+      - run: |
+          python -m pip download --only-binary=:all: -r requirements-dev.txt -d "$RUNNER_TEMP/wheels"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: python312-locked-linux
