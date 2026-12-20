@@ -452,3 +452,106 @@ def test_chart_versions(collector, field, monkeypatch):
     b = e.run(c, "1m", plot=True)
     assert b["data_version"] == market() and b["input_hash"] != a["input_hash"]
     assert all((v != b["candles"][0][k]) == (k == field) for k, v in a["candles"][0].items())
+
+
+@pytest.mark.parametrize("reformat", [False, True])
+def test_hourly_replay_unchanged_refresh(collector, monkeypatch, reformat):
+    """A duplicate REST page must not puncture a previously observed prefix."""
+    c = collector
+    e = Engine()
+    first = e.run(c, "1h", plot=True)
+    original = c.db.recent("1h", now(), 115)
+    oldest = original[0]
+    # The oldest row can disappear without an interior gap being detected.
+    # A decimal spelling change is not a change in exchange quantity.
+    refresh = (
+        oldest | {"volume": oldest["volume"] + ("0" if "." in oldest["volume"] else ".0")}
+        if reformat
+        else oldest
+    )
+    at = now()
+    c.db.ingest(None, "1h", [refresh], at, "duplicate", requested=at, expected_end=oldest["end"])
+    between = now() + 1
+    # Observe again strictly AFTER the middle as_of, even on fast machines.
+    monkeypatch.setattr("app.analysis.history.now", lambda: between + 10)
+    middle = e.run(c, "1h", as_of=between, plot=True)
+    after = e.run(c, "1h", plot=True)
+    assert [len(f["series"]) for f in (first, middle, after)] == [115, 115, 115]
+    for key in ("input_hash", "data_version", "series", "available_at"):
+        assert first[key] == middle[key] == after[key]
+    assert Engine().run(c, "1h", as_of=between, plot=True) == middle
+    assert c.db.recent("1h", now(), 115) == original
+    assert c.db.read("SELECT body FROM progress WHERE job='duplicate'")[0]["next"] == oldest["end"]
+    with c.db.engine.connect() as conn:
+        assert (
+            conn.exec_driver_sql("SELECT count(*) FROM analysis_versions WHERE i='1h'").scalar_one()
+            == 115
+        )
+
+
+def test_hourly_replay_disputed_original_needs_independent_review(collector):
+    from unittest.mock import Mock
+
+    c = collector
+    e = Engine()
+    baseline = e.run(c, "1h", plot=True)
+    original = c.db.recent("1h", now(), 2)[0]
+    changed = original | {"volume": "9876"}
+    client = Mock()
+
+    def ingest(row, proof):
+        def review(name, *, interval, startTime, endTime, limit, _timing):
+            assert (name, interval, startTime, endTime, limit) == (
+                "klines",
+                "1h",
+                original["time"],
+                original["end"] - 1,
+                1,
+            )
+            assert c.db.disputed_intervals() == ["1h"]
+            _timing.update(requested=now(), received=now())
+            return [proof]
+
+        client.get.side_effect = review
+        at = now()
+        c.db.ingest(client, "1h", [row], at, requested=at, expected_end=original["end"])
+
+    with pytest.raises(Invalid, match="unresolved revision"):
+        ingest(changed, original)
+    c.db.engine.dispose()
+    # A refresh identical to the stored OHLCV is not a resolution.
+    with pytest.raises(Invalid, match="unresolved revision"):
+        ingest(original, changed)
+    blocked = Engine().run(c, "1h")
+    assert not blocked["analysis_validity"] and blocked["data_quality"] == "争议K线"
+    time.sleep(0.01)
+    ingest(original, original)
+    assert client.get.call_count == 3
+    assert not c.db.disputed_intervals()
+    restored = e.run(c, "1h", plot=True)
+    assert restored["series"] == baseline["series"]
+    assert restored["available_at"] > blocked["as_of"]
+    assert not e.run(c, "1h", as_of=blocked["as_of"])["analysis_validity"]
+    assert len(c.db.read("SELECT body FROM events WHERE kind='resolved'")) == 1
+
+
+def test_hourly_replay_mixed_refresh(collector):
+    c = collector
+    e = Engine()
+    first = e.run(c, "1h", plot=True)
+    old = c.db.recent("1h", now(), 115)
+    # A page with one new bar and 115 overlaps must insert only the new bar.
+    earlier = old[0] | {"time": old[0]["time"] - STEPS["1h"]}
+    at = now()
+    c.db.ingest(None, "1h", [earlier, *old], at, requested=at, expected_end=old[-1]["end"])
+    after = e.run(c, "1h", plot=True)
+    assert len(after["series"]) == 116
+    assert after["candles"][1:] == first["candles"]
+    assert c.db.recent("1h", now(), 115) == old
+    with c.db.engine.connect() as conn:
+        assert (
+            conn.exec_driver_sql(
+                "SELECT count(*) FROM analysis_versions WHERE i='1h' AND retired IS NOT NULL"
+            ).scalar_one()
+            == 0
+        )
