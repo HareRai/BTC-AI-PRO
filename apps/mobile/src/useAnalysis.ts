@@ -12,11 +12,18 @@ type Report = {
   analysis_validity: boolean;
   analysis_time: number;
   weight_coverage: number;
+  critical_conflict: boolean;
+  countertrend_periods: string[];
+  conflicts: string[];
   direction_agreement: number | null;
   missing: string[];
   risk_warnings: string[];
 };
-export function useAnalysis<T extends Report | Frame>(path: string) {
+export function useAnalysis<T extends Report | Frame>(
+  path: string,
+  token = "",
+) {
+  const key = path + ":" + token;
   const [result, set] = useState<{ path: string; data?: T; error?: string }>({
     path: "",
   });
@@ -36,7 +43,7 @@ export function useAnalysis<T extends Report | Frame>(path: string) {
       id++;
       ctrl?.abort();
       clearTimeout(timer);
-      set({ path });
+      set({ path: key });
     }
     async function poll(gen: number) {
       ctrl = new AbortController();
@@ -86,10 +93,10 @@ export function useAnalysis<T extends Report | Frame>(path: string) {
             typeof data.direction !== "string")
         )
           throw Error();
-        set({ path, data });
+        set({ path: key, data });
       } catch {
         if (gen === id)
-          set({ path, error: "分析服务不可用或响应过期 · 自动重试中" });
+          set({ path: key, error: "分析服务不可用或响应过期 · 自动重试中" });
       }
       if (gen === id) timer = setTimeout(() => void poll(gen), 6500);
     }
@@ -103,7 +110,7 @@ export function useAnalysis<T extends Report | Frame>(path: string) {
       () =>
         set((r) =>
           r.data && Date.now() - r.data.analysis_time > 15000
-            ? { path, error: "分析过期 · 暂停展示" }
+            ? { path: key, error: "分析过期 · 暂停展示" }
             : r,
         ),
       1000,
@@ -115,9 +122,12 @@ export function useAnalysis<T extends Report | Frame>(path: string) {
       clearInterval(expiry);
       sub.remove();
     };
-  }, [path, focused]);
-  return result.path === path && focused ? result : { path };
+  }, [path, focused, key]);
+  return result.path === key && focused ? result : { path };
 }
 export const useReport = () => useAnalysis<Report>("multi");
-export const useLayers = (period: Interval, enabled: boolean) =>
-  useAnalysis<Frame>(enabled ? "chart?interval=" + period : "");
+export const useLayers = (
+  period: Interval,
+  enabled: boolean,
+  version: string,
+) => useAnalysis<Frame>(enabled ? "chart?interval=" + period : "", version);

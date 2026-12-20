@@ -43,6 +43,19 @@ export default function Screen() {
             <Text style={s.note}>
               有效权重 {r.weight_coverage}% · 一致度 −1 至 +1，分数不代表胜率
             </Text>
+            {!!r.conflicts?.length && (
+              <Text style={s.alert}>
+                {r.critical_conflict
+                  ? "关键周期冲突 · 暂停综合分"
+                  : r.countertrend_periods?.length
+                    ? "短期逆势 " +
+                      r.countertrend_periods.join(" / ") +
+                      " · 综合分折半"
+                    : "周期分歧 · 综合分折半"}
+                {"\n"}
+                {r.conflicts.slice(0, 2).join("\n")}
+              </Text>
+            )}
             {!!r.missing.length && (
               <Text style={s.alert}>不可用周期 {r.missing.join(" / ")}</Text>
             )}
@@ -80,6 +93,28 @@ export default function Screen() {
                       </Text>
                     )),
                 )}
+                {[
+                  ...(frame.market_structure.liquidity_references ?? []),
+                  ...(frame.market_structure.supply_demand ?? []),
+                ]
+                  .filter((z) => z.active)
+                  .slice(-4)
+                  .map((z, j) => (
+                    <Text key={"zone" + j} style={s.note}>
+                      {z.kind} · {fmt(z.low)} – {fmt(z.high)}
+                    </Text>
+                  ))}
+                {frame.market_structure.fibonacci && (
+                  <Text style={s.note}>
+                    摆动回撤 ·{" "}
+                    {frame.market_structure.fibonacci.levels
+                      .map((x) => fmt(x.ratio * 100) + "% " + fmt(x.price))
+                      .join(" / ")}
+                  </Text>
+                )}
+                <Text style={s.note}>
+                  区域仅描述历史价格形态，无法确认实际挂单。
+                </Text>
                 {frame.divergences.slice(-3).map((d, j) => (
                   <Text key={j} style={s.note}>
                     {d.indicator} · {d.type} · {d.status}

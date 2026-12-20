@@ -74,6 +74,7 @@
     );
     chart.panes()[1].setHeight(90);
     const pins = lib.createSeriesMarkers(price, []);
+    let marketVersion = "";
     let overlay = null,
       plots = [],
       bands = [];
@@ -92,18 +93,24 @@
       const closed = new Map(
         rows.filter((r) => r.closed).map((r) => [r.time, r]),
       );
-      const subset = points.filter((q) => closed.has(q.time / 1000));
+      const overlap = Math.min(closed.size, points.length);
+      const subset = points.slice(-overlap);
+      const bars = [...closed.values()].slice(-overlap);
       if (
-        !subset.length ||
-        subset.at(-1).time / 1000 !== [...closed.keys()].at(-1) ||
+        !overlap ||
+        overlay.version !== marketVersion ||
         subset.some(
-          (q) =>
-            closed.get(q.time / 1000).close !== q.close ||
-            closed.get(q.time / 1000).volume !== q.volume,
+          (q, j) =>
+            bars[j].time !== q.time / 1000 ||
+            ["open", "high", "low", "close", "volume"].some(
+              (k) => q[k] !== bars[j][k],
+            ),
         )
       ) {
+        overlay = null;
         document.querySelector("#info").textContent =
-          "图层与行情时间或数值不一致 · 暂停图层";
+          "图层与行情数据不一致 · 暂停图层";
+        window.ReactNativeWebView?.postMessage("layer-mismatch");
         return;
       }
       function plot(key, color, idx = 0) {
@@ -205,7 +212,12 @@
         color: r.close >= r.open ? "#26816c" : "#9c4457",
       };
     }
-    window.renderBars = (op, batch) => {
+    window.renderBars = (op, batch, version = "") => {
+      if (op !== "home" && version !== marketVersion) {
+        overlay = null;
+        clearLayers();
+        marketVersion = version;
+      }
       const scale = chart.timeScale();
       if (op === "home") {
         scale.scrollToRealTime();

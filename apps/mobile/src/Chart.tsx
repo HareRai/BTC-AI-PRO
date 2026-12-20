@@ -1,4 +1,4 @@
-import { layerData } from "./layers";
+import { aligned, layerData } from "./layers";
 import { useLayers } from "./useAnalysis";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, Pressable, Text, View } from "react-native";
@@ -85,23 +85,65 @@ function Series({ period }: { period: Interval }) {
   const [pane, subchart] = useState("成交量");
   const [ma, lengthMA] = useState(50);
   const enabled = layers.length > 0 || pane !== "成交量";
-  const { data, error } = useLayers(period, enabled);
+  const current = useRef("");
+  const [version, setVersion] = useState("");
+  const { data, error } = useLayers(
+    period,
+    enabled && !!version,
+    version + ":" + epoch,
+  );
+  const [mismatch, mark] = useState(false);
+  const invalidate = () => {
+    ref.current?.injectJavaScript("window.layers(null);true;");
+    current.current = "";
+    setVersion("");
+  };
+  useEffect(() => {
+    if (!mismatch) return;
+    invalidate();
+    const timer = setTimeout(() => {
+      mark(false);
+      retry((n) => n + 1);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [mismatch]);
   const active = state.startsWith("正常");
   const [bad, flag] = useState(false);
   useEffect(() => {
     if (!loaded) return;
     let payload = null;
     try {
-      if (active && data?.analysis_validity && enabled)
-        payload = { ...layerData(data), layers, pane, ma };
+      if (
+        active &&
+        data?.analysis_validity &&
+        enabled &&
+        !mismatch &&
+        version === current.current
+      ) {
+        if (!aligned(period, version, data)) mark(true);
+        else payload = { ...layerData(data), layers, pane, ma };
+      }
       flag(false);
     } catch {
       flag(true);
+      mark(true);
     }
     ref.current?.injectJavaScript(
       "window.layers(" + JSON.stringify(payload) + ");true;",
     );
-  }, [loaded, active, data, layers, pane, ma, enabled, epoch]);
+  }, [
+    loaded,
+    active,
+    data,
+    layers,
+    pane,
+    ma,
+    enabled,
+    epoch,
+    version,
+    period,
+    mismatch,
+  ]);
   const synced = useRef("");
   const [older, history] = useState("");
   const load = useRef(() => {});
@@ -111,6 +153,8 @@ function Series({ period }: { period: Interval }) {
         JSON.stringify(op) +
         "," +
         JSON.stringify(rows) +
+        "," +
+        JSON.stringify(current.current) +
         ");true;",
     );
   useEffect(() => {
@@ -142,10 +186,24 @@ function Series({ period }: { period: Interval }) {
         );
         if (id !== generation) return;
         if (
+          typeof body.data_version !== "string" ||
+          !/^[a-f0-9]{64}$/.test(body.data_version)
+        )
+          throw Error("缺少行情版本");
+        if (!full && body.data_version !== current.current) {
+          // A revision can precede the two-row delta. Replace the whole visible snapshot.
+          invalidate();
+          previous?.abort();
+          status("行情版本变更 · 重新核对");
+          problem = true;
+          return;
+        }
+        if (
           body.disputed?.length ||
           body.quality.disputedIntervals?.includes(period)
         ) {
           previous?.abort();
+          invalidate();
           first = 0;
           recent = [];
           send("reset");
@@ -163,6 +221,7 @@ function Series({ period }: { period: Interval }) {
         validate(rows);
         if (!full && revised(recent, rows)) {
           problem = true;
+          invalidate();
           status("交易所已修订近期 K 线 · 正在重新核对");
           return;
         }
@@ -179,6 +238,8 @@ function Series({ period }: { period: Interval }) {
           first = rows[0]!.time * 1000;
           total = rows.length;
           more = !!body.next;
+          current.current = body.data_version;
+          setVersion(body.data_version);
           send("reset", rows);
         } else {
           const delta = rows.filter((r) => r.time * 1000 >= last);
@@ -206,6 +267,7 @@ function Series({ period }: { period: Interval }) {
         );
       } catch {
         if (id !== generation) return;
+        invalidate();
         problem = true;
         status(
           "网络异常、数据缺失或未就绪 · 自动重试" +
@@ -235,6 +297,11 @@ function Series({ period }: { period: Interval }) {
           ctrl,
         );
         if (id !== generation || ctrl.signal.aborted) return;
+        if (body.data_version !== current.current) {
+          invalidate();
+          mark(true);
+          return;
+        }
         if (body.disputed?.length || body.window?.pending?.length) {
           history("历史记录仍待核实，已停止加载");
           return;
@@ -269,6 +336,7 @@ function Series({ period }: { period: Interval }) {
     }
     function change(active: boolean) {
       cancel();
+      invalidate();
       status(active ? "正在同步…" : "暂停 · 仅缓存");
       if (active) void poll(generation, true);
     }
@@ -288,7 +356,7 @@ function Series({ period }: { period: Interval }) {
         accessibilityLiveRegion="polite"
         style={{ color: state.startsWith("正常") ? mint : warn }}
       >
-        {state}
+        {mismatch ? "图层与行情不一致 · 正在重新请求" : state}
       </Text>
       <View style={group}>
         {[
@@ -373,6 +441,9 @@ function Series({ period }: { period: Interval }) {
           domStorageEnabled={false}
           scrollEnabled={false}
           onOpenWindow={() => {}}
+          onMessage={({ nativeEvent }) => {
+            if (nativeEvent.data === "layer-mismatch") mark(true);
+          }}
           onLoadEnd={() => setLoaded(true)}
           onError={() => status("图表载入失败")}
         />

@@ -22,6 +22,19 @@ export type Frame = {
   risk_warnings: string[];
   market_structure: {
     state?: string;
+    liquidity_references?: {
+      kind: string;
+      low: number;
+      high: number;
+      active: boolean;
+    }[];
+    supply_demand?: {
+      kind: string;
+      low: number;
+      high: number;
+      active: boolean;
+    }[];
+    fibonacci?: { levels: { ratio: number; price: number }[] } | null;
     pivots?: { confirmation_bar: number; label: string }[];
     breaks?: { time: number; type: string }[];
   };
@@ -34,17 +47,36 @@ export type Frame = {
   support_zones: Area[];
   resistance_zones: Area[];
   series?: Point[];
+  candles?: Point[];
+  data_version?: string;
 };
+export function aligned(period: Interval, version: string, f: Frame) {
+  return (
+    f.timeframe === period &&
+    /^[a-f0-9]{64}$/.test(version) &&
+    f.data_version === version
+  );
+}
 export function layerData(f: Frame) {
+  const bars = f.candles;
   const points = f.series;
   if (
+    !Array.isArray(bars) ||
+    !aligned(f.timeframe, f.data_version ?? "", f) ||
     !points ||
+    bars.length !== points.length ||
     !Array.isArray(points) ||
     !points.length ||
     points.length > 500 ||
     !points.every(
       (q, j) =>
         Number.isSafeInteger(q.time) &&
+        bars[j]?.time === q.time &&
+        bars[j]?.close === q.close &&
+        bars[j]?.volume === q.volume &&
+        ["open", "high", "low", "close", "volume"].every((k) =>
+          Number.isFinite(bars[j]?.[k]),
+        ) &&
         (j === 0 || Number(q.time) > Number(points[j - 1]?.time)) &&
         Number.isFinite(q.volume) &&
         Number.isFinite(q.close) &&
@@ -83,5 +115,15 @@ export function layerData(f: Frame) {
         label,
       ),
   );
-  return { points, zones, markers };
+  return {
+    version: f.data_version,
+    points: points.map((q, j) => ({
+      ...q,
+      open: bars[j]!.open,
+      high: bars[j]!.high,
+      low: bars[j]!.low,
+    })),
+    zones,
+    markers,
+  };
 }

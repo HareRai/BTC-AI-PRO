@@ -15,14 +15,18 @@ def report(**values):
     print(json.dumps(dict(utc=datetime.now(UTC).isoformat(), **values)), flush=True)
 
 
-def history(path):
+def history(path, as_of=None):
     result = {}
     with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
         for interval in "1m 5m 15m 30m 1h 4h 1d 1w".split():
             bars = []
-            for (body,) in db.execute(
-                "SELECT body FROM candles WHERE i=? ORDER BY t", (interval,)
-            ):
+            query = "SELECT body FROM candles WHERE i=? ORDER BY t"
+            params = (interval,)
+            if as_of is not None:
+                query = """SELECT payload FROM analysis_versions WHERE i=? AND state='confirmed'
+                    AND seen<=? AND (retired IS NULL OR retired>?) ORDER BY t"""
+                params = (interval, as_of, as_of)
+            for (body,) in db.execute(query, params):
                 row = json.loads(body)
                 bars.append(
                     dict(
@@ -53,7 +57,7 @@ with sync_playwright() as pw:
         )[0]
     )
     duration = int(sys.argv[2]) if len(sys.argv) > 2 else 0
-    data = history(sys.argv[1])
+    data = history(sys.argv[1], int(sys.argv[4]) if len(sys.argv) > 4 else None)
     if len(sys.argv) > 3:
         import subprocess
 
@@ -76,7 +80,9 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(frames).map(([i,f])
         for interval, payload in payloads.items():
             end = payload["points"][-1]["time"] // 1000
             sample = [r for r in data[interval] if r["time"] <= end][-120:]
-            page.evaluate("r=>renderBars('reset',r)", sample)
+            page.evaluate(
+                "([r,v])=>renderBars('reset',r,v)", [sample, payload["version"]]
+            )
             for pane, count in (
                 ("MACD", 10),
                 ("RSI", 8),
@@ -113,7 +119,37 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(frames).map(([i,f])
             assert page.evaluate(
                 "plots.length===0 && bands.length===0 && pins.markers().length===0"
             )
+            # Explicit synthetic isolated faults over the real archived window.
+            for field in ("open", "high", "low", "close", "volume", "time"):
+                page.evaluate("x=>window.layers(x)", payload)
+                assert page.evaluate("plots.length>0")
+                page.evaluate(
+                    "([x,k])=>{x.points.at(-2)[k]+=1;window.layers(x)}",
+                    [payload, field],
+                )
+                assert page.evaluate(
+                    "overlay===null&&!plots.length&&!bands.length&&!pins.markers().length"
+                )
+            page.evaluate("x=>window.layers(x)", payload)
+            page.evaluate("renderBars('update',[], 'changed')")
+            assert page.evaluate("!plots.length&&overlay===null")
+            page.evaluate("x=>window.layers(x)", payload)
+            assert page.evaluate("!plots.length&&overlay===null")
+            page.evaluate(
+                "([r,v])=>renderBars('reset',r,v)", [sample, payload["version"]]
+            )
+            page.evaluate("x=>window.layers(x)", payload)
+            assert page.evaluate("plots.length>0")
+            if interval != "1m":
+                page.evaluate("x=>window.layers(x)", payloads["1m"])
+                assert page.evaluate("!plots.length&&overlay===null")
             page.evaluate("window.layers(null)")
+        report(
+            syntheticMutations=["time", "open", "high", "low", "close", "volume"],
+            versionChange=True,
+            lateResponse=True,
+            periodSwitch=True,
+        )
         report(overlays=True, panes=6, periods=len(payloads), mismatchCleared=True)
     session = page.context.new_cdp_session(page)
     for width in (320, 412, 640):
