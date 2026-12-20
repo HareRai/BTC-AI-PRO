@@ -26,13 +26,19 @@ export async function request(path: string, ctrl: AbortController) {
   if (!url) throw Error("直连模式仅支持最新价");
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const res = await fetch(endpoint(url).replace(/ticker$/, path), {
-      signal: ctrl.signal,
-      headers: { "Cache-Control": "no-cache" },
-    });
+    const res = await fetch(
+      endpoint(url).replace(
+        /market\/ticker$/,
+        path.startsWith("analysis/") ? path : "market/" + path,
+      ),
+      {
+        signal: ctrl.signal,
+        headers: { "Cache-Control": "no-cache" },
+      },
+    );
     if (!res.ok) throw Error("后端请求失败");
     const body = await res.json();
-    const age = Date.now() - body?.quality?.asOf;
+    const age = Date.now() - (body?.quality?.asOf ?? body?.analysis_time);
     if (!Number.isFinite(age) || age > 15000 || age < -5000)
       throw Error("后端响应过期");
     return body;

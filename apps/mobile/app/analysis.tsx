@@ -1,4 +1,194 @@
-import { Pending } from "../src/view";
+import { useContext, useState } from "react";
+import { View, Text, Pressable, StyleSheet } from "react-native";
+import { Page } from "../src/view";
+import { Feed, direct } from "../src/feed";
+import { intervals, type Interval } from "../src/market";
+import { useReport } from "../src/useAnalysis";
+const fmt = (x: number | null | undefined) =>
+  typeof x === "number" && Number.isFinite(x) ? x.toFixed(2) : "—";
 export default function Screen() {
-  return <Pending title="分析" info="第三阶段接入技术指标和多周期分析。" />;
+  const { tick } = useContext(Feed);
+  const { data: r, error } = useReport();
+  const [key, select] = useState<Interval>("4h");
+  const frame = r?.frames[key];
+  return (
+    <Page title="多周期分析">
+      <Text style={s.text}>BTC / USDT 永续　{tick?.price ?? "价格不可用"}</Text>
+      {direct ? (
+        <Text style={s.alert}>
+          直连模式仅提供最新价。需配置项目后端才能分析。
+        </Text>
+      ) : !r || !frame ? (
+        <Text style={s.alert}>{error ?? "正在核对已收盘行情…"}</Text>
+      ) : (
+        <>
+          <View style={s.card}>
+            <Text style={s.note}>
+              正式分析 · {new Date(r.analysis_time).toLocaleString()}
+            </Text>
+            <Text
+              style={[
+                s.title,
+                !r.analysis_validity || r.direction === "周期冲突"
+                  ? s.alert
+                  : { color: (r.trend_score ?? 0) < 0 ? "#FF8496" : "#75E9CB" },
+              ]}
+            >
+              {r.direction}
+            </Text>
+            <Text style={s.text}>
+              综合分 {fmt(r.trend_score)}　方向一致度{" "}
+              {fmt(r.direction_agreement)}
+            </Text>
+            <Text style={s.note}>
+              有效权重 {r.weight_coverage}% · 一致度 −1 至 +1，分数不代表胜率
+            </Text>
+            {!!r.conflicts?.length && (
+              <Text style={s.alert}>
+                {r.critical_conflict
+                  ? "关键周期冲突 · 暂停综合分"
+                  : r.countertrend_periods?.length
+                    ? "短期逆势 " +
+                      r.countertrend_periods.join(" / ") +
+                      " · 综合分折半"
+                    : "周期分歧 · 综合分折半"}
+                {"\n"}
+                {r.conflicts.slice(0, 2).join("\n")}
+              </Text>
+            )}
+            {!!r.missing.length && (
+              <Text style={s.alert}>不可用周期 {r.missing.join(" / ")}</Text>
+            )}
+            <Text style={s.text}>
+              4h · {r.frames["4h"].market_regime}　
+              {r.frames["4h"].volatility?.level}
+            </Text>
+          </View>
+          <Text style={s.title}>周期详情 · {key}</Text>
+          <View style={s.card}>
+            <Text style={s.note}>
+              {frame.data_quality} · {frame.market_regime}
+            </Text>
+            {frame.analysis_reasons.map((x) => (
+              <Text key={x} style={s.text}>
+                {x}
+              </Text>
+            ))}
+            {frame.risk_warnings.map((x) => (
+              <Text key={x} style={s.alert}>
+                {x}
+              </Text>
+            ))}
+            {frame.analysis_validity && (
+              <>
+                {(["support_zones", "resistance_zones"] as const).map((k) =>
+                  frame[k]
+                    .filter((z) => z.active)
+                    .slice(0, 2)
+                    .map((z) => (
+                      <Text key={k + z.low} style={s.text}>
+                        {k === "support_zones" ? "支撑" : "阻力"}　{fmt(z.low)}{" "}
+                        – {fmt(z.high)}　强度 {z.strength} ·{" "}
+                        {z.reasons.join("、")}
+                      </Text>
+                    )),
+                )}
+                {[
+                  ...(frame.market_structure.liquidity_references ?? []),
+                  ...(frame.market_structure.supply_demand ?? []),
+                ]
+                  .filter((z) => z.active)
+                  .slice(-4)
+                  .map((z, j) => (
+                    <Text key={"zone" + j} style={s.note}>
+                      {z.kind} · {fmt(z.low)} – {fmt(z.high)}
+                    </Text>
+                  ))}
+                {frame.market_structure.fibonacci && (
+                  <Text style={s.note}>
+                    摆动回撤 ·{" "}
+                    {frame.market_structure.fibonacci.levels
+                      .map((x) => fmt(x.ratio * 100) + "% " + fmt(x.price))
+                      .join(" / ")}
+                  </Text>
+                )}
+                <Text style={s.note}>
+                  区域仅描述历史价格形态，无法确认实际挂单。
+                </Text>
+                {frame.divergences.slice(-3).map((d, j) => (
+                  <Text key={j} style={s.note}>
+                    {d.indicator} · {d.type} · {d.status}
+                  </Text>
+                ))}
+              </>
+            )}
+          </View>
+          <Text style={s.title}>八周期 · 点选查看详情</Text>
+          {(Object.keys(intervals) as Interval[]).reverse().map((i) => {
+            const f = r.frames[i],
+              q = f.indicators;
+            return (
+              <Pressable
+                key={i}
+                accessibilityRole="button"
+                accessibilityState={{ selected: i === key }}
+                onPress={() => select(i)}
+                style={[s.card, key === i && { borderColor: "#75E9CB" }]}
+              >
+                <Text
+                  style={[
+                    s.text,
+                    {
+                      color: !f.analysis_validity
+                        ? "#FFBA72"
+                        : f.trend.direction === 1
+                          ? "#75E9CB"
+                          : f.trend.direction === -1
+                            ? "#FF8496"
+                            : "#E2EAF6",
+                    },
+                  ]}
+                >
+                  {i}　{f.trend.label}　强度 {fmt(f.trend_strength)}　
+                  {f.analysis_validity ? "有效" : "暂停"}
+                </Text>
+                {f.analysis_validity ? (
+                  <>
+                    <Text style={s.note}>
+                      RSI {fmt(q.rsi)}　MACD柱 {fmt(q.hist)}
+                      {"\n"}ADX {fmt(q.adx)}　ATR {fmt(q.atrPct)}%
+                    </Text>
+                    <Text style={s.text}>
+                      {f.market_structure.state} · {f.volume_analysis.state}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={s.alert}>{f.analysis_reasons.join(" · ")}</Text>
+                )}
+              </Pressable>
+            );
+          })}
+          <Text style={s.title}>分析依据</Text>
+          <Text selectable style={s.text}>
+            {r.summary}
+          </Text>
+        </>
+      )}
+    </Page>
+  );
 }
+const s = StyleSheet.create({
+  card: {
+    backgroundColor: "#102035",
+    padding: 14,
+    gap: 7,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#243750",
+    marginVertical: 5,
+  },
+  title: { fontSize: 19, fontWeight: "700", color: "#EDF5FF", marginTop: 10 },
+  text: { color: "#E2EAF6", fontSize: 15, lineHeight: 24 },
+  note: { color: "#A7B7CA", lineHeight: 22 },
+  alert: { color: "#FFBA72", lineHeight: 23 },
+});

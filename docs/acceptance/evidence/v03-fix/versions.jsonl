@@ -1,0 +1,14 @@
+{"commit": "eff946d8ff983c0130e3945eba4f553aa215b3d5", "matched": 24}
+{"interval": "5m", "open": 1797728700000, "revision": 1797729308960, "observed": true, "old_seen": 1797729022195, "retired": 1797729306472, "new_seen": 1797729323823, "changed": ["high", "close", "volume"]}
+{"interval": "5m", "open": 1797729000000, "revision": 1797729605730, "observed": true, "old_seen": 1797729323823, "retired": 1797729603228, "new_seen": 1797729623823, "changed": ["high", "close", "volume"]}
+{"interval": "5m", "open": 1797729300000, "revision": 1797729905298, "observed": true, "old_seen": 1797729623823, "retired": 1797729902796, "new_seen": 1797729923824, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797729600000, "revision": 1797730207253, "observed": true, "old_seen": 1797729923824, "retired": 1797730204731, "new_seen": 1797730223823, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797729900000, "revision": 1797730507964, "observed": true, "old_seen": 1797730223823, "retired": 1797730505457, "new_seen": 1797730523823, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797730200000, "revision": 1797730817390, "observed": true, "old_seen": 1797730523823, "retired": 1797730814887, "new_seen": 1797730823823, "changed": ["high", "close", "volume"]}
+{"interval": "15m", "open": 1797729300000, "revision": 1797731116278, "observed": true, "old_seen": 1797730223823, "retired": 1797731113770, "new_seen": 1797731123824, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797730800000, "revision": 1797731405553, "observed": true, "old_seen": 1797731123824, "retired": 1797731403058, "new_seen": 1797731423823, "changed": ["low", "close", "volume"]}
+{"interval": "5m", "open": 1797731100000, "revision": 1797731707036, "observed": true, "old_seen": 1797731423823, "retired": 1797731704531, "new_seen": 1797731723823, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797731400000, "revision": 1797732020798, "observed": true, "old_seen": 1797731723823, "retired": 1797732018305, "new_seen": 1797732023823, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797732000000, "revision": 1797732606176, "observed": true, "old_seen": 1797732323823, "retired": 1797732603695, "new_seen": 1797732623823, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797732300000, "revision": 1797732637289, "observed": true, "old_seen": 1797732623823, "retired": 1797732634786, "new_seen": 1797732667356, "changed": ["close", "volume"]}
+{"events": {"conflict": 12, "disconnect": 1, "revision": 12}, "disputed": 0}

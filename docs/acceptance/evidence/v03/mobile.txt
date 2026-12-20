@@ -1,0 +1,46 @@
+Sat Dec 19 22:51:03 UTC 2026
+40812935229a70542fe34add97afdc285f5aa558
+v24.24.0
+
+> btc-ai-pro@0.3.0 check
+> tsc --noEmit
+
+
+> btc-ai-pro@0.3.0 test
+> node --experimental-strip-types --test tests/*.test.mjs
+
+(node:120) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/57b7bebddc63/repo/apps/mobile/src/bars.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/57b7bebddc63/repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ chart validates before sending primitive values (1.292003ms)
+✔ all eight intervals obey UTC boundaries and reject old periods (0.461674ms)
+✔ closed price and volume revisions require refresh but forming updates do not (0.23924ms)
+✔ reject unproven, disputed and crossed-close history (0.547533ms)
+(node:121) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/57b7bebddc63/repo/apps/mobile/src/layers.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/57b7bebddc63/repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ confirmations and active zones only (1.38277ms)
+✔ reject unordered or oversized series, invalid indicator and nonnumeric values (0.406822ms)
+(node:122) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/57b7bebddc63/repo/apps/mobile/src/quote.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/57b7bebddc63/repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ direct and backend contracts (1.055617ms)
+✔ fail closed (0.233821ms)
+✔ public origin only (0.375925ms)
+✔ preserve high precision strings and reject malformed values (0.17942ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 126.090624
+found 0 vulnerabilities
+Dependencies are up to date
+Running 20 checks on your project...
+20/20 checks passed. No issues detected!
+Sat Dec 19 22:51:28 UTC 2026

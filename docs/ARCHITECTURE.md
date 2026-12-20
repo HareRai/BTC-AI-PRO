@@ -25,3 +25,7 @@ app.audit 只做 REST 探测，app.stream 保留一期独立检查。tests/check
 ## 云部署前提
 
 目前没有部署。未来受控测试可在 backend 工作目录使用 Python 3.12 安装 requirements.txt，先迁移后以平台分配端口启动一个实例。数据库目录需持久化；健康检查使用 /health，另监控 /ready。上线前确认区域合规、网络、费用、TLS、访问控制与备份恢复。目录不应含真实秘密。任何付费或扩容另行确认。
+
+## v0.3.0 分析
+
+移动端经 HTTPS 访问只读 FastAPI。analysis.api 调用 service.Engine，history 在交易所采集库上获取一致快照。indicators、structure、regime 和 alignment 与数据库及客户端解耦。规则解释与数值共用同一计算结果。图表本地加载资源，图层由后端提供，客户端筛选已确认标记、有限数字与合法名称。关闭图层、断网或图表时间及收盘量价不匹配时撤销图层。参见[引擎设计](ANALYSIS_ENGINE.md)。

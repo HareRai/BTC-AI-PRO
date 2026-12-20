@@ -81,3 +81,7 @@ PYTHONPATH=. python tests/check_interruption.py
 沿用一期 WS 地址。按 [官方 WS 说明](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md) 和实际帧，发送 reqType=sub、id 与 dataType 同值，订阅 BTC-USDT@trade 和 BTC-USDT@kline_ 后接八个周期。检查 code=0 与对应 id 后才消费该通道。二进制 GZIP 限制解压为 1 MiB。收到 Ping 回复 Pong，约 25 秒无心跳或约 20 秒未收齐订阅确认则重连。
 
 trade 读取 s、p、q、T、t，按最近 2048 个成交 ID 去重，旧时间不能回滚有效价格。K 线帧以顶层 s 和通道确定合约与周期，data 中 T、o、h、l、c、v 解析为当前线。相同 OHLCV 可更新接收时间，不新增归档行。无推送时通过串行 REST 拉取，轮询和 TTL 见 [行情结构](MARKET_DATA.md)。重连检查 K 线连续性，不承诺恢复每笔成交。仅部署时自行确定地区和共享 IP 预算，无需账户、签名或 API Key。
+
+## 第三阶段分析字段
+
+复核上述官方 REST 参考。V3 K线 volume 为基础资产数量，V2 trades 的 qty 为 BTC，isBuyerMaker 严格布尔，真为卖方主动，假为买方主动。仅对最近成交样本求主动买量减主动卖量，不累积、不用蜡烛颜色推断。方向字段不可用则禁用。depth 两侧数量和 B、A 推导 (B−A)/(B+A)，仅是短期挂单参考。当前 lastFundingRate 与之前最多10个已结算 fundingRate 比较，至少5个且总体标准差非零时算 z。字段非实时或异常跳过，历史分析不使用这些快照。官方 openInterest 文字说明与前期单位疑点仍缺独立一致性证据，持续禁用。

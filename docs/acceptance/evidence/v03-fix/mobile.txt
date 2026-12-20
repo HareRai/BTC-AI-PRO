@@ -1,0 +1,58 @@
+Sun Dec 20 01:13:56 UTC 2026
+eff946d8ff983c0130e3945eba4f553aa215b3d5
+v24.24.0
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> btc-ai-pro@0.3.0 check
+> tsc --noEmit
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> btc-ai-pro@0.3.0 test
+> node --experimental-strip-types --test tests/*.test.mjs
+
+(node:118) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://<repo>/apps/mobile/src/layers.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <repo>/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ rapid period and market revision changes discard delayed analysis even if abort is ignored (100.568945ms)
+(node:119) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://<repo>/apps/mobile/src/bars.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <repo>/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ chart validates before sending primitive values (1.366106ms)
+✔ all eight intervals obey UTC boundaries and reject old periods (0.555306ms)
+✔ closed price and volume revisions require refresh but forming updates do not (0.77771ms)
+✔ reject unproven, disputed and crossed-close history (0.18637ms)
+(node:120) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://<repo>/apps/mobile/src/layers.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <repo>/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ confirmations and active zones only (5.92558ms)
+✔ reject unordered or oversized series, invalid indicator and nonnumeric values (1.943601ms)
+✔ late response and rapidly switched interval never match a new snapshot (0.386692ms)
+✔ point and candle timestamps, prices and quantities must agree (0.717811ms)
+(node:126) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://<repo>/apps/mobile/src/quote.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <repo>/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ direct and backend contracts (5.423715ms)
+✔ fail closed (0.828497ms)
+✔ public origin only (0.656959ms)
+✔ preserve high precision strings and reject malformed values (0.341384ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 621.175877
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+found 0 vulnerabilities
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Dependencies are up to date
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Running 20 checks on your project...
+20/20 checks passed. No issues detected!
+Sun Dec 20 01:14:23 UTC 2026

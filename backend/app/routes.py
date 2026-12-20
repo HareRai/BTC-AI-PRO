@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from .analysis.config import DEFAULT
 from .archive import boundary, now
 from .collector import quality
 from .market import STEPS, SYMBOL
@@ -78,11 +79,12 @@ def coverage(request: Request, interval: str):
 @router.get("/latest")
 def latest(request: Request, interval: str):
     c = service(request)
-    rows, window, _ = c.db.page(period(interval), now(), 2)
+    rows, window, _ = c.db.page(period(interval), now(), 2, version_window=DEFAULT.window)
     return dict(
         forming=extra(c, interval),
         closed=rows,
         window=window,
+        data_version=window["data_version"],
         disputed=window["disputed"],
         quality=c.status(),
     )
@@ -96,11 +98,12 @@ def candles(
     limit: int = Query(120, ge=1, le=500),
 ):
     c = service(request)
-    rows, window, cursor = c.db.page(period(interval), before, limit)
+    rows, window, cursor = c.db.page(period(interval), before, limit, version_window=DEFAULT.window)
     return dict(
         history=rows,
         forming=extra(c, interval) if before > now() else None,
         window=window,
+        data_version=window["data_version"],
         gaps=window["gaps"],
         disputed=window["disputed"],
         next=cursor,

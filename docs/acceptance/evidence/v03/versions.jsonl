@@ -1,0 +1,18 @@
+{"commit": "40812935229a70542fe34add97afdc285f5aa558", "matched": 22}
+{"interval": "5m", "open": 1797720000000, "revision": 1797720606772, "observed": true, "old_seen": 1797720320206, "retired": 1797720604282, "new_seen": 1797720621623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797720300000, "revision": 1797720911303, "observed": true, "old_seen": 1797720621623, "retired": 1797720908795, "new_seen": 1797720921623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797720600000, "revision": 1797721206970, "observed": true, "old_seen": 1797720921623, "retired": 1797721204480, "new_seen": 1797721221623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797720900000, "revision": 1797721508416, "observed": true, "old_seen": 1797721221623, "retired": 1797721505907, "new_seen": 1797721521623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797721200000, "revision": 1797721806750, "observed": true, "old_seen": 1797721521623, "retired": 1797721803868, "new_seen": 1797721821623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797721500000, "revision": 1797722105472, "observed": true, "old_seen": 1797721821623, "retired": 1797722103021, "new_seen": 1797722121624, "changed": ["close", "volume"]}
+{"interval": "15m", "open": 1797720300000, "revision": 1797722110464, "observed": true, "old_seen": 1797721221623, "retired": 1797722107986, "new_seen": 1797722121624, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797721800000, "revision": 1797722407231, "observed": true, "old_seen": 1797722121624, "retired": 1797722404723, "new_seen": 1797722421623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797722100000, "revision": 1797722708764, "observed": true, "old_seen": 1797722421623, "retired": 1797722706398, "new_seen": 1797722721623, "changed": ["high", "close", "volume"]}
+{"interval": "5m", "open": 1797722400000, "revision": 1797723010805, "observed": true, "old_seen": 1797722721623, "retired": 1797723008293, "new_seen": 1797723021623, "changed": ["low", "close", "volume"]}
+{"interval": "15m", "open": 1797721200000, "revision": 1797723015902, "observed": true, "old_seen": 1797722121624, "retired": 1797723013374, "new_seen": 1797723021623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797722700000, "revision": 1797723308320, "observed": true, "old_seen": 1797723021623, "retired": 1797723305811, "new_seen": 1797723321623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797723000000, "revision": 1797723609115, "observed": true, "old_seen": 1797723321623, "retired": 1797723606595, "new_seen": 1797723621623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797723300000, "revision": 1797723905392, "observed": true, "old_seen": 1797723621623, "retired": 1797723902904, "new_seen": 1797723921623, "changed": ["close", "volume"]}
+{"interval": "5m", "open": 1797723600000, "revision": 1797723938671, "observed": true, "old_seen": 1797723921623, "retired": 1797723936172, "new_seen": 1797723958879, "changed": ["close", "volume"]}
+{"interval": "15m", "open": 1797723000000, "revision": 1797723943667, "observed": true, "old_seen": 1797723921623, "retired": 1797723941176, "new_seen": 1797723958879, "changed": ["close", "volume"]}
+{"events": {"conflict": 16, "disconnect": 1, "revision": 16}, "disputed": 0}
