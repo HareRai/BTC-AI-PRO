@@ -1,0 +1,30 @@
+name: Phase 5 offline test environment
+on:
+  push:
+    branches: [feat/phase5-backtesting]
+    paths: [.github/workflows/phase5-offline.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip download --only-binary=:all: -r requirements-dev.txt -d "$RUNNER_TEMP/wheels"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: python312-locked-linux
+          path: ${{ runner.temp }}/wheels/*.whl
+          retention-days: 1
+          if-no-files-found: error
