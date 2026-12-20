@@ -65,7 +65,7 @@ def capabilities():
             data_version=version,
             commit=sha,
         )
-    except (OSError, ValueError):
+    except (OSError, ValueError, EOFError, KeyError, TypeError):
         info = dict(configured=False)
     return reply(
         **info, strategies=NAMES, periods=list(STEPS), execution=False, queue=4, states=STATES

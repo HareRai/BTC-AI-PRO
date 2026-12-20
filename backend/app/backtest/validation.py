@@ -240,7 +240,11 @@ def summarize(books):
             stable.append([a, b])
     trades = books[0].book.trades
     worst = sorted(float(x["net"]) for x in trades if x["net"] < 0)[: c.streak]
+    base_days = performance(books[0])[1]
+    # Select extremes only for attribution after the replay, never as a signal input.
+    extreme = max(base_days, key=lambda d: abs(d["pnl"]))
     return dict(
+        extreme_account_day=extreme,
         table=table,
         correlation=pairs,
         walk=walk,
@@ -256,6 +260,8 @@ def summarize(books):
             count=len(worst),
             change=sum(worst) if worst else None,
             breach=len(worst) >= c.streak,
+            return_rate=sum(worst) / float(c.profile.capital) if worst else None,
+            drawdown=-sum(worst) / float(c.profile.capital) if worst else None,
         ),
         missing_data="存在缺口则拒绝运行，不构造收益",
         warning="参数候选事先冻结。重复查看样本外结果后重新调参会污染独立性。",

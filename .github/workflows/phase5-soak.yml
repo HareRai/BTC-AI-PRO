@@ -1,4 +1,4 @@
-name: Phase 5 integrated BingX soak
+name: Phase 5 integrated BingX soak (minute-2)
 on:
   push:
     branches: [feat/phase5-backtesting]

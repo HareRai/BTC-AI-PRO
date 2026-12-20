@@ -40,7 +40,7 @@ def entry_price(order, bar):
     if order["kind"] == "limit":
         if not bar[4]:
             return None
-        # Require strict penetration, always use the worse limit price.
+        # Require strict penetration. Ledger.enter distinguishes resting and marketable orders.
         return level if (low < level if side > 0 else h > level) else None
     if bar[4] and (h >= level if side > 0 else low <= level):
         return max(o, level) if side > 0 else min(o, level)
@@ -89,12 +89,20 @@ class Ledger:
             notional=nominal,
         )
 
+    def price(self, ref, side, atr, maker=False, limit=None):
+        if maker:
+            return ref
+        multiple = 2 if self.stress in ("slippage", "volatility") else 1
+        paid = execution(self.cfg, ref, side, atr, multiple)
+        if limit is not None and (paid - limit) * side > 0:
+            return limit
+        return paid
+
     def fill(self, at, x, qty, ref, buy, maker, reason):
         old = self.balance
         costfactor = 2 if self.stress == "fees" else 1
-        adverse = 2 if self.stress == "slippage" else 1
-        atr = x["atr"] * (2 if self.stress == "volatility" else 1)
-        price = ref if maker else execution(self.cfg, ref, buy, atr, adverse)
+        limit = x.get("entry_limit") if reason == "entry" else None
+        price = self.price(ref, buy, x["atr"], maker, limit)
         fee = price * qty * (self.cfg.maker if maker else self.cfg.profile.fee) * costfactor / 100
         slip = (price - ref) * qty * buy
         gross = ZERO if reason == "entry" else (ref - x["reference"]) * qty * x["side"]
@@ -140,12 +148,15 @@ class Ledger:
         d = t["side"]
         p = cfg.profile
         plan = t["plan"]
-        maker = order["kind"] == "limit" and (bar[0] - ref) * d > 0
+        limit = ref if order["kind"] == "limit" else None
+        maker = limit is not None and (bar[0] - ref) * d > 0
+        if limit is not None and not maker:
+            # Marketable at the open. Model taker cost within the hard limit.
+            ref = bar[0]
         atr = order["atr"]
-        mult = 2 if self.stress in ("slippage", "volatility") else 1
-        paid = ref if maker else execution(cfg, ref, d, atr, mult)
-        stop = execution(cfg, plan["stop"], -d, atr, mult)
-        first = execution(cfg, plan["targets"][0], -d, atr, mult)
+        paid = self.price(ref, d, atr, maker, limit)
+        stop = self.price(plan["stop"], -d, atr)
+        first = self.price(plan["targets"][0], -d, atr)
         # Cap size by both the original conservative plan and current available funds.
         fee = max(p.fee, cfg.maker) * (2 if self.stress == "fees" else 1)
         unit = (paid - stop) * d + (paid + stop) * fee / 100 + paid * p.funding / 100
@@ -197,6 +208,7 @@ class Ledger:
             left=qty,
             atr=atr,
             reference=ref,
+            entry_limit=limit,
             stop=plan["stop"],
             targets=plan["targets"],
             parts=parts,
@@ -302,6 +314,8 @@ class Ledger:
     def limit(self, at, price):
         ac = self.account(price)
         equity = ac["equity"]
+        if equity > 0:
+            self.peak_use = max(self.peak_use, ac["margin"] / equity)
         self.peak = max(equity, self.peak)
         day = at // 86400000
         if self.day is None:

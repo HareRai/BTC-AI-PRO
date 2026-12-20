@@ -110,8 +110,10 @@ class Replay:
             self.blocked[deny] += len(enabled)
             return
         active = [o["ticket"] for o in self.orders] + [x["ticket"] for x in b.positions]
+        # Same signal-time uniqueness as strategy.repository.publish.
+        identity = plan["signal"]
         if (
-            plan["signal"] in self.seen
+            identity in self.seen
             or len(active) >= self.cfg.profile.max_active
             or any(
                 t["side"] != plan["side"]
@@ -122,13 +124,12 @@ class Replay:
         ):
             self.blocked["重复、冲突或持仓上限"] += 1
             return
-        if (
-            sum(t["risk"]["stop_loss"] for t in [plan, *active]) > self.cfg.profile.budget
-            or sum(t["risk"]["notional"] for t in [plan, *active]) > self.cfg.profile.notional
-        ):
+        if sum(t["risk"]["stop_loss"] for t in [plan, *active]) > self.cfg.profile.budget or sum(
+            t["risk"]["notional"] for t in [plan, *active]
+        ) > min(self.cfg.profile.notional, self.cfg.profile.capital * self.cfg.profile.leverage):
             self.blocked["累计预算"] += 1
             return
-        self.seen.add(plan["signal"])
+        self.seen.add(identity)
         self.count["valid"] += 1
         kind = self.cfg.order
         if kind == "auto":
@@ -179,7 +180,8 @@ class Replay:
                     b.event(t, "unfilled", plan["id"], reason="未穿透、流动性或资金限制")
                     if order["kind"] == "market":
                         self.cancel(t, order, "市价模型未成交")
-        b.exposure += int(exposed or bool(b.positions))
+        exposed = exposed or bool(b.positions)
+        b.exposure += int(exposed)
         for x in b.positions.copy():
             b.manage(end, x, bar, x["entered"] == t)
         for pending in self.orders.copy():
@@ -196,7 +198,9 @@ class Replay:
         elif end % SETTLE == 0:
             if self.cfg.funding == "historical":
                 self.missing_funding += 1
-            b.settle(end, c, self.cfg.scenario_rate / 100)
+                b.event(end, "missing_funding", exposed=bool(b.positions))
+            else:
+                b.settle(end, c, self.cfg.scenario_rate / 100)
         stopped = b.limit(end, c)
         final = end == self.cfg.end
         if final or stopped:
@@ -210,6 +214,9 @@ class Replay:
         ac = b.account(c)
         if not self.curve:
             self.curve.append(dict(at=t, equity=b.initial, mark=o, margin=D(0)))
+        if exposed and self.curve[-1]["at"] < t:
+            # Sparse comparison books still need the exact last flat peak.
+            self.curve.append(dict(at=t, equity=self.curve[-1]["equity"], mark=o, margin=D(0)))
         if b.detail or exposed or b.positions or end % 3600000 == 0 or final:
             self.curve.append(dict(at=end, mark=c, **ac))
         if b.positions or exposed:

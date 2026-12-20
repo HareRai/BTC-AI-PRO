@@ -254,3 +254,36 @@ def test_loss_guard_and_bankruptcy():
     assert b.positions[0]["funding"] > 0
     b.manage(START + 2 * MINUTE, b.positions[0], bar())
     assert b.positions[0]["mae"] < 0
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_marketable_limit_never_crosses_bound(side):
+    t = order(side)
+    t.update(kind="limit")
+    level = t["ticket"]["plan"]["entry"]
+    for distance in (1, 40):
+        o = level - side * distance
+        b = Ledger(cfg())
+        assert b.enter(START, t, bar(o, o + 10, o - 10, o))
+        x = b.positions[0]
+        assert (x["entry"] - level) * side <= 0
+        assert (x["entry"] - o) * side > 0
+        assert x["fees"] == x["entry"] * x["qty"] * P.fee / 100
+        b.leave(START + MINUTE, x, o, "risk_exit")
+        b.reconcile()
+
+
+def test_stressed_price_matches_actual_and_missing_funding_is_not_invented():
+    b = Ledger(cfg(), "volatility")
+    assert b.enter(START, order(), bar())
+    x = b.positions[0]
+    assert x["entry"] == 50020
+    b.leave(START + MINUTE, x, D(50000), "risk_exit")
+    assert x["exit_average"] == 49980
+    b.reconcile()
+    r = Replay(cfg())
+    assert r.book.enter(START, order(), bar())
+    boundary = (START // 28800000 + 1) * 28800000
+    r.minute(boundary - MINUTE, bar(), {})
+    assert r.missing_funding == 1 and r.book.positions[0]["funding"] == 0
+    assert any(e["kind"] == "missing_funding" for e in r.book.events)

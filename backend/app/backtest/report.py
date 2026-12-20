@@ -45,10 +45,28 @@ def result(data, c, progress=lambda *a: None):
     grouped = groups(r)
     progress("稳健性分析中", len(r.curve) - 1, c.end, len(r.book.trades))
     validation = summarize(books)
+    # Only for post-run attribution. Never pass this selection into the strategy.
+    day_extremes = []
+    for day in range(c.start, c.end, 86400000):
+        end = min(day + 86400000, c.end)
+        bars = data.rows["1m"]
+        first = bars[day][0]
+        move = bars[end - 60000][3] / first - 1
+        day_extremes.append((abs(move), day, end, move))
+    _, left, right, move = max(day_extremes)
+    before, after = (r.curve[(t - c.start) // 60000]["equity"] for t in (left, right))
+    validation["extreme_market_window"] = dict(
+        start=left,
+        end=right,
+        btc_change=move,
+        pnl=after - before,
+        return_rate=(after - before) / before if before > 0 else None,
+        trades=sum(left < x["closed"] <= right for x in r.book.trades),
+    )
     report = dict(
         version=VERSION,
         label="历史模拟 · 不代表未来收益",
-        engine="minute-1",
+        engine="minute-2",
         strategy=STRATEGY,
         risk=RISK_VERSION,
         indicators=INDICATORS,
@@ -72,8 +90,11 @@ def result(data, c, progress=lambda *a: None):
         counts=dict(r.count),
         costs={k: m[k] for k in ("gross", "fees", "funding", "slippage", "costs", "net")},
         execution="下一分钟起模拟，限价严格穿透，上一已收盘量限制，歧义先止损，窗口末平仓",
+        contract_source="沿用第四阶段合约精度和门槛，非逐日合约规则档案",
         fee_source="研究配置，非账户费率",
-        funding_source="公开结算，缺失用显式情景" if c.funding == "historical" else "全情景",
+        funding_source="公开结算，缺失部分未扣计且标记不完整"
+        if c.funding == "historical"
+        else "全情景",
         limits=[
             "事后下载版本，无法还原真实盘口与历史可见时间",
             "成交价代理标记价，不模拟强平",
