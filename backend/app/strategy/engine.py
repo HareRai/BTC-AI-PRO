@@ -107,6 +107,7 @@ def build(a, s, quote, rules, at, profile: Profile, p: Rules, funding):
         mode=s["mode"],
         status="等待入场",
         min_volume=p.rvol,
+        anchor=s["anchor"],
         main="15m",
         confirmation="5m",
         signal=s["signal"],

@@ -46,6 +46,16 @@ def admit(a, at, p=DEFAULT, *, quality_only=False):
             or frame["latest_confirmed_candle_time"] != end
             or not end <= frame["available_at"] <= a["as_of"]
             or not frame["data_version"]
+            or not frame["input_hash"]
+            or any(
+                bar["time"] != end - (len(frame["candles"]) - j) * STEPS[k]
+                for j, bar in enumerate(frame["candles"])
+            )
+            or any(
+                not ev["time"] + STEPS[k] <= ev["confirmed_at"] <= a["as_of"]
+                for group in ("breaks", "failed", "pivots")
+                for ev in frame["market_structure"].get(group, [])
+            )
             or frame["candles"][-1]["time"] + STEPS[k] != end
         ):
             return k + " 数据未确认、争议或时间错位"

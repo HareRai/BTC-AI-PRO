@@ -77,6 +77,7 @@ def verify(plan, d, r, p: Profile):
         or total != r["combined"]
         or total / risk != r["combined_rr"]
         or tuple(r["shares"]) != p.shares
+        or (r["fee_pct"], r["slip_pct"], r["funding_pct"]) != (p.fee, p.slip, p.funding)
     ):
         raise ValueError("分批计划对账失败")
 
@@ -86,8 +87,9 @@ def publication(ticket, signals, a, profile, p, at, quote, rule):
     from decimal import localcontext
 
     from ..market import SYMBOL
-    from .config import RISK_VERSION, VERSION
-    from .signals import admit
+    from .config import RISK_VERSION, VERSION, specification
+    from .risk import levels
+    from .signals import admit, detect
 
     s = next(
         (x for x in signals if x["name"] == ticket["name"] and x["side"] == ticket["side"]), None
@@ -98,6 +100,19 @@ def publication(ticket, signals, a, profile, p, at, quote, rule):
         or not profile
         or s["name"] not in profile.enabled
         or admit(a, at, p)
+        or max(D(str(f["volatility"]["rank"])) for f in a["frames"].values()) * 100
+        >= profile.max_rank
+        or s not in detect(a, p)
+        or any(
+            x["side"] != s["side"] and x["confirmed"] and x["name"] in profile.enabled
+            for x in signals
+        )
+        or ticket["plan"] != levels(s, p)
+        or not ticket["price"].is_finite()
+        or abs(ticket["price"] - D(str(s["anchor"]))) > ticket["plan"]["deviation"]
+        or ticket["available"] != max(f["available_at"] for f in a["frames"].values())
+        or ticket["analysis_config"] != a["config_version"]
+        or ticket["inputs"] != {i: f["input_hash"] for i, f in a["frames"].items()}
         or a["as_of"] > ticket["created"]
         or ticket["symbol"] != SYMBOL
         or ticket["exchange"] != "BingX"
@@ -111,7 +126,11 @@ def publication(ticket, signals, a, profile, p, at, quote, rule):
         or ticket["expires"] != min(s["expires"], s["signal"] + 60000 * profile.minutes)
         or not rule
         or ticket["contract"] != rule
-        or at - rule["checked"] > 3600000
+        or rule != specification(rule["checked"])
+        or not 0 <= at - rule["checked"] <= 3600000
+        or quote["data"]["symbol"] != SYMBOL
+        or quote.get("reason")
+        or ticket["market_time"] < ticket["signal"]
         or quote["state"] != "live"
         or quote["source"] != "BingX WS"
         or ticket["market_time"] != quote["time"]

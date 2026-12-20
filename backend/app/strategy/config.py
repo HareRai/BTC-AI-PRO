@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from decimal import Decimal as D
+from math import isfinite
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -41,6 +42,7 @@ class Rules:
     multiples: tuple[float, ...] = (1.5, 2.25, 3.0)
     weights: tuple[int, ...] = WEIGHTS
     conflict: str = "观望"
+    revision: str = "2026-12-20.2"
 
     def __post_init__(self):
         if (
@@ -50,6 +52,31 @@ class Rules:
             or len(self.ttl) != 6
             or min(self.ttl) <= 0
             or self.conflict != "观望"
+            or not (
+                0 < self.min_stop < self.max_stop
+                and 0 < self.band < self.deviation
+                and 0 < self.extreme <= 1
+                and 0 < self.consensus <= 1
+            )
+            or len(self.multiples) != 3
+            or not 0 < self.multiples[0] < self.multiples[1] < self.multiples[2]
+            or not 2 <= self.recent <= 500
+            or not 0 < self.freshness <= 10000
+            or not 0 < self.rsi < 50
+            or not 0 < self.flat < self.adx <= 100
+            or any(
+                not isfinite(x) or x <= 0
+                for x in (
+                    self.strength,
+                    self.rvol,
+                    self.burst,
+                    self.stretch,
+                    self.retrace,
+                    self.breakout,
+                    self.buffer,
+                    *self.multiples,
+                )
+            )
         ):
             raise ValueError("配置无效")
 

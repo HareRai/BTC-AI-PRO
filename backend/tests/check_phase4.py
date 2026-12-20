@@ -56,6 +56,14 @@ def sample(label):
             reasons=s.reasons,
             counters=dict(s.stats),
             ms=s.elapsed,
+            analysis_metrics=s.engine.metrics(),
+            rows={k: len(v.get("candles", [])) for k, v in s.analysis.get("frames", {}).items()},
+            confirmed_hashes={
+                k: v.get("data_version") for k, v in s.analysis.get("frames", {}).items()
+            }
+            if label in ("initial", "recovered")
+            else None,
+            contract_checked=s.contract["checked"] if s.contract else None,
             rssKiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             revisions=sql("SELECT count(*) FROM events WHERE kind='revision'").scalar(),
             disputed=sql("SELECT count(*) FROM disputed").scalar(),
@@ -132,6 +140,8 @@ try:
         errors=s.stats["exceptions"],
     )
     assert all(s.stats[k] > 1 for k in NAMES)
+    assert not s.stats["exceptions"]
+    assert c.generation == session and len(c.acks) == 9
     ready(c.generation, 0)
     session = c.generation
     count = s.stats["assessments"]

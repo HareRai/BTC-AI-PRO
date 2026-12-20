@@ -190,7 +190,18 @@ class Scheduler:
                         cid = fingerprint([s, self.p.version])
                         inserted = sql(
                             "INSERT OR IGNORE INTO strategy_candidate VALUES(?,?,?)",
-                            (cid, stamp, dump(s)),
+                            (
+                                cid,
+                                stamp,
+                                dump(
+                                    dict(
+                                        s,
+                                        config=self.p.version,
+                                        as_of=a["as_of"],
+                                        inputs={i: f["input_hash"] for i, f in a["frames"].items()},
+                                    )
+                                ),
+                            ),
                         )
                         self.stats["duplicates"] += int(not inserted.rowcount)
                     if ticket and mark:
@@ -303,6 +314,8 @@ class Scheduler:
             and 0 <= at - self.observed <= 10000
             and self.assessed
             and self.contract
+            and 0 <= at - self.contract["checked"] <= 3600000
+            and 0 <= at - self.c.item("price")["time"] <= self.p.freshness
         )
         a = self.analysis
         return dict(
@@ -317,6 +330,10 @@ class Scheduler:
             if self.key and self.key[0] == current and status["valid"]
             else None,
             reasons=self.reasons or ([] if ready else ["等待行情复核"]),
+            blocks=[
+                dict(stage="strategy" if ready else "admission", reason=x, blocking=True)
+                for x in self.reasons
+            ],
             candidates=self.signals if ready else [],
             configured=self.profile is not None,
             elapsed=self.elapsed,

@@ -21,11 +21,13 @@ def advance(ticket, state, at, low, high, bar=None):
     a, b, s = map(D, (p["low"], p["high"], p["stop"]))
     hit_stop = low <= s if d > 0 else high >= s
     if state in PENDING:
-        if hit_stop or low < a - D(p["deviation"]) or high > b + D(p["deviation"]):
+        anchor = D(str(ticket["anchor"]))
+        if hit_stop or low < anchor - D(p["deviation"]) or high > anchor + D(p["deviation"]):
             return "已失效"
         if (
             state == "已进入区间"
             and bar
+            and a <= low <= high <= b
             and bar["time"] >= ticket["entered"]
             and a <= D(str(bar["close"])) <= b
             and d * (bar["close"] - bar["open"]) > 0

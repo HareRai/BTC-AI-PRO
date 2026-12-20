@@ -589,3 +589,118 @@ def test_final_guard_even_at_full_score():
         build(a, detect(a)[0], dict(QUOTE, time=AT - 5000), RULE, AT, P, DEFAULT, {})
     with pytest.raises(ValueError):
         market_check(a, QUOTE, None, AT, DEFAULT)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "quote-stale",
+        "disconnected",
+        "disputed",
+        "indicator",
+        "critical",
+        "forming",
+        "version",
+        "false-confirmation",
+        "reversed-stop",
+        "reversed-target",
+        "rr",
+        "budget",
+        "step",
+        "cost",
+        "expired",
+        "opposite",
+        "price-spike",
+        "volatility",
+        "nonfinite",
+        "profile",
+        "contract",
+        "user-volatility",
+        "missed-bar",
+        "future-pivot",
+        "future-availability",
+        "profile-fee",
+        "risk-limits",
+        "fake-contract",
+        "future-quote",
+    ],
+)
+def test_publication_faults_at_100(fault):
+    from app.strategy.validation import publication
+
+    a = sample()
+    t = ticket()
+    t["score"]["total"] = 100
+    f = a["frames"]["1h"]
+    profile = P
+    signals = detect(a)
+    quote = deepcopy(QUOTE)
+    rule = RULE
+    if fault == "quote-stale":
+        quote["time"] -= 20000
+    elif fault == "disconnected":
+        a["freshness"] = "recovering"
+    elif fault == "disputed":
+        f["data_quality"] = "争议K线"
+    elif fault == "indicator":
+        f["indicators"]["adx"] = None
+    elif fault == "critical":
+        a["critical_conflict"] = True
+    elif fault == "forming":
+        f["preview"] = True
+    elif fault == "version":
+        f["data_version"] = "new"
+    elif fault == "false-confirmation":
+        signals[0]["confirmed"] = False
+    elif fault == "reversed-stop":
+        t["plan"]["stop"] = D(80000)
+    elif fault == "reversed-target":
+        t["plan"]["targets"].reverse()
+    elif fault == "rr":
+        profile = Profile(**(PARAM | dict(min_rr=20)))
+    elif fault == "budget":
+        profile = Profile(**(PARAM | dict(cap=1)))
+    elif fault == "step":
+        t["risk"]["quantity"] += D(".00001")
+    elif fault == "cost":
+        t["risk"]["funding_pct"] = None
+    elif fault == "expired":
+        t["expires"] = AT - 1
+    elif fault == "opposite":
+        signals.append(dict(signals[0], side=-1))
+    elif fault == "price-spike":
+        t["price"] = D(90000)
+        quote["data"]["price"] = "90000"
+    elif fault == "volatility":
+        f["volatility"]["rank"] = 0.99
+    elif fault == "nonfinite":
+        t["price"] = D("NaN")
+    elif fault == "profile":
+        profile = None
+    elif fault == "contract":
+        rule = None
+    elif fault == "user-volatility":
+        profile = Profile(**(PARAM | dict(max_rank=10)))
+    elif fault == "missed-bar":
+        f["candles"].pop(-3)
+    elif fault == "future-pivot":
+        f["market_structure"]["pivots"] = [dict(time=AT, confirmed_at=AT + 1)]
+    elif fault == "future-availability":
+        f["available_at"] = AT + 1
+    elif fault == "profile-fee":
+        profile = Profile(**(PARAM | dict(fee="0.01")))
+    elif fault == "risk-limits":
+        profile = Profile(**(PARAM | dict(notional="100")))
+    elif fault == "fake-contract":
+        rule = t["contract"] = dict(RULE, step="0.001")
+    elif fault == "future-quote":
+        quote["time"] = t["market_time"] = AT + 1
+    with pytest.raises(ValueError):
+        publication(t, signals, a, profile, DEFAULT, AT, quote, rule)
+
+
+def test_lifecycle_unfavorable_departure():
+    t = ticket()
+    assert advance(t, "已进入区间", AT, 50251, 50251) == "已失效"
+    bar = dict(open=49999, close=50000, time=AT, hist=2, rvol=2, trend=1)
+    assert advance(dict(t, entered=AT), "已进入区间", AT + 300000, 50060, 50060, bar) == "等待入场"
