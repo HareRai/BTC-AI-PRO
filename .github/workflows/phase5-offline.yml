@@ -1,31 +1,38 @@
-name: Phase 5 offline test environment
+name: Phase 5 Android review
 on:
   push:
     branches: [feat/phase5-backtesting]
-    paths: [.github/workflows/phase5-offline.yml]
+    paths: ['apps/mobile/**']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  research:
-    if: github.repository == 'HareRai/BTC-AI-PRO'
+  android:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: backend
+        working-directory: apps/mobile
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          python-version: '3.12'
-      - run: |
-          python -m pip download --only-binary=:all: -r requirements-dev.txt -d "$RUNNER_TEMP/wheels"
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - if: always()
+        run: |
+          mkdir "$RUNNER_TEMP/review"
+          for f in app/backtest.tsx src/StudyChart.tsx src/research.ts tests/research.test.mjs; do
+            npx --yes prettier@3.6.2 "$f" > "$RUNNER_TEMP/review/$(basename "$f")"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
-          name: python312-locked-linux
-          path: ${{ runner.temp }}/wheels/*.whl
+          name: review
+          path: ${{ runner.temp }}/review
           retention-days: 1
-          if-no-files-found: error
