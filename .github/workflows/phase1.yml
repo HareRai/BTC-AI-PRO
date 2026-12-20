@@ -32,7 +32,10 @@ jobs:
       - run: ruff check app tests migrations && ruff format --check app tests migrations
       - run: mypy app
       - run: alembic upgrade head
-      - run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
+      - name: Backend coverage >= 85%
+        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=85 --cov-precision=2
+      - name: Analysis coverage >= 90%
+        run: coverage report --include='app/analysis/*' --precision=2 --fail-under=90
       - name: Reject sensitive file paths
         working-directory: .
         run: |
