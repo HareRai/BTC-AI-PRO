@@ -37,6 +37,8 @@ jobs:
           mkdir "$RUNNER_TEMP/evidence"
           alembic upgrade head
           PYTHONPATH=. python -u tests/check_phase4.py | tee "$RUNNER_TEMP/evidence/phase4.jsonl"
+      - name: Verify current commit, file digests, timed samples and separate recovery
+        run: python tests/verify_phase4.py "$RUNNER_TEMP/evidence/phase4.jsonl" "$GITHUB_SHA"
       - name: Preserve only public telemetry even on failure
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
