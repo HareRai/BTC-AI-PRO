@@ -19,11 +19,42 @@ def combine(frames, p):
         else None
         for name, keys in GROUPS.items()
     }
-    conflicts = [
-        f"{a}与{b}方向相反"
-        for a, b in combinations(groups, 2)
-        if groups[a] and groups[b] == -(groups[a] or 0)
+    # Detect opposing votes before using any group totals for presentation.
+    critical = ("1w", "1d", "4h", "1h")
+    pairs: list[dict] = []
+    for a, b in combinations(STEPS, 2):
+        if not sides.get(a) or sides.get(b) != -sides[a]:
+            continue
+        kind = (
+            "关键周期冲突"
+            if a in critical and b in critical
+            else "短期逆势"
+            if a in GROUPS["短期"] and b in critical
+            else "周期分歧"
+        )
+        votes = [
+            dict(
+                interval=k,
+                direction=sides[k],
+                weight=weights[k],
+                trend=valid[k]["trend"]["label"],
+                strength=valid[k]["trend_strength"],
+            )
+            for k in (a, b)
+        ]
+        reason = " 与 ".join(
+            f"{k} {'上涨' if sides[k] > 0 else '下跌'}（权重{weights[k]}%）" for k in (a, b)
+        )
+        pairs.append(dict(kind=kind, votes=votes, reason=kind + " · " + reason + "方向相反"))
+    conflicts = [x["reason"] for x in pairs]
+    critical_conflict = any(x["kind"] == "关键周期冲突" for x in pairs)
+    short_against = [
+        k for k in GROUPS["短期"] if groups["主要"] and sides.get(k) == -int(groups["主要"] or 0)
     ]
+    raw = score
+    # A hard disagreement suppresses the scalar, a local split reduces it.
+    if pairs:
+        score *= 0.5
     label = (
         "数据不足"
         if not ready
@@ -77,7 +108,11 @@ def combine(frames, p):
     return dict(
         direction=label,
         analysis_validity=ready,
-        trend_score=round(score, 3) if ready else None,
+        trend_score=round(score, 3) if ready and not critical_conflict else None,
+        raw_score=round(raw, 3) if ready else None,
+        critical_conflict=critical_conflict,
+        conflict_pairs=pairs,
+        countertrend_periods=short_against,
         weight_coverage=coverage,
         evidence_coverage=round(
             sum(weights[i] * x["evidence_coverage"] for i, x in valid.items()) / 100, 2
@@ -85,7 +120,7 @@ def combine(frames, p):
         missing=missing,
         groups=groups,
         conflicts=conflicts,
-        short_countertrend=bool(groups["主要"] and groups["短期"] == -groups["主要"]),
+        short_countertrend=bool(short_against),
         direction_agreement=consensus(sides),
         momentum_agreement=consensus(
             {i: {"偏强": 1, "偏弱": -1}.get(x["momentum"], 0) for i, x in valid.items()}

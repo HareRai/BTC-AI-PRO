@@ -19,6 +19,18 @@ def log(event, **fields):
 def sample():
     a = engine.run(c)
     ends = a["timeframe_alignment"]
+    if a["critical_conflict"]:
+        assert a["trend_score"] is None
+    for f in a["frames"].values():
+        for z in f["support_zones"] + f["resistance_zones"]:
+            assert (
+                z["seed_formed_at"]
+                <= z["formed_at"]
+                <= z["formed_available_at"]
+                <= z["available_at"]
+                <= a["as_of"]
+            )
+            assert all(x["time"] >= z["formed_available_at"] for x in z["events"])
     log(
         "sample",
         state=c.state,
@@ -30,6 +42,9 @@ def sample():
         missing=a["missing"],
         quality={i: x["data_quality"] for i, x in a["frames"].items()},
         metrics=engine.metrics(),
+        critical=a["critical_conflict"],
+        pairs=len(a["conflict_pairs"]),
+        score=a["trend_score"],
         rssKiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
     )
     for i, f in a["frames"].items():

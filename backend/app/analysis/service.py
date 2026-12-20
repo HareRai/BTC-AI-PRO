@@ -7,6 +7,7 @@ from hashlib import sha256
 from statistics import mean, pstdev
 from time import perf_counter
 
+from ..data_version import digest
 from ..market import STEPS, SYMBOL, Invalid
 from .alignment import combine
 from .config import DEFAULT, VERSION
@@ -196,6 +197,14 @@ class Engine:
                             detail.update(blank("指标未预热"))
                         detail.update(calc)
                         if plot and calc["analysis_validity"]:
+                            detail["data_version"] = digest(i, records)
+                            detail["candles"] = [
+                                {
+                                    k: (r[k] if k == "time" else float(r[k]))
+                                    for k in ("time", "open", "high", "low", "close", "volume")
+                                }
+                                for r in rows[-500:]
+                            ]
                             detail["series"] = series.points[-500:]
                     except (ValueError, ArithmeticError, TypeError, KeyError):
                         self.cache.counts["errors"] += 1

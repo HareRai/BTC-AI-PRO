@@ -10,6 +10,7 @@ from decimal import Decimal
 import httpx
 
 from .candle_archive import normalize
+from .data_version import digest
 from .market import STEPS, SYMBOL, Invalid, Market, bars
 from .storage import database
 
@@ -131,15 +132,28 @@ class Archive:
         with self.engine.connect() as c:
             return [r[0] for r in c.exec_driver_sql("SELECT DISTINCT i FROM disputed ORDER BY i")]
 
-    def page(self, i, before, limit):
-        # One SQLite statement, including the cursor. Never page past a dispute silently.
+    def page(self, i, before, limit, *, version_window=None):
+        # Bind the returned page and analysis version to one read snapshot.
         with self.engine.connect() as c:
+            c.exec_driver_sql("BEGIN")
+            if version_window:
+                stamp = now()
+                records = {}
+                for key in {i, "1d", "1w"}:
+                    end = boundary(key, stamp)
+                    records[key] = c.exec_driver_sql(
+                        "SELECT state,payload,0 FROM inventory WHERE i=? AND t>=? AND t<? ORDER BY t",
+                        (key, end - version_window * STEPS[key], end),
+                    ).fetchall()
+                version = digest(i, records)
             rows = c.exec_driver_sql(
                 """SELECT t,state,payload FROM inventory WHERE i=? AND t<?
                    ORDER BY t DESC LIMIT ?""",
                 (i, before, limit),
             ).fetchall()[::-1]
         quality = describe(i, rows)
+        if version_window:
+            quality["data_version"] = version
         history = [
             dict(json.loads(payload), quality=state)
             for _, state, payload in rows

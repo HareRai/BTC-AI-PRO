@@ -1,5 +1,6 @@
 from statistics import median
 
+from .references import references
 from .structure import divergences, structure, zones
 
 
@@ -120,6 +121,7 @@ def evaluate(i, rows, pts, p, anchors):
             "risk_warnings": ["暂停方向判断"],
         }
     m = structure(rows, pts, p)
+    m.update(references(rows, pts, m["pivots"]))
     div = divergences(m, pts, p)
     areas = zones(i, rows, pts, m, p, anchors)
     t = trend(pts, m)

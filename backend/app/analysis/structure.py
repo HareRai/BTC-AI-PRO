@@ -156,77 +156,123 @@ def divergences(m, pts, p):
 
 
 def zones(i, rows, pts, m, p, anchors):
-    atr = pts[-1]["atr"]
-    if not atr:
+    """Replay in confirmation order. A changed band is a new testable version."""
+    if not pts[-1]["atr"]:
         return []
-    radius = atr * p.radius
-    seeds = [
-        (x["price"], x["confirmation_index"], x["label"], x["confirmed_at"])
-        for x in m["pivots"][-40:]
-    ]
-    for event in m["breaks"][-10:]:
-        seeds.append((event["price"], event["index"], event["type"], event["confirmed_at"]))
+    seeds: dict[int, list] = {}
+
+    def seed(j, price, label, available):
+        seeds.setdefault(j, []).append((price, label, available))
+
+    for x in m["pivots"]:
+        seed(x["confirmation_index"], x["price"], x["label"], x["confirmed_at"])
+    for event in m["breaks"]:
+        seed(event["index"], event["price"], event["type"], event["confirmed_at"])
     end = len(rows) - 1
     for n in (21, 50, 200):
-        val = pts[-1].get(f"ema{n}")
-        if val:
-            seeds.append((val, end, f"EMA{n}", rows[-1]["available"]))
+        if pts[-1].get(f"ema{n}"):
+            seed(end, pts[-1][f"ema{n}"], f"EMA{n}", rows[-1]["available"])
     for name, r in anchors.items():
         for key, label in (("high", "高"), ("low", "低")):
-            seeds.append((float(r[key]), end, name + label, r["available"]))
-    for j in range(max(0, end - 60), end + 1):
-        if (pts[j]["rvol"] or 0) >= 2:
-            seeds.append((pts[j]["close"], j, "放量收盘", rows[j]["available"]))
-    clusters: list[list] = []
-    for seed in sorted(seeds):
-        if not clusters or seed[0] - clusters[-1][0][0] > 2 * radius:
-            clusters.append([])
-        clusters[-1].append(seed)
-    result = []
-    for group in clusters:
-        center = sum(x[0] for x in group) / len(group)
-        lo, hi = center - radius, center + radius
-        start = min(x[1] for x in group)
-        last = max(x[3] for x in group)
-        role = 1 if pts[start]["close"] >= center else -1
-        touches = flips = 0
-        waiting = inside = False
-        retest = False
-        for r, q in zip(rows[start + 1 :], pts[start + 1 :], strict=True):
-            if role * (q["close"] - center) < -radius - p.break_atr * atr:
-                role = -role
-                flips += 1
-                waiting = True
-                inside = False
-                retest = False
-                last = max(last, r["available"])
+            seed(end, float(r[key]), name + label, r["available"])
+    bands: list[dict] = []
+    seen = 0
+    for j, (r, q) in enumerate(zip(rows, pts, strict=True)):
+        seen = max(seen, r["available"])
+        atr = q["atr"]
+        if not atr:
+            continue
+        if (q["rvol"] or 0) >= 2:
+            seed(j, q["close"], "放量收盘", seen)
+        for z in bands:
+            hit = float(r["low"]) <= z["high"] and float(r["high"]) >= z["low"]
+            if r["time"] < z["available_at"]:
+                z["historical_touches"] += int(hit)
+                z["inside"] = hit
                 continue
-            hit = float(r["low"]) <= hi and float(r["high"]) >= lo
-            if hit and not inside and role * (q["close"] - center) > 0:
-                touches += 1
-                retest = waiting or retest
-                waiting = False
-                last = max(last, r["available"])
-            inside = hit
-        reasons = sorted({x[2] for x in group})
-        if retest:
-            reasons.append("突破后回踩")
-        result.append(
-            dict(
-                low=lo,
-                high=hi,
-                center=center,
-                type="支撑" if role == 1 else "阻力",
-                timeframe=i,
-                formed_at=rows[start]["end"],
-                snapshot_at=max(last, rows[-1]["available"]),
-                last_confirmed=last,
-                touches=touches,
-                flips=flips,
-                strength=min(100, 10 * len(reasons) + 15 * touches + 20 * int(retest)),
-                active=not waiting,
-                status="原区域失效，转换待回踩" if waiting else "有效",
-                reasons=reasons,
+            role = z["role"]
+            delta = role * (q["close"] - z["center"])
+            if delta < -z["radius"] - p.break_atr * atr:
+                z.update(
+                    role=-role,
+                    active=False,
+                    inside=False,
+                    role_touches=0,
+                    retest=False,
+                    flips=z["flips"] + 1,
+                    last_confirmed=seen,
+                    available_at=seen,
+                )
+                z["events"].append(dict(kind="flip", time=r["time"], available=seen))
+                continue
+            if hit and not z["inside"] and delta > 0:
+                kind = "touch" if z["active"] else "retest"
+                z["events"].append(dict(kind=kind, time=r["time"], available=seen))
+                z.update(
+                    role_touches=z["role_touches"] + 1,
+                    touches=z["touches"] + 1,
+                    retest=z["retest"] or not z["active"],
+                    active=True,
+                    last_confirmed=seen,
+                    available_at=seen,
+                )
+            z["inside"] = hit
+        for price, label, stamp in seeds.get(j, []):
+            radius = p.radius * atr
+            # Only merge with bands already known at this step. Never replay
+            # prior touches using a later center, volatility or anchor.
+            matches = [z for z in bands if abs(z["center"] - price) <= z["radius"] + radius]
+            count = 1 + sum(z["count"] for z in matches)
+            center = (price + sum(z["center"] * z["count"] for z in matches)) / count
+            lo, hi = center - radius, center + radius
+            start = min([j] + [z["start"] for z in matches])
+            avail = max([seen, stamp] + [z["available_at"] for z in matches])
+            new_role = 1 if q["close"] >= center else -1
+            pending = any(not z["active"] or z["role"] != new_role for z in matches)
+            reasons = {label}
+            for z in matches:
+                reasons.update(z["reasons"])
+                bands.remove(z)
+            historical = sum(
+                float(b["low"]) <= hi and float(b["high"]) >= lo for b in rows[start:j]
             )
+            bands.append(
+                dict(
+                    low=lo,
+                    high=hi,
+                    center=center,
+                    radius=radius,
+                    timeframe=i,
+                    count=count,
+                    start=start,
+                    seed_formed_at=rows[start]["end"],
+                    formed_at=r["end"],
+                    formed_available_at=avail,
+                    available_at=avail,
+                    last_confirmed=avail,
+                    role=new_role,
+                    active=not pending,
+                    inside=False,
+                    role_touches=0,
+                    touches=0,
+                    historical_touches=historical,
+                    flips=0,
+                    retest=False,
+                    reasons=sorted(reasons),
+                    events=[],
+                )
+            )
+    for z in bands:
+        z["type"] = "支撑" if z.pop("role") == 1 else "阻力"
+        z["snapshot_at"] = max(seen, z["available_at"])
+        z["status"] = "有效" if z["active"] else "原区域失效，转换待回踩"
+        z["strength"] = (
+            min(100, 10 * len(z["reasons"]) + 15 * z["role_touches"] + 20 * int(z["retest"]))
+            if z["active"]
+            else 0
         )
-    return sorted(result, key=lambda z: abs(z["center"] - pts[-1]["close"]))
+        if z.pop("retest"):
+            z["reasons"].append("突破后回踩")
+        for key in ("inside", "start", "radius"):
+            z.pop(key)
+    return sorted(bands, key=lambda z: abs(z["center"] - pts[-1]["close"]))

@@ -292,3 +292,163 @@ def test_api(collector):
     )
     data["trades"] = [{}]
     assert "trades" in participation(c)["unavailable"]
+
+
+@pytest.mark.parametrize("opposed", ["1w", "1d", "4h", "1h", "1m", "5m", "15m"])
+def test_pair_conflicts(opposed):
+    rows = bars(100)
+    base = evaluate("1m", rows, series(rows), p, {})
+    frames = {
+        k: base | dict(trend={"direction": 1, "label": "上涨"}, trend_strength=80) for k in STEPS
+    }
+    clear = combine(frames, p)
+    assert not clear["conflicts"] and clear["trend_score"] == 80
+    frames[opposed]["trend"] = dict(direction=-1, label="下跌")
+    a = combine(frames, p)
+    assert a["direction"] == "周期冲突" and len(a["conflict_pairs"]) == 7
+    for pair in a["conflict_pairs"]:
+        votes = pair["votes"]
+        assert {x["direction"] for x in votes} == {-1, 1}
+        assert all(
+            x["interval"] in pair["reason"]
+            and x["weight"] == dict(zip(STEPS, p.weights, strict=True))[x["interval"]]
+            for x in votes
+        )
+        assert pair["reason"] in a["summary"]
+    if opposed in ("1w", "1d", "4h", "1h"):
+        assert a["critical_conflict"] and a["trend_score"] is None
+        assert sum(x["kind"] == "关键周期冲突" for x in a["conflict_pairs"]) == 3
+    else:
+        assert not a["critical_conflict"] and a["trend_score"] == pytest.approx(a["raw_score"] / 2)
+    if opposed == "1m":
+        assert (
+            a["groups"]["短期"] == 1
+            and a["short_countertrend"]
+            and a["countertrend_periods"] == ["1m"]
+        )
+    if opposed == "1w":
+        assert a["groups"]["宏观"] == 1 and a["raw_score"] == 56
+    frames[opposed]["analysis_validity"] = False
+    assert not combine(frames, p)["conflicts"]
+
+
+def test_zone_replay():
+    # Synthetic 1-ATR band. Only test a role after its confirmation is observable.
+    prices = [
+        (102, 101, 103),
+        (102, 100, 103),
+        (102, 101, 103),
+        (98, 97, 99),
+        (98, 97, 100),
+        (98, 97, 99),
+    ]
+    rows = [
+        dict(time=j * 10, end=j * 10 + 10, available=j * 10 + 10, low=lo, high=hi)
+        for j, (_, lo, hi) in enumerate(prices)
+    ]
+    pts = [dict(close=x, atr=1, rvol=1) for x, _, _ in prices]
+    pivot = dict(confirmation_index=0, label="HL", price=100, confirmed_at=10)
+
+    def replay(n):
+        return zones("1m", rows[:n], pts[:n], dict(pivots=[pivot], breaks=[]), p, {})[0]
+
+    snapshots = [replay(n) for n in range(1, 7)]
+    assert [z["strength"] for z in snapshots] == [10, 25, 25, 0, 45, 45]
+    assert [z["type"] for z in snapshots] == ["支撑"] * 3 + ["阻力"] * 3
+    assert not snapshots[3]["active"] and snapshots[4]["active"]
+    assert snapshots[-1]["role_touches"] == 1
+    assert [x["kind"] for x in snapshots[-1]["events"]] == ["touch", "flip", "retest"]
+    assert [x["time"] for x in snapshots[-1]["events"]] == [10, 30, 40]
+    pts[-1].update(ema21=100.2, atr=3)
+    merged = replay(6)
+    assert (
+        merged["seed_formed_at"] == 10
+        and merged["formed_at"] == merged["formed_available_at"] == 60
+    )
+    assert merged["historical_touches"] >= 2 and merged["touches"] == 0 and merged["strength"] == 20
+    assert snapshots[:5] == [replay(n) for n in range(1, 6)]
+    rows[0]["available"] = 55
+    late = replay(5)
+    assert late["formed_available_at"] == 55 and not late["events"] and late["touches"] == 0
+    assert late["historical_touches"] >= 2
+    rows[0]["available"] = 10
+    pts[3]["ema21"] = 100
+    assert not replay(4)["active"]
+
+
+def test_confirmed_references():
+    from app.analysis.references import references
+
+    rows = [dict(open=99, close=99) for _ in range(20)]
+    pts = [dict(atr=2, close=98) for _ in rows]
+
+    def pivot(k, side, value):
+        return dict(
+            index=k,
+            time=k * 10,
+            kind=side,
+            price=value,
+            confirmation_index=k + 3,
+            confirmed_at=(k + 4) * 10,
+        )
+
+    swings = [
+        pivot(1, "high", 100),
+        pivot(6, "low", 90),
+        pivot(11, "high", 100.4),
+        pivot(16, "low", 90.2),
+    ]
+    rows[6] = rows[16] = dict(open=91, close=91)
+
+    def replay(n):
+        return references(rows[:n], pts[:n], [x for x in swings if x["confirmation_index"] < n])
+
+    assert replay(9)["fibonacci"] is None
+    assert replay(14)["liquidity_references"] == []
+    a = replay(15)
+    z = a["liquidity_references"][0]
+    assert z["available_at"] == 150 and z["low"] == pytest.approx(99.95)
+    assert [r["price"] for r in a["fibonacci"]["levels"]] == pytest.approx(
+        [100.4 - 10.4 * v for v in (0.236, 0.382, 0.5, 0.618, 0.786)]
+    )
+    b = replay(20)
+    assert len(b["liquidity_references"]) == 2 and b["fibonacci"]["levels"][2][
+        "price"
+    ] == pytest.approx(95.3)
+    supply, demand = b["supply_demand"][:2]
+    assert (supply["low"], supply["high"], demand["low"], demand["high"]) == (99, 100, 90, 91)
+    pts[17]["close"] = 104
+    assert not replay(20)["liquidity_references"][0]["active"]
+    assert not replay(20)["supply_demand"][0]["active"]
+    assert replay(15) == a
+
+
+@pytest.mark.parametrize("field", ["open", "high", "low", "close", "volume"])
+def test_chart_versions(collector, field, monkeypatch):
+    # Pin the observation to the fixture window, even across a host minute rollover.
+    with collector.db.engine.connect() as conn:
+        at = (
+            conn.exec_driver_sql(
+                "SELECT max(end_ms) FROM market_candles WHERE interval='1m'"
+            ).scalar_one()
+            + 59999
+        )
+    monkeypatch.setattr("app.analysis.history.now", lambda: at)
+    monkeypatch.setattr("app.archive.now", lambda: at)
+    e = Engine()
+    c = collector
+    a = e.run(c, "1m", plot=True)
+
+    def market():
+        return c.db.page("1m", now(), 2, version_window=p.window)[1]["data_version"]
+
+    assert market() == a["data_version"]
+    delta = "-0.1" if field == "low" else "+0.1"
+    with c.db.engine.begin() as conn:
+        conn.exec_driver_sql(
+            f"UPDATE market_candles SET {field}={field}{delta} WHERE interval='1m' AND open_ms=(SELECT min(t) FROM inventory WHERE i='1m')"
+        )
+    assert market() != a["data_version"]
+    b = e.run(c, "1m", plot=True)
+    assert b["data_version"] == market() and b["input_hash"] != a["input_hash"]
+    assert all((v != b["candles"][0][k]) == (k == field) for k, v in a["candles"][0].items())

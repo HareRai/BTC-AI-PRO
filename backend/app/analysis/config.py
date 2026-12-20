@@ -7,6 +7,7 @@ from hashlib import sha256
 from ..market import STEPS
 
 VERSION = "0.3.0"
+RULESET = "2026-12-20.1"
 GROUPS = {"宏观": ("1w", "1d"), "主要": ("4h", "1h"), "局部": ("30m", "15m"), "短期": ("5m", "1m")}
 
 
@@ -69,7 +70,7 @@ class Config:
 
     @property
     def version(self):
-        return sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()[:16]
+        return sha256(json.dumps([RULESET, asdict(self)], sort_keys=True).encode()).hexdigest()[:16]
 
 
 DEFAULT = Config()
