@@ -3,6 +3,7 @@
 import gzip
 import json
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -42,7 +43,7 @@ def collect(m, stream, end, days):
     for k in ("1w", "1d", "4h", "1h", "30m", "15m", "5m", "funding", "1m"):
         step = STEPS.get(k, 8 * 3600000)
         size = {"1m": 1440, "funding": 500}.get(k, 1000)
-        right = boundary(k, end) if k in STEPS else end
+        right = boundary(k, end) if k in STEPS else end + 1
         start = end - days * DAY - 640 * step
         if k in ("5m", "15m"):
             start = right - size * step
@@ -56,9 +57,21 @@ def collect(m, stream, end, days):
                 start - start % step if k != "1w" else boundary(k, start), right - size * step
             )
             try:
-                page = fetch(m, k, left, right, size)
+                for attempt in range(4):
+                    try:
+                        page = fetch(m, k, left, right, size)
+                        break
+                    except Invalid as exc:
+                        if str(exc) not in {"temporarily unavailable", "cooldown"} or attempt == 3:
+                            raise
+                        print(k, "backoff", left, attempt, flush=True)
+                        time.sleep(30 * (attempt + 1))
+                if k == "1m" and count % 14400 == 0:
+                    print(k, "cursor", left, flush=True)
+                if k == "1m":
+                    time.sleep(4.5)
                 first = page["rows"][0][0]
-                if count and first >= right - step:
+                if count and first >= right - step and k != "funding":
                     raise Invalid("no progress")
                 emit(page)
                 count += len(page["rows"])

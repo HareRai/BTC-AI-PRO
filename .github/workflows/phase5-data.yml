@@ -10,7 +10,7 @@ jobs:
   research:
     if: github.repository == 'HareRai/BTC-AI-PRO'
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 105
     defaults:
       run:
         working-directory: backend
@@ -28,7 +28,7 @@ jobs:
           sha256sum "$RUNNER_TEMP/bingx.jsonl.gz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: phase5-public-history
+          name: phase5-public-history-verified
           path: ${{ runner.temp }}/bingx.jsonl.gz
           retention-days: 5
           if-no-files-found: error
