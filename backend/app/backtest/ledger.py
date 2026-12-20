@@ -31,16 +31,18 @@ def entry_price(order, bar):
     t = order["ticket"]
     p = t["plan"]
     side = t["side"]
-    o, h, low, _, v = bar
+    o, h, low, _, _ = bar
     level = p["entry"]
-    if not v or (o - p["stop"]) * side <= 0 or abs(o - D(str(t["anchor"]))) > p["deviation"]:
+    if (o - p["stop"]) * side <= 0 or abs(o - D(str(t["anchor"]))) > p["deviation"]:
         return None
     if order["kind"] == "market":
         return o
     if order["kind"] == "limit":
+        if not bar[4]:
+            return None
         # Require strict penetration, always use the worse limit price.
         return level if (low < level if side > 0 else h > level) else None
-    if h >= level if side > 0 else low <= level:
+    if bar[4] and (h >= level if side > 0 else low <= level):
         return max(o, level) if side > 0 else min(o, level)
     return None
 
@@ -101,6 +103,9 @@ class Ledger:
         else:
             x["left"] -= qty
             x["exit_value"] += price * qty
+            move = (price - x["entry"]) * x["side"]
+            x["mfe"] = max(x["mfe"], move)
+            x["mae"] = min(x["mae"], move)
         change = -fee if reason == "entry" else (price - x["entry"]) * qty * x["side"] - fee
         self.balance += change
         x["gross"] += gross
@@ -140,15 +145,19 @@ class Ledger:
         mult = 2 if self.stress in ("slippage", "volatility") else 1
         paid = ref if maker else execution(cfg, ref, d, atr, mult)
         stop = execution(cfg, plan["stop"], -d, atr, mult)
+        first = execution(cfg, plan["targets"][0], -d, atr, mult)
         # Cap size by both the original conservative plan and current available funds.
         fee = max(p.fee, cfg.maker) * (2 if self.stress == "fees" else 1)
         unit = (paid - stop) * d + (paid + stop) * fee / 100 + paid * p.funding / 100
+        target_net = (first - paid) * d - (paid + first) * fee / 100 - paid * p.funding / 100
         ac = self.account(ref)
         capital = min(ac["equity"], self.balance)
         room = min(p.notional, capital * p.leverage * cfg.utilization / 100) - ac["notional"]
         budget = min(p.cap, capital * p.risk / 100) - sum(x["initial_risk"] for x in self.positions)
         if (
             unit <= 0
+            or target_net < p.min_rr * unit
+            or abs(paid - D(str(t["anchor"]))) > plan["deviation"]
             or capital <= 0
             or len(self.positions) >= p.max_active
             or (paid - plan["targets"][0]) * d >= 0
@@ -298,7 +307,7 @@ class Ledger:
         if self.day is None:
             self.day = day
             self.opening = self.initial
-        if self.halted or at < self.cool:
+        if self.halted:
             return True
         hard = (
             equity <= 0
@@ -308,6 +317,8 @@ class Ledger:
         daily = (self.opening - equity) * 100 >= self.opening * self.cfg.daily
         if day != self.day:
             self.day, self.opening = day, equity
+        if at < self.cool and not hard:
+            return True
         if hard or daily or self.consecutive >= self.cfg.streak:
             self.risk_hits += 1
             self.halted = hard

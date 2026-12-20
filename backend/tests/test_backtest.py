@@ -7,6 +7,7 @@ from test_strategy import AT, DEFAULT, NAMES, P, detect, sample, ticket
 
 from app.backtest.clock import MODE, select
 from app.backtest.config import Study
+from app.backtest.data import MINUTE
 from app.backtest.ledger import Ledger, entry_price, execution
 from app.backtest.metrics import drawdown, performance, trade_stats
 from app.backtest.replay import Replay
@@ -162,3 +163,94 @@ def test_metrics_boundaries():
         assert stats["win_rate"] == int(d > 0) and stats["avg_r"] == d
         assert stats["max_losses"] + stats["max_wins"] == 3
         assert stats["profit_factor"] == (0 if d < 0 else None)
+
+
+def test_reversal_of_open_position_uses_next_open_and_journal():
+    r = Replay(cfg())
+    b = r.book
+    o = order()
+    o["ready"] = START + MINUTE
+    o["ticket"]["created"] = START
+    r.orders.append(o)
+    r.minute(START, bar(), {})
+    assert not b.positions
+    r.minute(START + MINUTE, bar(), {START + 2 * MINUTE: D(".0001")})
+    assert b.positions and b.positions[0]["funding"] > 0
+    a = history(0, -1)
+    a["as_of"] = START + 2 * MINUTE
+    r.decide(a, D(50000), [], None, False)
+    assert b.positions[0]["invalid"] and not b.trades
+    r.minute(START + 2 * MINUTE, bar(49990), {})
+    assert b.trades[0]["reason"] == "risk_exit"
+    assert b.trades[0]["exit"] == 49990 and b.trades[0]["mae"] < 0
+    assert all(e["seq"] == j + 1 for j, e in enumerate(b.events))
+    assert [e["at"] for e in b.events] == sorted(e["at"] for e in b.events)
+    b.reconcile()
+
+
+def test_pending_exposure_and_failure():
+    for price in (50000, 50500):
+        r = Replay(cfg())
+        a = history()
+        r.decide(a, D(50000), detect(a), None)
+        r.decide(a, D(price), [], "失效" if price == 50000 else None, False)
+        assert not r.orders
+    r = Replay(cfg(), stress="failure")
+    r.orders.append(dict(order(), ready=START))
+    r.minute(START, bar(), {})
+    assert r.count["unfilled_minutes"] and not r.orders
+    r.orders.append(order())
+    r.minute(START + MINUTE, bar(h=50999), {})
+    assert not r.orders
+    a = history()
+    r.decide(a, D(50000), [], None)
+    r.decide(a, D(50000), [dict(detect(a)[0], confirmed=False)], None)
+    r.book.halted = True
+    r.decide(a, D(50000), detect(a), None)
+    a["frames"]["4h"]["volatility"]["rank"] = 1
+    r.decide(a, D(50000), [], None)
+    assert len(r.blocked) == 4
+    with pytest.raises(ValueError):
+        select(history(), detect(history()), P, DEFAULT, D(49999))
+    r = Replay(cfg(end=START + MINUTE))
+    r.orders.append(order())
+    r.minute(START, bar(), {})
+    assert not r.orders
+
+
+def test_annual_and_daily_statistics():
+    import math
+    import statistics
+
+    from app.backtest.download import DAY
+
+    r = Replay(cfg(end=START + 30 * DAY))
+    r.curve = [
+        dict(at=START + j * DAY, equity=D(20000 if j % 2 == 0 else 22000)) for j in range(31)
+    ]
+    m, _, _ = performance(r)
+    series = [0.1, -1 / 11] * 15
+    assert m["annual"] == m["calmar"] == 0
+    assert m["max_drawdown"] == pytest.approx(1 / 11)
+    assert m["sharpe"] == pytest.approx(
+        statistics.mean(series) / statistics.stdev(series) * math.sqrt(365)
+    )
+    assert m["sortino"] == pytest.approx(statistics.mean(series) * 11 * math.sqrt(730))
+    assert m["worst_day"] == -2000 and m["expectancy"] is None
+
+
+def test_loss_guard_and_bankruptcy():
+    b = Ledger(cfg(streak=2, cooldown=5))
+    b.consecutive = 2
+    assert b.limit(START, D(50000)) and b.limit(START + MINUTE, D(50000))
+    assert not b.limit(START + 5 * MINUTE, D(50000))
+    b.balance = D(-1)
+    assert b.limit(START + 6 * MINUTE, D(50000)) and b.halted
+    with pytest.raises(ArithmeticError):
+        b.reconcile()
+    b = Ledger(cfg(), stress="funding")
+    assert b.enter(START, order(), bar())
+    b.settle(START + MINUTE, D(50000), D("-.0002"))
+    assert b.positions[0]["funding"] > 0
+    b.manage(START + 2 * MINUTE, b.positions[0], bar())
+    assert b.positions[0]["mae"] < 0

@@ -153,15 +153,24 @@ class Replay:
         for x in b.positions.copy():
             if x["invalid"]:
                 b.leave(t, x, o, "risk_exit")
+        capacity = self.last_volume
         for order in self.orders.copy():
             plan = order["ticket"]
             if t >= plan["expires"]:
                 self.cancel(t, order, "到期", True)
+            elif (
+                abs(o - D(str(plan["anchor"]))) > plan["plan"]["deviation"]
+                or (o - plan["plan"]["stop"]) * plan["side"] <= 0
+            ):
+                self.cancel(t, order, "开盘越界")
             elif order.get("ready", self.cfg.end) > t:
                 continue
             else:
-                order["volume"] = self.last_volume
+                order["volume"] = capacity
                 if b.enter(t, order, bar):
+                    capacity = max(
+                        D(0), capacity - b.positions[-1]["qty"] * 100 / self.cfg.participation
+                    )
                     self.orders.remove(order)
                     order.update(state="模拟成交", updated=t)
                     self.count["filled"] += 1
@@ -173,6 +182,13 @@ class Replay:
         b.exposure += int(exposed or bool(b.positions))
         for x in b.positions.copy():
             b.manage(end, x, bar, x["entered"] == t)
+        for pending in self.orders.copy():
+            ticket = pending["ticket"]
+            a = D(str(ticket["anchor"]))
+            if max(abs(h - a), abs(low - a)) > ticket["plan"]["deviation"] or (
+                low <= ticket["plan"]["stop"] if ticket["side"] > 0 else h >= ticket["plan"]["stop"]
+            ):
+                self.cancel(end, pending, "分钟区间破坏计划")
         self.last_volume = volume
         rate = rates.get(end) if self.cfg.funding == "historical" else None
         if rate is not None:
