@@ -1,0 +1,255 @@
+{
+  "run_id": 50634700178,
+  "url": "https://github.com/HareRai/BTC-AI-PRO/actions/runs/50634700178",
+  "head": "504cabf0ed73d7b76869a78f5b75246affb18050",
+  "jobs": [
+    {
+      "name": "android",
+      "id": 156241269597,
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run npm ci",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run npm run check",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run npm test",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run npm audit --audit-level=moderate",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run npx expo install --check",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run npx expo prebuild -p android --no-install",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run npm run export:android -- --max-workers 2",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify Android ARM64 debug compilation (no artifact published)",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "backend",
+      "id": 156241270019,
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run python -m pip install -r requirements-dev.txt",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run python -m pip check",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ruff check app tests migrations && ruff format --check app tests migrations",
+          "conclusion": "success"
+        },
+        {
+          "name": "Show formatting differences on failure",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run mypy app",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run alembic upgrade head",
+          "conclusion": "success"
+        },
+        {
+          "name": "Backend coverage >= 90%",
+          "conclusion": "success"
+        },
+        {
+          "name": "Analysis coverage >= 90%",
+          "conclusion": "success"
+        },
+        {
+          "name": "Strategy and risk coverage >= 95%",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "conclusion": "success"
+        },
+        {
+          "name": "Backend-to-Android strategy snapshot contract (12 synthetic cases)",
+          "conclusion": "success"
+        },
+        {
+          "name": "Strategy publication, lifecycle and analysis regressions",
+          "conclusion": "success"
+        },
+        {
+          "name": "Reject sensitive file paths",
+          "conclusion": "success"
+        },
+        {
+          "name": "Audit locked Python packages",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "backend": [
+    "No broken requirements found.",
+    "All checks passed!",
+    "Success: no issues found in 33 source files",
+    "  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.",
+    "app/strategy/__init__.py         0      0 100.00%",
+    "app/strategy/api.py             89      1  98.88%   30",
+    "app/strategy/config.py          85      0 100.00%",
+    "app/strategy/continuity.py      44      0 100.00%",
+    "app/strategy/engine.py          79      1  98.73%   102",
+    "app/strategy/lifecycle.py       36      0 100.00%",
+    "app/strategy/repository.py      38      0 100.00%",
+    "app/strategy/risk.py            51      0 100.00%",
+    "app/strategy/service.py        234      9  96.15%   93-95, 269, 281-282, 302-303, 306",
+    "app/strategy/signals.py        111      0 100.00%",
+    "app/strategy/validation.py     123      6  95.12%   143-144, 212, 232, 268, 333",
+    "TOTAL                         2663    140  94.74%",
+    "225 passed, 1 warning, 12 subtests passed in 7.38s",
+    "TOTAL                          739     13  98.24%",
+    "app/strategy/__init__.py         0      0 100.00%",
+    "app/strategy/api.py             89      1  98.88%",
+    "app/strategy/config.py          85      0 100.00%",
+    "app/strategy/continuity.py      44      0 100.00%",
+    "app/strategy/engine.py          79      1  98.73%",
+    "app/strategy/lifecycle.py       36      0 100.00%",
+    "app/strategy/repository.py      38      0 100.00%",
+    "app/strategy/risk.py            51      0 100.00%",
+    "app/strategy/service.py        234      9  96.15%",
+    "app/strategy/signals.py        111      0 100.00%",
+    "app/strategy/validation.py     123      6  95.12%",
+    "TOTAL                          890     17  98.09%",
+    "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.",
+    "synthetic 趋势跟随 1 OK",
+    "synthetic 趋势跟随 -1 OK",
+    "synthetic 趋势回调 1 OK",
+    "synthetic 趋势回调 -1 OK",
+    "synthetic 结构突破 1 OK",
+    "synthetic 结构突破 -1 OK",
+    "synthetic 震荡区间 1 OK",
+    "synthetic 震荡区间 -1 OK",
+    "synthetic 假突破反转 1 OK",
+    "synthetic 假突破反转 -1 OK",
+    "synthetic 多周期共振 1 OK",
+    "synthetic 多周期共振 -1 OK",
+    "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.",
+    "  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.",
+    "======================== 156 passed, 1 warning in 3.21s ========================",
+    "No known vulnerabilities found"
+  ],
+  "android": [
+    "found 0 vulnerabilities",
+    "✔ rapid period and market revision changes discard delayed analysis even if abort is ignored (121.472237ms)",
+    "✔ chart validates before sending primitive values (1.60335ms)",
+    "✔ all eight intervals obey UTC boundaries and reject old periods (0.768126ms)",
+    "✔ closed price and volume revisions require refresh but forming updates do not (0.366085ms)",
+    "✔ reject unproven, disputed and crossed-close history (0.274374ms)",
+    "✔ confirmations and active zones only (2.621514ms)",
+    "✔ reject unordered or oversized series, invalid indicator and nonnumeric values (0.553325ms)",
+    "✔ late response and rapidly switched interval never match a new snapshot (0.26716ms)",
+    "✔ point and candle timestamps, prices and quantities must agree (0.526205ms)",
+    "✔ direct and backend contracts (1.589293ms)",
+    "✔ fail closed (0.509773ms)",
+    "✔ public origin only (0.619809ms)",
+    "✔ preserve high precision strings and reject malformed values (0.305321ms)",
+    "✔ risk settings require explicit entries, precision and exact proportions (6.472057ms)",
+    "✔ active plans hide on outage, suspension, stale network, expiry and config change (4.005443ms)",
+    "✔ detail and clipboard match current snapshot, including warnings (62.493461ms)",
+    "✔ rapid switching, delayed analysis or revised candle drops plan overlay (1.172974ms)",
+    "✔ corrupted risk, versions and score cannot be displayed or copied (3.403657ms)",
+    "✔ candidates disappear on expiry, pause or stale observation (0.612747ms)",
+    "✔ invalidated plan loses overlay and copy even with matching original versions (0.820595ms)",
+    "ℹ tests 20",
+    "ℹ suites 0",
+    "ℹ pass 20",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 632.583522",
+    "found 0 vulnerabilities",
+    "Dependencies are up to date",
+    "✔ Created native directory",
+    "✔ Updated package.json | no changes",
+    "✔ Finished prebuild",
+    "BUILD SUCCESSFUL in 10m 13s"
+  ]
+}

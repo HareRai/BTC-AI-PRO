@@ -1,0 +1,34 @@
+{
+  "commit": "504cabf0ed73d7b76869a78f5b75246affb18050",
+  "source_files": 42,
+  "start_ms": 1797775360108,
+  "end_ms": 1797782561109,
+  "seconds": 7201.002629867,
+  "session": 1,
+  "samples": 121,
+  "states": {
+    "live": 120,
+    "gap": 1
+  },
+  "market_delta": {
+    "heartbeat": 1440,
+    "trades": 56187,
+    "disconnects": 0,
+    "rechecked": 0,
+    "limits": 18,
+    "1m": 17144,
+    "5m": 16273,
+    "15m": 16941,
+    "30m": 17086,
+    "1h": 17159,
+    "4h": 17195,
+    "1d": 17209,
+    "1w": 17216
+  },
+  "assessments": 120,
+  "published_by_end": 0,
+  "revisions_by_end": 31,
+  "recovery_ms": 33067,
+  "recovered_session": 2,
+  "remaining_disputes": 0
+}
