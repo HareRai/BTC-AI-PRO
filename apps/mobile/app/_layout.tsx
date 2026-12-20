@@ -3,6 +3,8 @@ import Feather from "@expo/vector-icons/Feather";
 import { StatusBar } from "expo-status-bar";
 import { Provider } from "../src/feed";
 
+import { PlanProvider } from "../src/plans";
+
 const tabs = [
   ["index", "首页", "home"],
   ["market", "行情", "activity"],
@@ -14,38 +16,40 @@ const tabs = [
 export default function Root() {
   return (
     <Provider>
-      <StatusBar style="light" />
-      <Tabs
-        screenOptions={{
-          headerShown: false,
-          tabBarLabelPosition: "below-icon",
-          tabBarStyle: {
-            backgroundColor: "#101C2B",
-            borderTopColor: "#243043",
-          },
-          tabBarActiveTintColor: "#75E9CB",
-          tabBarInactiveTintColor: "#A0AFC2",
-          tabBarLabelStyle: { fontSize: 12 },
-          tabBarAllowFontScaling: false,
-        }}
-      >
-        {tabs.map(([name, title, icon]) => (
-          <Tabs.Screen
-            key={name}
-            name={name}
-            options={{
-              title,
-              tabBarIcon: ({ color }) => (
-                <Feather
-                  name={icon}
-                  size={20}
-                  color={typeof color === "string" ? color : "#A0AFC2"}
-                />
-              ),
-            }}
-          />
-        ))}
-      </Tabs>
+      <PlanProvider>
+        <StatusBar style="light" />
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            tabBarLabelPosition: "below-icon",
+            tabBarStyle: {
+              backgroundColor: "#101C2B",
+              borderTopColor: "#243043",
+            },
+            tabBarActiveTintColor: "#75E9CB",
+            tabBarInactiveTintColor: "#A0AFC2",
+            tabBarLabelStyle: { fontSize: 12 },
+            tabBarAllowFontScaling: false,
+          }}
+        >
+          {tabs.map(([name, title, icon]) => (
+            <Tabs.Screen
+              key={name}
+              name={name}
+              options={{
+                title,
+                tabBarIcon: ({ color }) => (
+                  <Feather
+                    name={icon}
+                    size={20}
+                    color={typeof color === "string" ? color : "#A0AFC2"}
+                  />
+                ),
+              }}
+            />
+          ))}
+        </Tabs>
+      </PlanProvider>
     </Provider>
   );
 }

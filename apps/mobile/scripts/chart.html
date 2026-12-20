@@ -153,6 +153,38 @@
                 lineStyle: 2,
               }),
             );
+      const plan = overlay.plan;
+      if (
+        layers.includes("策略") &&
+        plan &&
+        plan.expires > Date.now() &&
+        plan.prices.length === 9 &&
+        plan.prices.every((x) => Number.isFinite(x) && x > 0)
+      ) {
+        const labels = [
+          "入场下沿",
+          "入场上沿",
+          "止损",
+          "TP1",
+          "TP2",
+          "TP3",
+          "结构下沿",
+          "结构上沿",
+          "对侧边界",
+        ];
+        plan.prices.forEach((value, j) =>
+          bands.push(
+            price.createPriceLine({
+              price: value,
+              title: labels[j],
+              color:
+                j === 2 ? down : j < 2 ? "#ffba72" : j >= 6 ? "#9bafff" : up,
+              lineWidth: 1,
+              lineStyle: j <= 2 ? 0 : 2,
+            }),
+          ),
+        );
+      }
       pins.setMarkers(
         markers
           .filter(

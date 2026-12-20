@@ -1,3 +1,4 @@
+import { Brief, RiskForm } from "./StrategyPanel";
 import { Chart } from "./Chart";
 import { request, labels } from "./market";
 import { useEffect, useState, useContext, type ReactNode } from "react";
@@ -10,7 +11,13 @@ const mint = "#75E9CB",
   white = "#F1F6FC",
   muted = "#A7B7CA",
   amber = "#FFBA72";
-export function Page({ title, children }: { title: string; children: ReactNode }) {
+export function Page({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
@@ -21,7 +28,7 @@ export function Page({ title, children }: { title: string; children: ReactNode }
           <Text style={s.brand}>
             BTC <Text style={{ color: mint }}>AI PRO</Text>
           </Text>
-          <Text style={s.note}>v0.3.0</Text>
+          <Text style={s.note}>v0.4.0</Text>
         </View>
         <Text style={s.title}>{title}</Text>
         {children}
@@ -78,7 +85,10 @@ export function QuotePage({ market = false }: { market?: boolean }) {
       ) : market ? (
         <Chart />
       ) : (
-        <Overview />
+        <>
+          <Brief />
+          <Overview />
+        </>
       )}
       <View style={s.panel}>
         <Text style={[s.bold, { marginBottom: 12 }]}>
@@ -142,7 +152,11 @@ export function Settings() {
         <Row label="交易权限" value="无" />
         <Row label="付费 AI" value="未启用" />
       </View>
-      <Text style={s.note}>本版本仅显示连接配置，无需填写交易密钥。</Text>
+      {direct ? (
+        <Text style={s.note}>风险设置需连接专用 HTTPS 后端。</Text>
+      ) : (
+        <RiskForm />
+      )}
     </Page>
   );
 }

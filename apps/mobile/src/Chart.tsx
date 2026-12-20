@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import { Plans } from "./plans";
+import { lines } from "./strategy";
 import { aligned, layerData } from "./layers";
 import { useLayers } from "./useAnalysis";
 import { useEffect, useRef, useState } from "react";
@@ -92,6 +95,17 @@ function Series({ period }: { period: Interval }) {
     enabled && !!version,
     version + ":" + epoch,
   );
+  const { active: plans } = useContext(Plans);
+  const plan = layers.includes("策略")
+    ? lines(
+        plans,
+        period,
+        version,
+        data?.algorithm_version,
+        data?.config_version,
+      )
+    : null;
+  const planId = plan?.id;
   const [mismatch, mark] = useState(false);
   const invalidate = () => {
     ref.current?.injectJavaScript("window.layers(null);true;");
@@ -121,7 +135,7 @@ function Series({ period }: { period: Interval }) {
         version === current.current
       ) {
         if (!aligned(period, version, data)) mark(true);
-        else payload = { ...layerData(data), layers, pane, ma };
+        else payload = { ...layerData(data), layers, pane, ma, plan };
       }
       flag(false);
     } catch {
@@ -143,6 +157,7 @@ function Series({ period }: { period: Interval }) {
     version,
     period,
     mismatch,
+    planId,
   ]);
   const synced = useRef("");
   const [older, history] = useState("");
@@ -368,6 +383,7 @@ function Series({ period }: { period: Interval }) {
           "区域",
           "结构",
           "背离",
+          "策略",
         ].map((x) => (
           <Button
             key={x}
@@ -403,6 +419,13 @@ function Series({ period }: { period: Interval }) {
           />
         ))}
       </View>
+      {layers.includes("策略") && (
+        <Text style={{ color: plan && active ? mint : warn }}>
+          {plan && active && !mismatch
+            ? "当前计划 " + plan.id.slice(0, 8) + " · 仅供参考"
+            : "无有效同版本计划，已隐藏策略线"}
+        </Text>
+      )}
       {enabled && (
         <Text
           style={{
