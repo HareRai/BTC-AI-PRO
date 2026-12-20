@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import resource
 import socket
 import subprocess
@@ -47,6 +48,11 @@ def sample(label):
             connection=c.state,
             acks=len(c.acks),
             live=c.status()["state"],
+            pending=sorted(c.pending),
+            errors=c.error.copy(),
+            last_ping=c.last_ping,
+            assessed_session=s.generation,
+            quote_time=c.item("price").get("time"),
             market={
                 k: stats[k]
                 for k in ("heartbeat", "trades", "disconnects", "rechecked", "limits", *STEPS)
@@ -70,7 +76,7 @@ def sample(label):
             published=sql("SELECT count(*) FROM strategy_ticket").scalar(),
             events=sql("SELECT count(*) FROM strategy_event").scalar(),
         )
-        return stats
+        return stats, s.stats["cycles"]
 
 
 def ready(g, after):
@@ -89,7 +95,13 @@ def ready(g, after):
     raise TimeoutError("waiting for eight verified windows")
 
 
+if not __debug__ or not os.environ.get("BTC_DB"):
+    raise RuntimeError("Use a dedicated migrated BTC_DB and enable assertions")
 c = Collector(database())
+with c.db.engine.connect() as conn:
+    for table in ("strategy_ticket", "strategy_candidate", "market_candles", "snapshots"):
+        if conn.exec_driver_sql(f"SELECT 1 FROM {table} LIMIT 1").first():
+            raise RuntimeError("Live check requires a fresh database")
 s = Scheduler(c)
 # Explicit nonpersonal, offline-risk-only fixture. Does not alter signal rules.
 s.configure(
@@ -125,10 +137,13 @@ try:
     session = c.generation
     log("start", contract=s.contract)
     start = time.monotonic()
-    previous = sample("initial")
+    previous, cycles = sample("initial")
     for j in range(1, 121):
         time.sleep(max(0, start + j * 60 + 1 - time.monotonic()))
-        current = sample("minute")
+        current, completed = sample("minute")
+        assert completed > cycles, "strategy scheduler stalled"
+        assert c.generation == session and len(c.acks) == 9
+        cycles = completed
         assert all(current[k] > previous[k] for k in ("heartbeat", "trades", *STEPS))
         previous = current
     assert files() == sha
@@ -155,7 +170,12 @@ try:
     sample("paused")
     ready(session + 1, count)
     sample("recovered")
-    assert files() == sha
+    assert len(c.acks) == 9 and not c.pending and not c.db.disputed_intervals()
+    assert not s.stats["exceptions"] and files() == sha
+    log("complete", session=c.generation, assessments=s.stats["assessments"])
+except Exception as exc:
+    log("failed", error=type(exc).__name__)
+    raise
 finally:
     s.close()
     c.close()
