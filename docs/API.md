@@ -1,6 +1,6 @@
-# BTC AI Pro API · v0.4.0
+# BTC AI Pro API · v0.5.0
 
-服务只提供公共 BTC-USDT 永续行情。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。公共行情与分析均为 GET；第四阶段另有受保护的个人风险配置接口。无需交易所身份信息。交互文档位于 /docs。
+外部行情仅取 BingX BTC-USDT 永续公开数据。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。公共行情与分析均为 GET；另有受保护的个人风险配置与本地历史研究接口。无需交易所身份信息。交互文档位于 /docs。
 
 | 路径 | 含义 |
 | --- | --- |
@@ -91,3 +91,26 @@ HTTP 422 参数无效，503 无采集器，沿用 FastAPI detail（参数验证�
 ```json
 {"stage":"publication","code":"field_mismatch","field":"id","blocking":true}
 ```
+
+## 第五阶段历史研究
+
+前缀 `/api/v1/backtests`，所有操作均要求与策略接口相同的专用设备认证。应用内只连接配置的 HTTPS 源。共享私有接口限流 120 次/分钟，POST 上限 16384 字节。普通响应携带 version=0.5.0 与 UTC 毫秒 time。OpenAPI 位于 /openapi.json。这里只能创建和管理本地模拟任务。
+
+| 方法 | 相对路径 | 作用 |
+| --- | --- | --- |
+| GET | /capabilities | 周期、策略、状态、队列上限、快照截止及请求天数。configured 只说明配置可读取 |
+| POST | 空 | 提交 Study。返回 id，相同待执行或在途配置复用编号 |
+| GET | 空 | 近期任务 items。limit 1–100，默认 20，offset 从 0 开始 |
+| GET | /{id} 或 /{id}/progress | run 包含版本、配置、状态、时间、进度、错误和结果校验值 |
+| POST | /{id}/cancel、/{id}/rerun | 终止未完成任务或按旧配置在当前版本重新排队 |
+| POST | /{id}/delete?confirm={id} | 仅允许确认删除终态任务及其明细 |
+| GET | /{id}/metrics、costs、validation、report | 返回 id、checksum、data。路径最后一段选内容 |
+| GET | /{id}/trades、orders、events、equity、drawdown | 明细按序号排序，drawdown 在权益点内。limit 1–500、offset、desc、name 和 side=1 或 -1。策略及方向筛选用于交易或订单 |
+| GET | /{id}/export?format=json | 完整报告 json、可读 md 或交易 csv。下载响应带文件名 |
+| POST | /compare | ids 为 2–12 个不同已完成任务，sort 支持 max_drawdown、total_return、sharpe、profit_factor、avg_r、trades、holdout、robustness |
+
+Study 必填 start、end、profile。UTC 分钟边界，左含右不含，最多 730 天。profile 结构同第四阶段，单独提交，不读取或修改当前实盘外的策略设置。leverage 限 1–5，百分数按百分数数值输入。cadence 取八周期之一，默认 5m，执行分辨率保持 1m。order 为 auto/market/limit/trigger，slip_model 为 percent/bps/fixed/volatility，slip_size 空时取 profile.slip 的数值。maker、participation、delay、margin、utilization、drawdown、daily、streak、cooldown 分别控制成本和账户约束。funding 取 historical 或 scenario，后者每八小时以 scenario_rate 百分数结算。
+
+research 默认启用独立账户和验证。split 可给两个 UTC 切分点，train/test/stride 以天为单位，expanding 控制扩展窗。parameter 与 grid 控制单轴试验，seed、simulations 控制重采样。完整示例见 [部署与重现](BACKTESTING.md)。
+
+403 认证失败，404 编号不存在，409 未配置、未完成、状态不符、提交队列满或比较范围不一致，413 过大，422 参数错误，429 限流，503 依赖服务不可用。异步历史缺口、超时、版本变化等通过 run.state 及 error 返回。失败、取消和中断不提供部分报告。
