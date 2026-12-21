@@ -10,3 +10,7 @@
 - 运行 `npm run check`、`npm test`、`npm run export:android -- --max-workers 2`；构建仅为 Android ARM64 预览，真机未验。
 - 真实 120 分钟以同运行源码的 Actions 附件为准：`soak.jsonl`、`verified.json`、`SHA256SUMS` 和任务日志；仅 Mock 模型。核对实际持续时长、公开行情、隔离回测、故障、恢复、监控、CPU/内存及用量，不用旧阶段证据替代。
 - 在 Actions 结果存档至此之前，**不判定长测、CI 或 APK 通过**。独立复验由用户另行安排，不自动合并、不启动第八阶段。
+
+### 初次 Android 构建安全门槛
+
+首轮 Android CI 与预览构建在 npm 审计识别到 [plist 高危通告](https://github.com/advisories/GHSA-rwwr-mcmf-whxp)。保留原门槛，不使用 force 修复关闭审核，仅升级该传递依赖至官方修复版本 5.0.1，重新执行 Android 构建。后端与长测运行源码不变。

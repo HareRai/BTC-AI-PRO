@@ -2,7 +2,7 @@ name: Phase 7 standalone ARM64 preview APK
 on:
   push:
     branches: [feat/phase7-ai-analysis]
-    paths: ['.github/workflows/phase7-apk.yml']
+    paths: ['.github/workflows/phase7-apk.yml', 'apps/mobile/package-lock.json']
   workflow_dispatch:
 permissions:
   contents: read
