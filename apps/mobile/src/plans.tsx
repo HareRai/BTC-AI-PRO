@@ -21,7 +21,12 @@ import { Feed } from "./feed";
 
 const origin = process.env.EXPO_PUBLIC_API_URL?.trim() ?? "";
 const key = "btc.pro.risk.v4";
-type Device = { token: string; form: Form; enabled: string[]; origin: string };
+export type Device = {
+  token: string;
+  form: Form;
+  enabled: string[];
+  origin: string;
+};
 type Context = {
   data?: Current;
   active: RecordView[];
@@ -43,6 +48,7 @@ export async function call(
   path: string,
   ctrl: AbortController,
   body?: unknown,
+  scope: "strategies" | "monitor" = "strategies",
 ) {
   if (
     !origin ||
@@ -54,7 +60,7 @@ export async function call(
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
     const res = await fetch(
-      endpoint(origin).replace(/market\/ticker$/, "strategies/" + path),
+      endpoint(origin).replace(/market\/ticker$/, scope + "/" + path),
       {
         method: body ? "POST" : "GET",
         signal: ctrl.signal,
@@ -78,7 +84,7 @@ export async function call(
     const data = await res.json();
     if (
       ctrl.signal.aborted ||
-      data?.version !== "0.4.0" ||
+      data?.version !== (scope === "monitor" ? "0.6.0" : "0.4.0") ||
       !Number.isSafeInteger(data.time) ||
       Math.abs(data.time - Date.now()) > 10000
     )
