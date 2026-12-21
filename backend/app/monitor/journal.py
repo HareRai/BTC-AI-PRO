@@ -40,6 +40,16 @@ def decision(sql, s, stamp, ok, reasons, published):
         kind = ("已确认" if linked else "潜在") + direction if item else status
         bar = item.get("signal", close)
         key = fingerprint([SYMBOL, s.p.version, name, side, bar, kind])
+        if (
+            item
+            and not linked
+            and sql(
+                "SELECT 1 FROM monitor_signal WHERE id=?",
+                (fingerprint([SYMBOL, s.p.version, name, side, bar, "已确认" + direction]),),
+            ).first()
+        ):
+            s.stats["signal_duplicates"] += 1
+            continue
         if sql("SELECT 1 FROM monitor_signal WHERE id=?", (key,)).first():
             s.stats["signal_duplicates"] += 1
             continue
