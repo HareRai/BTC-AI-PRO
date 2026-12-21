@@ -56,3 +56,17 @@ analysis_versions 按 i,t,seen 索引，并限制每个键只有一个未退役�
 ## 0007 · 私有历史研究
 
 新增 backtest_run 与 backtest_row，终态任务确认清理只影响关联研究数据。迁移保留 0006 的策略不可变触发器。[任务结构、迁移和恢复](BACKTEST_DATABASE.md)
+
+## 0008 · 单所有者监控
+
+在 0007 的停止写入副本上先执行本页 backup 示例，再执行 `alembic upgrade head` 和 `alembic current`。确认 0008，运行完整性和外键检查。旧策略、历史行情与回测表不改写。新触发器只捕获升级后的策略事件。降级会丢失监控表，回退使用完整备份。
+
+| 表 | 约束与用途 |
+| --- | --- |
+| monitor_config、monitor_run | 按名称存参数及样本。运行时间索引，成功、跳过与失败分列 |
+| monitor_signal、monitor_event | 唯一决策摘要，不可更新或替换。后者以原事件序号为外键，消费成功后移除 |
+| monitor_risk | 同一全局代码或同票据同代码只允许一个未结束事件 |
+| price_rule、price_point、price_hit | 版本校验、采样来源和时刻复合键、触发按规则和样本时刻唯一 |
+| delivery、delivery_attempt | identity 唯一，按状态、到期调度、主题和收件箱检索。尝试记录引用消息 |
+
+新事务启用外键和 2 秒忙等待，写事务用 BEGIN IMMEDIATE。UTC 毫秒，金额按十进制字符串。采样保留约 24 小时加两分钟，运行日志默认不清理，启用 retention_days 后每分钟最多清理 1000 条。业务事件、策略、消息和历史研究不随运行日志清理。定期检查磁盘及 WAL，耗尽前备份并停服维护。没有远程设备令牌表。内存中的风险参数不恢复。

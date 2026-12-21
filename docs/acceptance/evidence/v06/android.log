@@ -1,0 +1,132 @@
+Mon Dec 21 11:31:35 UTC 2026
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> btc-ai-pro@0.6.0 check
+> tsc --noEmit
+
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> btc-ai-pro@0.6.0 test
+> node --experimental-strip-types --test tests/*.test.mjs
+
+(node:49) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/layers.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ rapid period and market revision changes discard delayed analysis even if abort is ignored (148.293628ms)
+(node:50) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/bars.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ chart validates before sending primitive values (20.231587ms)
+✔ all eight intervals obey UTC boundaries and reject old periods (10.187889ms)
+✔ closed price and volume revisions require refresh but forming updates do not (5.794143ms)
+✔ reject unproven, disputed and crossed-close history (4.698496ms)
+(node:51) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/layers.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ confirmations and active zones only (11.818628ms)
+✔ reject unordered or oversized series, invalid indicator and nonnumeric values (0.457022ms)
+✔ late response and rapidly switched interval never match a new snapshot (3.528871ms)
+✔ point and candle timestamps, prices and quantities must agree (0.352273ms)
+(node:57) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/notices.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ channel before permission, denial, revocation, background and persistent dedup (177.698445ms)
+✔ tap carries only message number and sent time (50.974626ms)
+(node:58) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/notices.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ home shows authorized risk, unread and stale fallback (27.801261ms)
+✔ preferences, price editor, inbox filters and strategy navigation render (200.377883ms)
+(node:60) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/notices.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ foreground deduplication, expiry, switches and scoring (11.712329ms)
+✔ only typed, unexpired notification destinations (0.524026ms)
+✔ time, numeric bounds and operation identifiers (5.638167ms)
+(node:65) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/quote.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ direct and backend contracts (6.340112ms)
+✔ fail closed (0.496011ms)
+✔ public origin only (0.637724ms)
+✔ preserve high precision strings and reject malformed values (0.387238ms)
+(node:71) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/research.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ private study dates, budget and chronological partitions (2.214392ms)
+✔ null and empty evidence cannot become zero or fictitious trades (30.066209ms)
+✔ stale and wrong-job responses do not replace the selected result (0.186509ms)
+✔ execution audit distinguishes a cancelled order, a stop and absent liquidity (0.608774ms)
+✔ no-trade event pages preserve rejected orders and tolerate old reports (0.155218ms)
+(node:113) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/strategy.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ risk settings require explicit entries, precision and exact proportions (16.430195ms)
+✔ active plans hide on outage, suspension, stale network, expiry and config change (9.910574ms)
+✔ detail and clipboard match current snapshot, including warnings (108.655973ms)
+✔ rapid switching, delayed analysis or revised candle drops plan overlay (2.818829ms)
+✔ corrupted risk, versions and score cannot be displayed or copied (9.956612ms)
+✔ candidates disappear on expiry, pause or stale observation (1.011434ms)
+✔ invalidated plan loses overlay and copy even with matching original versions (3.8218ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2983.019242
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+found 0 vulnerabilities
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> btc-ai-pro@0.6.0 export:android
+> expo export --platform android --max-workers 2
+
+Starting Metro Bundler
+
+| (node:146) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:146) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+Android Bundled 54769ms node_modules/expo-router/entry.js (1260 modules)
+
+› Assets (27):
+node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Feather.ttf (56KB)
+node_modules/expo-router/assets/arrow_down.png (9.5KB)
+node_modules/expo-router/assets/arrow_right.xml (307B)
+node_modules/expo-router/assets/checkmark.xml (312B)
+node_modules/expo-router/assets/error.png (469B)
+node_modules/expo-router/assets/file.png (138B)
+node_modules/expo-router/assets/forward.png (188B)
+node_modules/expo-router/assets/pkg.png (364B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon-mask.png (653B)
+node_modules/expo-router/assets/react-navigation/elements/back-icon.png (4 variations | 152B)
+node_modules/expo-router/assets/react-navigation/elements/clear-icon.png (4 variations | 425B)
+node_modules/expo-router/assets/react-navigation/elements/close-icon.png (4 variations | 235B)
+node_modules/expo-router/assets/react-navigation/elements/search-icon.png (4 variations | 599B)
+node_modules/expo-router/assets/sitemap.png (465B)
+node_modules/expo-router/assets/unmatched.png (4.8KB)
+
+› android bundles (1):
+_expo/static/js/android/entry-012eca8ad3bcf2e47befd008f3b9ca9a.hbc (3.3MB)
+
+› Files (1):
+metadata.json (1.9KB)
+
+Exported: dist
+Mon Dec 21 11:32:51 UTC 2026

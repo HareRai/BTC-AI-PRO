@@ -91,3 +91,9 @@ trade 读取 s、p、q、T、t，按最近 2048 个成交 ID 去重，旧时间�
 仅从已验证的 swap 公开 klines 和 fundingRate 取 BTC-USDT。下载器采用 UTC 整日截止，按 startTime、endTime 和 limit 逆向取页，K 线页重叠一个时间点检查修订。1m 每页最多 1440 条，资金费最多 500 条，其余最多 1000 条。共用 Market 请求间隔、错误和退避逻辑，1m 每次另等 4.5 秒。外层临时故障追加 30、60、90 秒等待。接口限流或历史窗口可能导致提前结束。保留 unavailable、分页时刻与实收行数。
 
 5m、15m 原生近期窗口用于对照。逐桶以连续完整 1m 合成更早序列。其他高周期同时提供更长的原生预热。K 线价格不是历史标记价格，资金费只取已返回的历史结算，不用最新预测。测试区间、重复和缺失以[实际证据](acceptance/PHASE_05.md)为准。
+
+## 第六阶段复核
+
+2026-12-21 复查 BingX 官方[合约 REST](https://github.com/BingX-API/api-ai-skills/blob/main/skills/swap-market/api-reference.md) 和 [WS](https://github.com/BingX-API/api-ai-skills/blob/main/skills/references/websocket.md)。仅复用原公开订阅与限速器。K 线仍取 v3，费率用小数，v2 持仓量虽标为基础资产，旧样本的量级与独立单位证据仍未核实，业务路径继续禁用。不用成交价替代指数或标记价。
+
+[两小时记录](acceptance/evidence/v06/verified.json)给出计时段增量。统计 REST 调度、失败尝试和限流分别计数，不能把它们相加作为上游请求总数。断线演练单列。

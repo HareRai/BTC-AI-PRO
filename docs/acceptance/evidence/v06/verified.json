@@ -1,0 +1,107 @@
+{
+  "commit": "edff6b6115a2b430299d1a61564c9fc8aeb8c08c",
+  "start": "2026-12-21T09:10:20.736+00:00",
+  "end": "2026-12-21T11:10:21.732+00:00",
+  "seconds": 7201.017915468,
+  "session": 1,
+  "samples": 121,
+  "market": {
+    "heartbeat": 1440,
+    "trades": 49871,
+    "1m": 17228,
+    "5m": 16425,
+    "15m": 17023,
+    "30m": 17144,
+    "1h": 17229,
+    "4h": 17322,
+    "1d": 17325,
+    "1w": 17312,
+    "disconnects": 0,
+    "requests": 954,
+    "limits": 17,
+    "rest_errors": 17,
+    "invalid": 26,
+    "rechecked": 0
+  },
+  "states": {
+    "live": 119,
+    "limited": 2
+  },
+  "max_disputed": 0,
+  "last_disputed": 0,
+  "strategy": {
+    "cycles": 3582,
+    "assessments": 120,
+    "blocked": 3582,
+    "duplicates": 3462,
+    "exceptions": 0
+  },
+  "metrics": {
+    "runs": 3582,
+    "success": 3582,
+    "failed": 0,
+    "skipped": 0,
+    "monitor_risk": 175,
+    "monitor_signal": 120,
+    "strategy_ticket": 0,
+    "attempts": 287,
+    "retries": 0,
+    "cpu_seconds": 107.282138047
+  },
+  "job_results": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "queue_start": {
+    "server_sent": 7
+  },
+  "queue_end": {
+    "cancelled": 63,
+    "server_sent": 294
+  },
+  "duplicate_messages": 0,
+  "signals": {
+    "暂停生成策略": 120
+  },
+  "task_quality": {
+    "delayed": 1,
+    "gap": 128,
+    "limited": 78,
+    "live": 3375,
+    "recovering": 0
+  },
+  "peak_kib": 170044,
+  "rss_samples_kib": [
+    151624,
+    165212,
+    167276,
+    169100,
+    170232
+  ],
+  "db_bytes": 13594624,
+  "end_metrics": {
+    "attempts": 294,
+    "average_ms": 8.151,
+    "cpu_seconds": 109.153054653,
+    "failed": 0,
+    "last_run": 1797851421161,
+    "max_ms": 391.917,
+    "monitor_risk": 179,
+    "monitor_signal": 122,
+    "queue": {
+      "cancelled": 63,
+      "server_sent": 294
+    },
+    "retries": 0,
+    "rss_peak_kib": 170044,
+    "runs": 3602,
+    "skipped": 0,
+    "strategy_ticket": 0,
+    "success": 3602
+  },
+  "reconnect_seconds": 54.07178652000039,
+  "recovered_session": 2,
+  "files": 66,
+  "sha256": "43aca21405aa8182a0f38bd6875f65caefbd5a519e1532a4abb9e6c56b5a1a02"
+}

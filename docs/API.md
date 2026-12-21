@@ -1,10 +1,10 @@
-# BTC AI Pro API · v0.5.0
+# BTC AI Pro API · v0.6.0
 
-外部行情仅取 BingX BTC-USDT 永续公开数据。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。公共行情与分析均为 GET；另有受保护的个人风险配置与本地历史研究接口。无需交易所身份信息。交互文档位于 /docs。
+外部行情仅取 BingX BTC-USDT 永续公开数据。手机用 HTTPS，服务端禁用 HTTP 响应缓存。时间均为 UTC Unix 毫秒。公共行情与分析均为 GET；另有受保护的个人风险配置、本地历史研究与监控接口。无需交易所身份信息。交互文档位于 /docs。
 
 | 路径 | 含义 |
 | --- | --- |
-| /health | status=up、version=0.4.0，只检查进程 |
+| /health | status=up、version=0.6.0，只检查进程 |
 | /ready | 最新成交有效时返回 status=live、time，未就绪或过期返回 HTTP 503 |
 | /api/v1/market/ticker | 兼容一期 symbol、source=BingX、price 正十进制字符串、time 成交时间、received 接收时间。超过 15 秒或未来超 5 秒拒绝返回 |
 
@@ -118,3 +118,36 @@ research 默认启用独立账户和验证。split 可给两个 UTC 切分点，
 ### minute-3 执行证据
 
 报告 incidents 按 seq 保留歧义、无流动性拒绝和持仓延后事件。可通过 key 对照订单与交易 ID，at 是核验时点。/{id}/export?format=incidents 导出同一集合，含未产生成交的撤单竞争。旧版报告没有这一字段，单独导出事件返回 409。订单可含 estimated_qty、entry_phase、checked_at、last_rejection 和 ambiguity。交易详情及 CSV 增加 entry_minute、entry_phase、ambiguities（CSV 内为 JSON）和 deferred_exits。字段语义见[成交模型](EXECUTION_MODEL.md)。
+
+## 第六阶段私有监控
+
+前缀 `/api/v1/monitor`。所有 GET 和 POST 复用策略设备 Bearer 验证。与既有私有接口共享每进程 120 次/分钟，POST JSON ≤ 4096 字节，路由等待上限 8 秒。超时应先读取结果，不能假定写事务已取消。成功响应含 version=0.6.0、time、source、observed 和 freshness，均指查询时服务状态。历史条目以各自的 at、sent、expires 或 close 为准。原策略与回测协议仍分别为 0.4.0 和 0.5.0。
+
+| GET | 参数、结果 |
+| --- | --- |
+| /status | 两项任务、配置、通知偏好、最近分析和计划、最新信号、风险及最新预警、未读数、队列积压、近 30 秒至多 32 条未读消息 |
+| /metrics | 运行汇总、策略计数、采集器及行情样本、队列、CPU 时间和 RSS 峰值 |
+| /runs、/signals、/risks | 最新在前。limit=1 获取最新。signals 可按 ticket 过滤，risks 支持 active=true |
+| /rules、/hits | 未删除提醒、历史触发。hits 可按 rule 过滤 |
+| /messages、/queue、/attempts | 站内信、任务与发送记录。messages 可按 category 过滤，带已读和投递明细 |
+| /tickets/list | 与策略历史结构兼容。side=1 或 -1、state、grade、active、since 含起点、before 排除终点，按信号毫秒倒序，limit 1–30。详情和事件仍用 /api/v1/strategies/history/{key} |
+
+除 status、metrics 和 tickets/list 外，使用 items、cursor、limit（默认 20，1–50）和 before（传上页 cursor，排他）。id 按数字游标定位单条，包括 signals 的 seq 和 rules 的 rowid。业务信号和提醒仍有单独的不可变字符串 id。所有时间均为 UTC 毫秒。错误包括 403 未授权、404 不存在、413 过长、422 类型或版本不符、429 限流、503 存储或超时。
+
+| POST | JSON 请求 |
+| --- | --- |
+| /start、/resume、/pause、/read-all | 空对象 |
+| /config | 更新 running、seconds 2–8、timeout 2–10、retention_days 0–3650、signal_cooldown 0–86400 的子集 |
+| /preferences | [通知偏好](NOTIFICATIONS.md)子集，未传字段保留 |
+| /archive | id 为 64 位小写十六进制策略编号 |
+| /create、/edit | 32 位小写十六进制 id 和 rule，编辑另带当前 revision。相同创建请求幂等 |
+| /toggle、/remove | 前者传 id、revision 和布尔 enabled，后者只传 id，触发历史保留 |
+| /read、/test | 前者传数值消息 id，后者传新 32 位小写十六进制请求 id。测试仅排入固定站内消息 |
+
+示例为提醒配置，发到 /create。rule 中的数值阈值用十进制字符串。详见[提醒规则](ALERTS.md)。
+
+```json
+{"id":"00000000000000000000000000000001","rule":{"name":"观察上穿","mode":"up","target":"50000","source":"price","repeat":false,"window":300,"cooldown":300,"expires":null,"enabled":true}}
+```
+
+设备推送注册、注销及向外部地址发送均未开放。使用者更换设备时轮换专用凭据，不可多人共用。

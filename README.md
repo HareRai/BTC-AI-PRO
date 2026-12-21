@@ -1,12 +1,21 @@
-# BTC AI Pro · v0.5.0 第五阶段开发分支
+# BTC AI Pro · v0.6.0 第六阶段开发分支
 
 个人 Android 应用，只读 BingX BTC-USDT USDT 本位永续公开行情。直连模式显示最新成交价，配置个人 HTTPS 后端后可用综合行情、八周期蜡烛图、历史归档及已确认行情分析；经专用 HTTPS 后端授权并完成风险配置后，可生成供手动参考的策略单。**不接交易账户，不下单。** 应用不要求 BingX 密钥。完整产品需求见 [PROJECT_SPEC.md](PROJECT_SPEC.md)，阶段安排见 [ROADMAP.md](ROADMAP.md)，开发前先读 [AGENTS.md](AGENTS.md)。
 
+## 开始监控
+
+1. 按[个人部署](docs/DEPLOYMENT.md)在持久卷上备份、升级到 0008，启动专用单实例。没有内置公共后端。
+2. 安卓设置中填入本人控制的 HTTPS 源地址，完全退出再打开。配置设备授权与风险参数。默认直连仅显示价格，不要输入交易所密钥。
+3. 首页进入监控中心，创建提醒、检查未读消息、调整通知偏好或暂停。策略中心按状态和时间筛选，展开有效单核验后复制。归档会停止跟踪。重启服务后须重新确认风险配置。
+4. 前台本地通知需主动打开并授权。后台不轮询，关闭应用后不会收到新的远程推送。触及价格不代表成交。无合格计划时长期观望是允许的结果。
+
+[运行机制](docs/MONITORING.md) · [告警](docs/ALERTS.md) · [消息](docs/NOTIFICATIONS.md) · [策略事件](docs/STRATEGY_LIFECYCLE.md) · [后台限制](docs/ANDROID_BACKGROUND.md)
+
 ## 从手机查看结果
 
-1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.5.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
-2. 查看 [本阶段验收记录](docs/acceptance/PHASE_05.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
-3. 如需独立安装的 APK，请按 [安卓构建指南](docs/APK_BUILD.md) 使用本人 Expo 账户的免费额度。CI 的调试编译只验证原生工程，不上传包或签名。真机验证请记录安卓版本、机型、测试时间、网络情况及步骤。
+1. 打开 [Pull Requests](https://github.com/HareRai/BTC-AI-PRO/pulls)，进入 v0.6.0 的 Checks。backend 检查 Python 服务、迁移、覆盖率及依赖，android 检查类型、测试、Expo 导出和 ARM64 调试编译。
+2. 查看 [本阶段验收记录](docs/acceptance/PHASE_06.md) 和 [BingX 取数说明](docs/BINGX_API.md)。公开样本只用于核查，应用不会读取它们。
+3. [独立测试 APK](docs/APK_BUILD.md#第六阶段独立测试包) 使用一次性测试签名。如需正式独立安装的 APK，请按 [安卓构建指南](docs/APK_BUILD.md) 使用本人 Expo 账户的免费额度。CI 的调试编译只验证原生工程，不上传包或签名。真机验证请记录安卓版本、机型、测试时间、网络情况及步骤。
 
 ## 后端本地启动
 
@@ -54,7 +63,7 @@ coverage report --include="app/strategy/*" --precision=2 --fail-under=95
 PYTHONPATH=. python tests/check_device_contract.py
 ```
 
-手动真实探测见 [BingX 接口矩阵](docs/BINGX_API.md)。请勿在多个进程并发补数。部署与密钥边界见 [安全说明](SECURITY.md)。本版未部署服务器，没有通知或付费 AI 功能。
+手动真实探测见 [BingX 接口矩阵](docs/BINGX_API.md)。请勿在多个进程并发补数。部署与密钥边界见 [安全说明](SECURITY.md)。本版未部署服务器，站内信与前台本地通知需配置个人后端。未启用远程推送或付费 AI。
 
 
 ## 第二阶段操作
