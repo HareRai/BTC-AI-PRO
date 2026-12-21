@@ -2,7 +2,7 @@
 
 from decimal import Decimal as D
 
-TERMINAL = ("已失效", "已过期", "触及TP3", "触及止损", "事件顺序不确定")
+TERMINAL = ("已归档", "已失效", "已过期", "触及TP3", "触及止损", "事件顺序不确定")
 PENDING = ("等待入场", "已进入区间")
 PAUSE = "监控暂停"
 
