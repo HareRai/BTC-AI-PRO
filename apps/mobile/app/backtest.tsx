@@ -24,6 +24,9 @@ import {
   iso,
   day,
   histogram,
+  entryLabel,
+  executionNote,
+  incidentPage,
   verify,
   type Point,
 } from "../src/research";
@@ -111,7 +114,11 @@ const headings: Record<string, string> = {
   signals: "候选",
   orders: "订单",
   filled: "入场成交",
-  ambiguous: "顺序歧义",
+  ambiguous: "歧义交易",
+  ambiguity_events: "顺序歧义事件",
+  cancelled_ambiguous: "歧义撤单",
+  liquidity_rejections: "流动性拒绝次数",
+  illiquid_position_minutes: "缺量持仓分钟数",
 };
 const sorts: Record<string, string> = {
   ...headings,
@@ -194,6 +201,7 @@ export default function Backtest() {
     [trades, details] = useState<Row[]>([]);
   const [chart, graph] = useState(0),
     [page, setPage] = useState(0),
+    [eventPage, setEventPage] = useState(0),
     [offset, skip] = useState(0);
   const [desc, reverse] = useState(true),
     [side, direction] = useState(""),
@@ -404,6 +412,7 @@ export default function Backtest() {
       false,
       id,
     );
+    setEventPage(0);
     show(data);
     details(items.data);
     setPage(0);
@@ -440,11 +449,11 @@ export default function Backtest() {
     const mime =
       format === "md"
         ? "text/markdown"
-        : format === "csv"
+        : format === "csv" || format === "incidents"
           ? "text/csv"
           : "application/json";
     const filename =
-      "BTC-" + id?.slice(0, 10) + "-" + Date.now() + "." + format;
+      "BTC-" + id?.slice(0, 10) + "-" + Date.now() + "." + (format === "incidents" ? "incidents.csv" : format);
     const uri = await StorageAccessFramework.createFileAsync(
       permission.directoryUri,
       filename,
@@ -806,6 +815,31 @@ export default function Backtest() {
               {label} · {group.trades} 笔 · 净额 {metric(group.net)} USDT
             </Text>
           ))}
+          <Text style={style.title}>模拟执行记录 · {report.engine}</Text>
+          {Array.isArray(report.incidents) ? (
+            <>
+              <Text style={style.label}>
+                以分钟收盘时点核验成交。歧义撤单不算交易。共 {report.incidents.length} 条异常或歧义记录
+              </Text>
+              {incidentPage(report.incidents, eventPage).map((event: Row) => (
+                <View key={event.seq} style={style.box}>
+                  <Text style={{ color: amber }}>{executionNote(event)}</Text>
+                  <Text selectable style={style.label}>
+                    {new Date(event.at).toISOString()} · {event.key.slice(0, 12)}
+                    {event.entry_phase && " · " + entryLabel(event.entry_phase)}
+                    {event.estimated_qty != null && " · 事前估算 " + event.estimated_qty + " BTC"}
+                  </Text>
+                </View>
+              ))}
+              <View style={style.row}>
+                {eventPage > 0 && button("前一页事件", () => setEventPage(eventPage - 1))}
+                {report.incidents.length > (eventPage + 1) * 8 &&
+                  button("下一页事件", () => setEventPage(eventPage + 1))}
+              </View>
+            </>
+          ) : (
+            <Text style={{ color: amber }}>旧版报告未记录撤单竞争及缺量事件，不能按零次解读。</Text>
+          )}
           <Text style={style.title}>交易明细 · 第 {page + 1} 页</Text>
           <View style={style.row}>
             {["", "1", "-1"].map((s, i) =>
@@ -843,7 +877,9 @@ export default function Backtest() {
                 {t.version} · {t.regime}
                 {report.quality.missing_settlements > 0 ? " · 区间资金费资料不全" : ""}
                 {"\n"}信号 {new Date(t.signal).toISOString()}
-                {"\n"}入场 {new Date(t.entered).toISOString()} · {t.entry}
+                {"\n"}{t.entry_phase ? "成交核验" : "入场（旧模型）"} {new Date(t.entered).toISOString()} · {t.entry}
+                {t.entry_phase && "\n" + entryLabel(t.entry_phase) + " · " + new Date(t.entry_minute).toISOString()}
+                {t.deferred_exits > 0 && " · 缺量持仓 " + t.deferred_exits + " 分钟"}
                 {"\n"}退出 {new Date(t.closed).toISOString()} ·{" "}
                 {metric(t.exit_average)}
                 {"\n"}
@@ -853,6 +889,7 @@ export default function Backtest() {
                 {"\n"}
                 {metric(t.r)} R · {t.reason} {t.invalid ?? ""}{" "}
                 {t.ambiguous ? " · 顺序不明" : ""}
+                {Array.isArray(t.ambiguities) && t.ambiguities.map(executionNote).join("，")}
               </Text>
             </View>
           ))}
@@ -866,6 +903,8 @@ export default function Backtest() {
             保存到所选文件夹 · 请妥善保护模拟资金参数
           </Text>
           <View style={style.row}>
+            {Array.isArray(report.incidents) &&
+              button("执行事件 CSV", () => void perform(() => share("incidents")))}
             {["json", "csv", "md"].map((f) =>
               button(f.toUpperCase(), () => void perform(() => share(f))),
             )}

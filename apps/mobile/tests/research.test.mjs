@@ -7,6 +7,9 @@ import {
   metric,
   utc,
   histogram,
+  entryLabel,
+  executionNote,
+  incidentPage,
   validateGrid,
   verify,
 } from "../src/research.ts";
@@ -59,4 +62,18 @@ test("stale and wrong-job responses do not replace the selected result", () => {
   assert.throws(() => verify(row, "other", end));
   assert.throws(() => verify(row, "study", end + 31000));
   assert.throws(() => verify({ ...row, version: "0.4.0" }, "study", end));
+});
+test("execution audit distinguishes a cancelled order, a stop and absent liquidity", () => {
+  assert.match(executionNote({decision:"cancel_first"}), /撤单/);
+  assert.match(executionNote({decision:"entry_then_stop"}), /入场后止损/);
+  assert.match(executionNote({reason:"no_liquidity"}), /未成交/);
+  assert.match(executionNote({decision:"defer"}), /暂缓/);
+  assert.notEqual(entryLabel("open"),entryLabel("intrabar"));
+  assert.notEqual(entryLabel(),entryLabel("open"));
+});
+test("no-trade event pages preserve rejected orders and tolerate old reports", () => {
+  const items=Array.from({length:9},(_,i)=>({seq:i,decision:"cancel_first"}));
+  assert.deepEqual(incidentPage(undefined,0),[]);
+  assert.deepEqual(incidentPage(items,-1),[]);
+  assert.deepEqual([...incidentPage(items,0), ...incidentPage(items,1)], items);
 });

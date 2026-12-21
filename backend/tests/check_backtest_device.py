@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from alembic import command
 from alembic.config import Config
+from check_execution5 import reproduce
 from fastapi.testclient import TestClient
 from test_backtest_data import pages, write
 
@@ -28,7 +29,7 @@ def node(body, script):
     """
     return subprocess.run(
         ["node", "--experimental-strip-types", "--input-type=module", "-e", header + script],
-        input=json.dumps(body),
+        input=json.dumps(body, default=str),
         check=True,
         capture_output=True,
         text=True,
@@ -82,6 +83,9 @@ with tempfile.TemporaryDirectory() as root:
           assert.equal(row.data.curve[0].at,row.data.config.start);
           assert.deepEqual(file.metrics,row.data.metrics);
           assert.equal(row.data.rows.equity,1441);
+          assert.equal(row.data.engine,"minute-3");
+          assert.deepEqual(row.data.incidents,file.incidents);
+          assert.equal(row.data.metrics.ambiguity_events,0);
           for (const name of names) assert.ok(row.data.validation.table["single/"+name]);
           assert.equal(metric(row.data.metrics.liquidations),"—");
           assert.notEqual(metric(row.data.metrics.net),"—");
@@ -91,3 +95,23 @@ with tempfile.TemporaryDirectory() as root:
         print(
             "synthetic Android -> API -> eight periods, six strategies, 1440 minutes -> Android OK"
         )
+
+
+node(
+    list(reproduce()),
+    """
+import {executionNote,incidentPage,entryLabel} from './src/research.ts';
+for(const row of input){
+  assert.equal(row.fills,0);
+  const [e]=incidentPage(row.events,0);
+  if(row.model==="market"){
+    assert.match(executionNote(e),/未成交/);
+    assert.equal(entryLabel(e.entry_phase),"开盘可执行");
+  }else{
+    assert.match(executionNote(e),/模拟撤单/);
+    assert.equal(entryLabel(e.entry_phase),"分钟内触发");
+  }
+}
+""",
+)
+print("synthetic PR #8 zero volume and competing orders -> Android OK")

@@ -159,3 +159,29 @@ export function histogram(values: number[]): Point[] {
     out[Math.min(n - 1, Math.floor((v - lo) / step))]!.y++;
   return out;
 }
+
+const decisions: Record<string, string> = {
+  cancel_first: "入场与撤单先后不明，模拟撤单",
+  entry_then_stop: "入场与撤单、止损竞争，模拟入场后止损",
+  stop_first: "止损优先",
+  targets_first: "止盈优先（对照情景）",
+  ignore_entry_targets: "入场分钟不计止盈",
+  scale_out: "多级目标按顺序减仓",
+  defer: "零量或流动性异常，暂缓退出",
+  no_liquidity: "执行分钟无足够成交量，未成交",
+};
+
+export function executionNote(event: { decision?: string; reason?: string }) {
+  return decisions[event.decision ?? event.reason ?? ""] ?? "执行顺序无法判定";
+}
+
+export function entryLabel(phase?: string) {
+  if (phase === "open") return "开盘可执行";
+  if (phase === "intrabar") return "分钟内触发";
+  return "未确定触发时点";
+}
+
+export function incidentPage(items: unknown, page: number) {
+  if (!Array.isArray(items) || page < 0 || !Number.isInteger(page)) return [];
+  return items.slice(page * 8, page * 8 + 8);
+}
