@@ -105,6 +105,12 @@ def main():
                 counts = dict(
                     conn.execute("SELECT state,count(*) FROM backtest_run GROUP BY state")
                 )
+                signals = dict(
+                    conn.execute("SELECT kind,count(*) FROM monitor_signal GROUP BY kind")
+                )
+                pauses = dict(
+                    conn.execute("SELECT quality,count(*) FROM monitor_run GROUP BY quality")
+                )
                 gaps = conn.execute("SELECT count(*) FROM disputed").fetchone()[0]
             log(
                 "minute",
@@ -126,6 +132,11 @@ def main():
                 exceptions=counters.get("exceptions", 0),
                 failures={k: v for k, v in counters.items() if k.endswith("_errors")},
                 jobs=counts,
+                signals=signals,
+                task_quality=pauses,
+                rss_kib=int(Path("/proc/self/statm").read_text().split()[1])
+                * os.sysconf("SC_PAGE_SIZE")
+                // 1024,
                 db_bytes=Path(os.environ["BTC_DB"]).stat().st_size,
             )
             assert not dup and c.generation == gen and len(c.acks) == 9 and c.state == "connected"

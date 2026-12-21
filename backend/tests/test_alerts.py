@@ -95,3 +95,13 @@ def test_risk(runner):
         health.update(state="live", errors={})
         assess(sql, t, c, runner, health, {})
         assert sql("select recovered from monitor_risk where code='API 请求受限'").scalar() == t
+
+
+def test_missing_sample_cannot_prove_recross_or_reset_level(runner):
+    with transaction(runner.db) as sql:
+        for mode in ("up", "above"):
+            change(sql, mode, Rule(name=mode, mode=mode, target="100", repeat=True, cooldown=0), AT)
+        for elapsed, value in [(0, 101), (16000, 101), (17000, 99), (31000, 101)]:
+            prices(sql, AT + elapsed, {"price": (AT + elapsed, value)})
+        assert sql("SELECT count(*) FROM price_hit WHERE rule='up'").scalar() == 0
+        assert sql("SELECT count(*) FROM price_hit WHERE rule='above'").scalar() == 2

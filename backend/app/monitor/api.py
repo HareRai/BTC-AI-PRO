@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from ..archive import now
 from ..strategy.api import private
-from ..strategy.lifecycle import TERMINAL
+from ..strategy.lifecycle import PAUSE, TERMINAL
 from ..strategy.repository import dump
 from .alerts import Rule, change
 from .delivery import enqueue
@@ -223,12 +223,18 @@ def status(s=Depends(private)):
                 (now() - 30000, now()),
             ).mappings()
         ]
+        signal = (
+            sql("""SELECT id,kind,at,json_extract(body,'$.name') AS name
+            FROM monitor_signal ORDER BY seq DESC LIMIT 1""")
+            .mappings()
+            .first()
+        )
         return reply(
             s,
             config=s.options.model_dump(),
             preferences=preferences(sql).model_dump(),
             unread=unread,
-            signal=get(sql, "last_signal"),
+            signal=dict(signal) if signal else None,
             alert=dict(last) if last else None,
             risk=alert,
             recent=recent,
@@ -335,7 +341,7 @@ def tickets(
 ):
     with s.lock, transaction(s.db, False) as sql:
         stamp = now()
-        if active and not s.summary()["ready"]:
+        if active and (not s.options.running or not s.profile or not s.summary()["ready"]):
             return reply(s, rows=[], cursor=None)
         where = ["t.signal>=?", "t.signal<?"]
         args: list = [since, before]
@@ -344,11 +350,19 @@ def tickets(
                 where.append(f"json_extract(t.body,'$.{attr}')=?")
                 args.append(int(v) if attr == "side" else v)
         if state:
-            where.append("e.state=?")
-            args.append(state)
+            where.append(
+                "CASE WHEN t.expires<=? AND e.state NOT IN ("
+                + ",".join("?" * len(TERMINAL))
+                + ") THEN '已过期' ELSE e.state END=?"
+            )
+            args.extend([stamp, *TERMINAL, state])
         if active:
-            where.append("t.expires>? AND e.state NOT IN (" + ",".join("?" * len(TERMINAL)) + ")")
-            args.extend([stamp, *TERMINAL])
+            where.append(
+                "e.state<>? AND t.expires>? AND e.state NOT IN ("
+                + ",".join("?" * len(TERMINAL))
+                + ")"
+            )
+            args.extend([PAUSE, stamp, *TERMINAL])
         rows = sql(
             """SELECT t.body,e.state,e.at,e.note FROM strategy_ticket t JOIN strategy_event e
             ON e.seq=(SELECT max(seq) FROM strategy_event WHERE ticket=t.id) WHERE """

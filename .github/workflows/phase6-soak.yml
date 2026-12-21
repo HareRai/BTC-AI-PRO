@@ -1,4 +1,4 @@
-name: Phase 6 public monitoring and recovery
+name: Phase 6 public monitoring and recovery (incident lifecycle)
 on:
   push:
     branches: [feat/phase6-monitoring-alerts]

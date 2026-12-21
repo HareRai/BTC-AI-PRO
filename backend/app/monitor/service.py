@@ -55,7 +55,9 @@ class Monitor(Scheduler):
                     for row in records(sql, at, active=True):
                         if row["last"] != PAUSE:
                             event(sql, row["snapshot"]["id"], at, PAUSE, "用户暂停观察")
-                    sql("UPDATE price_rule SET previous=NULL WHERE enabled")
+                    sql(
+                        "UPDATE price_rule SET previous=NULL WHERE enabled AND json_extract(body,'$.mode') IN ('up','down','rise','fall')"
+                    )
                     sql("DELETE FROM price_point")
                     sql(
                         "INSERT INTO monitor_run(at,duration,outcome,reason,quality) VALUES(?,0,'skipped','用户暂停','paused')",

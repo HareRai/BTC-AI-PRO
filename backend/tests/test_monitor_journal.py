@@ -50,3 +50,42 @@ def test_no_preview(runner):
     with transaction(runner.db) as sql:
         assert sql("SELECT kind FROM monitor_signal").scalar() == "暂停生成策略"
         assert not records(sql, AT)
+
+
+def test_pause_is_not_a_recovery(runner):
+    from app.monitor.alerts import assess
+    from app.strategy.repository import event
+
+    s = runner
+    s.tick(journal=decision)
+    with transaction(s.db) as sql:
+        key = records(sql, AT)[0]["snapshot"]["id"]
+        project(sql)
+        s.analysis["frames"]["1m"]["volatility"]["rank"] = 0.92
+        assess(sql, AT, s.c, s, s.c.status(), {})
+        assert (
+            sql(
+                "SELECT ticket FROM monitor_risk WHERE code='策略风险升高' AND recovered IS NULL"
+            ).scalar()
+            == key
+        )
+        event(sql, key, AT + 1, "监控暂停", "合成断线")
+        project(sql)
+        assert (
+            sql(
+                "SELECT count(*) FROM monitor_risk WHERE ticket=? AND recovered IS NULL", (key,)
+            ).scalar()
+            == 2
+        )
+        assert sql("SELECT count(*) FROM monitor_signal WHERE kind='风险升高'").scalar() == 1
+        event(sql, key, AT + 2, "已失效", "合成失效")
+        project(sql)
+        assert sql("SELECT recovered FROM monitor_risk WHERE code='监控暂停'").scalar() == AT + 2
+        assert (
+            sql(
+                "SELECT count(*) FROM monitor_risk WHERE ticket=? AND recovered IS NULL", (key,)
+            ).scalar()
+            == 0
+        )
+        assert sql("SELECT count(*) FROM monitor_signal WHERE kind='策略失效'").scalar() == 1
+        assert sql("SELECT count(*) FROM delivery WHERE reason='PlanEnded'").scalar() >= 1

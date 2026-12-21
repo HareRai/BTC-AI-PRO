@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from ..market import STEPS, number
-from ..strategy.repository import dump
+from ..strategy.repository import dump, records
 from .delivery import enqueue
 from .store import Model, get, put
 
@@ -84,7 +84,7 @@ def prices(sql, at, points):
         if prev and t - prev > (12000 if source == "price" else 120000):
             sql("DELETE FROM price_point WHERE source=?", (source,))
             sql(
-                "UPDATE price_rule SET previous=NULL WHERE json_extract(body,'$.source')=?",
+                "UPDATE price_rule SET previous=NULL WHERE json_extract(body,'$.source')=? AND json_extract(body,'$.mode') IN ('up','down','rise','fall')",
                 (source,),
             )
         sql("INSERT INTO price_point VALUES(?,?,?)", (source, t, str(value)))
@@ -146,7 +146,10 @@ def prices(sql, at, points):
 def incident(sql, at, quality, code, active, level, threshold, value, category="risk", ticket=None):
     if active is None:
         return
-    row = sql("SELECT id FROM monitor_risk WHERE code=? AND recovered IS NULL", (code,)).first()
+    row = sql(
+        "SELECT id FROM monitor_risk WHERE code=? AND ticket IS ? AND recovered IS NULL",
+        (code, ticket),
+    ).first()
     if active and not row:
         details = dict(
             source="BingX" if category == "risk" else "monitor",
@@ -159,7 +162,16 @@ def incident(sql, at, quality, code, active, level, threshold, value, category="
             "INSERT INTO monitor_risk(code,level,at,ticket,body) VALUES(?,?,?,?,?)",
             (code, level, at, ticket, dump(details)),
         ).lastrowid
-        enqueue(sql, "risk:" + str(key), category, code, code, level, at, target=str(key))
+        enqueue(
+            sql,
+            "risk:" + str(key),
+            category,
+            code + (ticket or ""),
+            code,
+            level,
+            at,
+            target=str(key),
+        )
     elif not active and row:
         sql("UPDATE monitor_risk SET recovered=? WHERE id=?", (at, row.id))
         enqueue(
@@ -284,6 +296,20 @@ def assess(sql, at, c, s, health, failures):
         )
         risk("波动率升高", rank, s.p.extreme)
         risk("成交量异常", f["1m"]["indicators"].get("rvol"), 3, 2)
+        for r in records(sql, at, active=True):
+            t = r["snapshot"]
+            if rank is not None and r["state"] != "已过期":
+                incident(
+                    sql,
+                    at,
+                    q,
+                    "策略风险升高",
+                    rank >= 0.90 or bool(data["critical_conflict"]),
+                    3,
+                    "波动分位 ≥ 90% 或关键方向冲突",
+                    dict(rank=rank, conflict=data["critical_conflict"]),
+                    ticket=t["id"],
+                )
         risk("多周期趋势冲突", int(data["critical_conflict"]), 1)
         trend = [f[k]["trend"].get("direction") for k in ("1h", "4h")]
         if None not in trend:
