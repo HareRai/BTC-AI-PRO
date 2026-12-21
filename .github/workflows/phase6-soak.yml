@@ -1,4 +1,4 @@
-name: Phase 6 public monitoring and recovery (incident lifecycle)
+name: Phase 6 public monitoring and recovery (clock repair)
 on:
   push:
     branches: [feat/phase6-monitoring-alerts]
@@ -34,10 +34,11 @@ jobs:
           test ! -e "$BTC_DB"
           alembic upgrade head
           PYTHONPATH=. python -u tests/check_phase6.py | tee "$RUNNER_TEMP/telemetry/soak.jsonl"
+          PYTHONPATH=. python tests/verify_phase6.py "$RUNNER_TEMP/telemetry/soak.jsonl" "$GITHUB_SHA" > "$RUNNER_TEMP/telemetry/verified.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: phase6-telemetry
-          path: ${{ runner.temp }}/telemetry/soak.jsonl
+          path: ${{ runner.temp }}/telemetry/
           retention-days: 7
           if-no-files-found: error

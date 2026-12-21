@@ -53,7 +53,7 @@ def test_no_preview(runner):
 
 
 def test_pause_is_not_a_recovery(runner):
-    from app.monitor.alerts import assess
+    from app.monitor.alerts import assess, market_items
     from app.strategy.repository import event
 
     s = runner
@@ -62,7 +62,7 @@ def test_pause_is_not_a_recovery(runner):
         key = records(sql, AT)[0]["snapshot"]["id"]
         project(sql)
         s.analysis["frames"]["1m"]["volatility"]["rank"] = 0.92
-        assess(sql, AT, s.c, s, s.c.status(), {})
+        assess(sql, AT, s.c, s, s.c.status(), {}, market_items(s.c))
         assert (
             sql(
                 "SELECT ticket FROM monitor_risk WHERE code='策略风险升高' AND recovered IS NULL"

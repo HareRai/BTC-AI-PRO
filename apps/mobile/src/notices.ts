@@ -133,32 +133,58 @@ export function route(m: Notice, at: number) {
   if (m.category === "price" && /^[0-9a-f]{32}$/.test(m.target))
     return { page: "hits", key: m.target } as const;
 }
+// Half-open local wall-clock window, matching the server; equal endpoints disable it.
+export function inQuietHours(p: Preferences, at: number) {
+  const valid = (m: number) => Number.isInteger(m) && m >= 0 && m < 1440;
+  if (!valid(p.start) || !valid(p.end) || !p.zone) return true;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: p.zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(at);
+    const hour = Number(parts.find((x) => x.type === "hour")?.value);
+    const minute = Number(parts.find((x) => x.type === "minute")?.value);
+    if (!Number.isFinite(hour + minute)) return true;
+    return (
+      (hour * 60 + minute - p.start + 1440) % 1440 <
+      (p.end - p.start + 1440) % 1440
+    );
+  } catch {
+    return true; // Invalid time zone or instant: suppress routine interruptions.
+  }
+}
+function fresh(item: Notice, at: number) {
+  return (
+    validMessage(item) &&
+    !item.seen &&
+    item.expires > at &&
+    at - item.sent <= 30000 &&
+    item.sent <= at + 5000
+  );
+}
+export function canInterrupt(item: Notice, p: Preferences, at: number) {
+  if (!fresh(item, at) || !p.enabled || !p[item.category]) return false;
+  if (p.critical && item.level === 4) return true;
+  return (
+    item.level >= p.minimum &&
+    (!(item.category === "strategy" || item.category === "signal") ||
+      !(p.score > 0) ||
+      (item.score ?? -1) >= p.score) &&
+    !inQuietHours(p, at)
+  );
+}
 export function freshNotices(snapshot: Status, known: Set<string>, at: number) {
   const p = snapshot.preferences;
-  if (!p.enabled || Math.abs(at - snapshot.time) > 10000) return [];
+  if (Math.abs(at - snapshot.time) > 10000) return [];
   const list: Notice[] = [];
   for (const item of snapshot.recent) {
     const key = signature(item);
-    if (
-      !validMessage(item) ||
-      known.has(key) ||
-      item.seen ||
-      !p[item.category] ||
-      item.expires <= at ||
-      at - item.sent > 30000 ||
-      item.sent > at + 5000
-    )
-      continue;
-    if (
-      !(p.critical && item.level === 4) &&
-      (item.level < p.minimum ||
-        (["strategy", "signal"].includes(item.category) &&
-          p.score > 0 &&
-          (item.score ?? -1) < p.score))
-    )
-      continue;
+    if (!fresh(item, at) || known.has(key)) continue;
+    // Mark even suppressed rows so a quiet-hours exit does not replay them.
     known.add(key);
-    list.push(item);
+    if (canInterrupt(item, p, at)) list.push(item);
   }
   return list;
 }

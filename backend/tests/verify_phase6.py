@@ -68,7 +68,16 @@ def verify(rows, commit):
     def delta(group, keys):
         return {k: b[group].get(k, 0) - a[group].get(k, 0) for k in keys}
 
+    extra = {}
+    if any("watch" in x for x in samples):
+        for name in ("watch", "risk_levels", "pause_reasons"):
+            assert all(name in x for x in samples)
+            extra[name] = delta(name, b[name])
+        assert extra["watch"]["samples"] > 0
+        assert extra["watch"]["new_live_quote_stale"] == 0
+
     return dict(
+        **extra,
         commit=commit,
         start=utc(a["utc"]),
         end=utc(b["utc"]),

@@ -13,7 +13,7 @@ from ..strategy.config import contract
 from ..strategy.lifecycle import PAUSE
 from ..strategy.repository import dump, event, records
 from ..strategy.service import Scheduler
-from .alerts import assess, incident
+from .alerts import assess, incident, market_items
 from .delivery import dispatch
 from .journal import decision, project
 from .store import cleanup, put, schedule, transaction
@@ -164,12 +164,16 @@ class Monitor(Scheduler):
 
     def observe_feed(self):
         with self.lock:
-            at = now()
-            health = self.c.status()
             with transaction(self.db) as sql:
                 project(sql)
                 if self.options.running:
-                    assess(sql, at, self.c, self, health, self.failures)
+                    started = now()
+                    health = self.c.status()
+                    items = market_items(self.c)
+                    # Compare exchange timestamps against the local UTC clock after all reads.
+                    # Do not move the clock forward to match a future exchange timestamp.
+                    at = now()
+                    stale_samples = assess(sql, at, self.c, self, health, self.failures, items)
                     incident(
                         sql,
                         at,
@@ -181,9 +185,27 @@ class Monitor(Scheduler):
                         self.due,
                         "system",
                     )
+                else:
+                    at = now()
                 if at >= self.sweep:
                     cleanup(sql, at, self.options.retention_days)
                     self.sweep = at + 60000
+            if self.options.running:
+                price = items["price"]
+                stamp = price.get("time")
+                self.stats["watch_samples"] += 1
+                if stamp is not None and stamp > at:
+                    self.stats["watch_future_quotes"] += 1
+                if (
+                    stamp is not None
+                    and started < stamp <= at
+                    and price["state"] == "live"
+                    and not price.get("reason")
+                ):
+                    self.stats["watch_new_live_quotes"] += 1
+                    self.stats["watch_new_live_quote_stale"] += int("price" in stale_samples)
+                if at < started:
+                    self.stats["watch_clock_regressions"] += 1
             self.failures["task"] = self.failures["database"] = 0
             self.last_watch = at
         try:

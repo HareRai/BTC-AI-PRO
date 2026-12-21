@@ -9,6 +9,7 @@ import * as notices from "../src/notices.ts";
 function harness() {
   const state = {
     permission: false,
+    now: Date.now(),
     stored: null,
     events: [],
     requests: [],
@@ -24,10 +25,13 @@ function harness() {
       },
     },
     "expo-notifications": {
-      setNotificationHandler: () => {},
+      setNotificationHandler: (fn) => (state.handler = fn),
       AndroidImportance: { HIGH: 6 },
       AndroidNotificationVisibility: { PRIVATE: 2 },
-      setNotificationChannelAsync: async (id) => state.events.push(id),
+      setNotificationChannelAsync: async (id) => {
+        state.events.push(id);
+        state.inChannel?.();
+      },
       requestPermissionsAsync: async () => state.events.push("permission"),
       getPermissionsAsync: async () => ({
         granted: state.permission,
@@ -52,7 +56,7 @@ function harness() {
       },
     },
   ).outputText;
-  runInNewContext(code, { exports: api, require: (k) => mocks[k] });
+  runInNewContext(code, { exports: api, require: (k) => mocks[k], Date: { now: () => state.now } });
   return { state, api };
 }
 test("channel before permission, denial, revocation, background and persistent dedup", async () => {
@@ -63,15 +67,17 @@ test("channel before permission, denial, revocation, background and persistent d
     price: true,
     sound: true,
     vibration: false,
+    start: 0, end: 0, zone: 'UTC', minimum: 0,
   };
   const item = {
     id: 2,
-    sent: Date.now(),
+    sent: state.now,
     category: "price",
-    expires: Date.now() + 60000,
+    expires: state.now + 60000,
+    level: 1, target: null,
     title: "private",
   };
-  const fire = () => api.local([item], p, () => true);
+  const fire = () => api.local([item], p, () => p);
   await api.permission(p);
   assert.deepEqual(state.events, ["btc-10", "permission"]);
   await fire();
@@ -99,4 +105,35 @@ test("tap carries only message number and sent time", () => {
       notification: { request: { content: { data: { message, sent: 123 } } } },
     });
   assert.deepEqual(taps, [[2, 123]]);
+});
+
+test("actual schedule and native presentation both recheck the clock", async () => {
+  const { api, state } = harness();
+  const edge = Date.parse("2026-12-21T22:00:00Z");
+  const p = { enabled: true, local: true, price: true, critical: true,
+    sound: true, vibration: false, start: 1320, end: 360, zone: "UTC", minimum: 0 };
+  const row = { id: 2, title: "test", target: null, category: "price",
+    level: 1, sent: edge - 5000, expires: edge + 60000 };
+  state.permission = true;
+  state.now = edge - 1;
+  state.inChannel = () => { state.now = edge + 1; };
+  await api.local([row], p, () => p);
+  assert.equal(state.requests.length, 0);
+  assert.equal(JSON.parse(state.stored).length, 1);
+  state.inChannel = undefined;
+  state.now = edge - 1;
+  let current = p;
+  const queue = () => api.local([{ ...row, id: 3 }], p, () => current);
+  await Promise.all([queue(), queue()]);
+  assert.equal(state.requests.length, 1);
+  state.now = edge + 1;
+  const notification = { request: state.requests[0] };
+  assert.equal((await state.handler.handleNotification(notification)).shouldShowBanner, false);
+  await api.local([{ ...row, id: 4, level: 4 }], p, () => p);
+  assert.equal(state.requests.length, 2);
+  assert.equal((await state.handler.handleNotification({ request: state.requests[1] })).shouldShowBanner, true);
+  state.now = edge - 1;
+  state.inChannel = () => { current = { ...p, enabled: false }; };
+  await api.local([{ ...row, id: 5 }], p, () => current);
+  assert.equal(state.requests.length, 2);
 });

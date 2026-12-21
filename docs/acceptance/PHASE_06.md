@@ -153,3 +153,10 @@ A	docs/acceptance/evidence/v06/load.json
 A	docs/acceptance/evidence/v06/soak.jsonl
 A	docs/acceptance/evidence/v06/verified.json
 ```
+
+## PR #9 独立验收修复（修复后证据待核对）
+
+- [独立验收意见](https://github.com/HareRai/BTC-AI-PRO/pull/9#pullrequestreview-6439691041) 针对 `cb0e49c`。上文旧长测与 APK 仅为修复前证据。
+- 风险评估沿用原门槛，事务中先读取健康状态及报价，再取 UTC 时间用于行情过滤、风险、去重与投递。单元复现验证采样中到达的正常报价、真未来数据、真实旧价与恢复。
+- 安卓用已配置的 IANA 时区在轮询、本地调度与系统展示前重查静默时段。使用确定性时钟和模拟原生边界测试，不作为真机收到通知的证据。
+- 新长测记录风险等级/原因、暂停原因、行情采样与新报价诊断；未观察到的情形仅可引用确定性测试，不推断真实触发结果。新 APK 构建不等于安装验证。

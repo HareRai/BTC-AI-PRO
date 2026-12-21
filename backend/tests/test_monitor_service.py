@@ -68,3 +68,49 @@ def test_fault_recovery(runner, monkeypatch):
     finally:
         s.close()
     assert not s.worker.is_alive() and not s.thread.is_alive()
+
+
+def test_watch_samples_before_reading_evaluation_clock(runner, monkeypatch):
+    """Synthetic races and invalid prices through the real watch transaction."""
+    clock = [AT]
+    stamp = [AT + 1]
+    state = ["live"]
+    c = runner.c
+    s = Monitor(c)
+    monkeypatch.setattr("app.monitor.service.now", lambda: clock[0])
+
+    def health():
+        clock[0] += 2
+        return dict(state="live", connection="connected", asOf=clock[0], valid=True)
+
+    def item(key):
+        if key == "price":
+            clock[0] += 1
+            return dict(state=state[0], time=stamp[0], data={"price": "50000"})
+        return dict(state="live", time=clock[0], data=None)
+
+    monkeypatch.setattr(c, "status", health)
+    monkeypatch.setattr(c, "item", item)
+
+    def incidents():
+        with transaction(s.db, False) as sql:
+            return sql(
+                "SELECT at,level,recovered FROM monitor_risk "
+                "WHERE code='行情过期或不可用' ORDER BY id"
+            ).all()
+
+    s.observe_feed()
+    assert incidents() == []
+    assert s.stats["watch_new_live_quotes"] == 1
+    stamp[0] = AT + 60000
+    s.observe_feed()
+    s.observe_feed()
+    assert incidents() == [(AT + 6, 4, None)]
+    assert s.stats["watch_future_quotes"] == 2
+    stamp[0] = clock[0] + 1
+    s.observe_feed()
+    assert incidents() == [(AT + 6, 4, AT + 12)]
+    stamp[0] = AT - 60000
+    state[0] = "stale"
+    s.observe_feed()
+    assert incidents() == [(AT + 6, 4, AT + 12), (AT + 15, 4, None)]

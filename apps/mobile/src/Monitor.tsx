@@ -29,6 +29,7 @@ import {
   validMessage,
   checkStatus,
   signature,
+  canInterrupt,
   freshNotices,
   route,
   clock,
@@ -189,7 +190,8 @@ function Session({
     [banner, show] = useState<Notice>(),
     [access, grant] = useState("待检查");
   const [revision, refresh] = useState(0),
-    known = useRef(new Set<string>());
+    known = useRef(new Set<string>()),
+    generation = useRef(0);
   useEffect(() => {
     set(undefined);
     show(undefined);
@@ -203,11 +205,14 @@ function Session({
   useEffect(() => {
     if (!device) return;
     const d = device;
+    const session = generation.current;
+    let preferences: Preferences | undefined;
     let timer: ReturnType<typeof setTimeout>,
       ctrl: AbortController,
       epoch = 0;
     function stop() {
       epoch++;
+      preferences = undefined;
       clearTimeout(timer);
       ctrl?.abort();
       set(undefined);
@@ -217,24 +222,32 @@ function Session({
       ctrl = new AbortController();
       try {
         const value = checkStatus(await monitor(d, "status", ctrl));
-        if (epoch !== id) return;
+        if (epoch !== id || generation.current !== session) return;
+        preferences = value.preferences;
         set(value);
         warn("");
         const items = freshNotices(value, known.current, Date.now());
         if (known.current.size > 512)
           known.current = new Set([...known.current].slice(-128));
-        if (items.length) show(items[0]);
-        if (!value.preferences.enabled) show(undefined);
+        show((previous) =>
+          items[0] ??
+          (previous && canInterrupt(previous, value.preferences, Date.now())
+            ? previous
+            : undefined),
+        );
         try {
           const access = await permission();
           if (epoch !== id) return;
           grant(access);
-          await local(items, value.preferences, () => epoch === id);
+          await local(items, value.preferences, () =>
+            epoch === id && generation.current === session ? preferences : undefined,
+          );
         } catch {
           if (epoch === id) grant("本地通知不可用，站内信仍可读");
         }
       } catch {
         if (epoch === id) {
+          preferences = undefined;
           set(undefined);
           show(undefined);
           warn("后端暂不可用，监控状态未知 · 正在重试");
@@ -267,7 +280,11 @@ function Session({
     error,
     access,
     open,
-    refresh: () => refresh((x) => x + 1),
+    refresh: () => {
+      generation.current++;
+      show(undefined);
+      refresh((x) => x + 1);
+    },
     request: async () => {
       if (snapshot) grant(await permission(snapshot.preferences));
     },
@@ -275,7 +292,7 @@ function Session({
   return (
     <Watch.Provider value={context}>
       {children}
-      {banner && !page && (
+      {banner && snapshot && canInterrupt(banner, snapshot.preferences, Date.now()) && !page && (
         <Pressable
           accessibilityRole="button"
           style={[

@@ -186,7 +186,13 @@ def incident(sql, at, quality, code, active, level, threshold, value, category="
         )
 
 
-def assess(sql, at, c, s, health, failures):
+def market_items(c):
+    return {
+        k: c.item(k) for k in ("price", "premiumIndex", "depth", "ticker", "trades", "openInterest")
+    }
+
+
+def assess(sql, at, c, s, health, failures, items):
     q = health["state"]
 
     def system(name, active, value, level=3):
@@ -226,9 +232,6 @@ def assess(sql, at, c, s, health, failures):
         ("notify", "通知服务异常"),
     ]:
         system(label, bool(failures.get(key)), failures.get(key, 0), 4)
-    items = {
-        k: c.item(k) for k in ("price", "premiumIndex", "depth", "ticker", "trades", "openInterest")
-    }
     stale = [
         k
         for k, v in items.items()
@@ -331,3 +334,4 @@ def assess(sql, at, c, s, health, failures):
             values={k: live(k) for k in ("price", "premiumIndex", "ticker", "trades", "depth")},
         ),
     )
+    return stale

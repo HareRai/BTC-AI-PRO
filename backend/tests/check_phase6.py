@@ -111,6 +111,19 @@ def main():
                 pauses = dict(
                     conn.execute("SELECT quality,count(*) FROM monitor_run GROUP BY quality")
                 )
+                pause_reasons = dict(
+                    conn.execute("""
+                    SELECT j.value,count(*) FROM monitor_signal AS s,
+                    json_each(s.body, '$.reason') AS j
+                    WHERE s.kind='暂停生成策略' AND j.type='text' GROUP BY j.value
+                """)
+                )
+                risk_levels = {
+                    str(level) + ":" + reason: count
+                    for level, reason, count in conn.execute(
+                        "SELECT level,code,count(*) FROM monitor_risk GROUP BY level,code"
+                    )
+                }
                 gaps = conn.execute("SELECT count(*) FROM disputed").fetchone()[0]
             log(
                 "minute",
@@ -134,11 +147,24 @@ def main():
                 jobs=counts,
                 signals=signals,
                 task_quality=pauses,
+                pause_reasons=pause_reasons,
+                risk_levels=risk_levels,
+                watch={
+                    key: counters.get("watch_" + key, 0)
+                    for key in (
+                        "samples",
+                        "future_quotes",
+                        "new_live_quotes",
+                        "new_live_quote_stale",
+                        "clock_regressions",
+                    )
+                },
                 rss_kib=int(Path("/proc/self/statm").read_text().split()[1])
                 * os.sysconf("SC_PAGE_SIZE")
                 // 1024,
                 db_bytes=Path(os.environ["BTC_DB"]).stat().st_size,
             )
+            assert not counters.get("watch_new_live_quote_stale", 0)
             assert not dup and c.generation == gen and len(c.acks) == 9 and c.state == "connected"
             assert now() - s.last_watch < 10000 and s.thread.is_alive() and s.worker.is_alive()
             return feed["stats"], counters["cycles"]

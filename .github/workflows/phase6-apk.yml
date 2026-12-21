@@ -1,4 +1,4 @@
-name: Phase 6 standalone ARM64 test APK
+name: Phase 6 standalone ARM64 test APK (quiet-hours repair)
 on:
   push:
     branches: [feat/phase6-monitoring-alerts]

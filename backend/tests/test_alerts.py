@@ -2,7 +2,7 @@ import pytest
 from test_strategy import AT, sample
 from test_strategy import runner as runner
 
-from app.monitor.alerts import Rule, assess, change, prices
+from app.monitor.alerts import Rule, assess, change, market_items, prices
 from app.monitor.store import transaction
 
 
@@ -78,7 +78,7 @@ def test_risk(runner):
                 values["openInterest"]["openInterest"] *= 2
             if i == 6:
                 values["price"]["price"] = 102
-            assess(sql, t, c, runner, health, {})
+            assess(sql, t, c, runner, health, {}, market_items(c))
         names = sql("select code from monitor_risk").scalars().all()
         assert len(names) == len(set(names))
         assert {
@@ -93,7 +93,7 @@ def test_risk(runner):
             "历史补偿异常",
         } <= set(names)
         health.update(state="live", errors={})
-        assess(sql, t, c, runner, health, {})
+        assess(sql, t, c, runner, health, {}, market_items(c))
         assert sql("select recovered from monitor_risk where code='API 请求受限'").scalar() == t
 
 
