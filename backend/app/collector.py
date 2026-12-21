@@ -47,6 +47,7 @@ class Collector:
     def __init__(self, engine):
         self.db = Archive(engine)
         self.stop = threading.Event()
+        self.changed = threading.Event()
         self.lock = threading.Lock()
         self.threads: list[threading.Thread] = []
         self.ws = None
@@ -68,6 +69,8 @@ class Collector:
         self.rest = Market(httpx.Client(timeout=8), self.observe)
 
     def observe(self, name, params, status, code, ms):
+        if status != 200 or code != 0:
+            self.stats["rest_errors"] += 1
         if status in (418, 429) or code == 100410:
             self.limited = now() + 10000
             self.stats["limits"] += 1
@@ -222,6 +225,7 @@ class Collector:
             name=name, time=t, received=now(), source="BingX " + source, data=data, cached=False
         )
         self.error.pop(name, None)
+        self.changed.set()
 
     def item(self, name):
         x = self.cache.get(name)
@@ -290,6 +294,7 @@ class Collector:
             self.forming[i] = current
         self.retry[i] = time.monotonic() + 2
         self.latest[i] = before
+        self.changed.set()
         self.error.pop(i, None)
         if gen == self.generation and self.state == "connected" and i in self.pending:
             self.pending.discard(i)
