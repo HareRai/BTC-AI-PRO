@@ -1,0 +1,188 @@
+[
+  {
+    "synthetic": true,
+    "side": 1,
+    "model": "market",
+    "bar": [
+      "50000",
+      "50000",
+      "50000",
+      "50000",
+      "0"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "50050.0",
+    "deviation": "250.0",
+    "positions": [],
+    "state": "已失效",
+    "fills": 0,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724860000,
+        "kind": "unfilled",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "reason": "no_liquidity",
+        "minute": 1797724800000,
+        "volume": "0",
+        "model": "market",
+        "side": 1,
+        "estimated_qty": "0.2401",
+        "entry_phase": "open"
+      },
+      {
+        "seq": 2,
+        "at": 1797724860000,
+        "kind": "cancel",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "reason": "市价模型未成交"
+      }
+    ]
+  },
+  {
+    "synthetic": true,
+    "side": 1,
+    "model": "limit",
+    "bar": [
+      "50060",
+      "50300",
+      "50049",
+      "50050",
+      "100"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "50050.0",
+    "deviation": "250.0",
+    "positions": [],
+    "state": "已失效",
+    "fills": 0,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724860000,
+        "kind": "ambiguous",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "decision": "cancel_first",
+        "minute": 1797724800000,
+        "entry_phase": "intrabar",
+        "model": "limit",
+        "entry": true,
+        "cancel": true,
+        "stop": false,
+        "targets": 0,
+        "side": 1,
+        "level": "50050.0",
+        "anchor": 50000,
+        "deviation": "250.0",
+        "high": "50300",
+        "low": "50049"
+      },
+      {
+        "seq": 2,
+        "at": 1797724860000,
+        "kind": "cancel",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "reason": "入场与撤单顺序不明，保守撤单"
+      }
+    ]
+  },
+  {
+    "synthetic": true,
+    "side": -1,
+    "model": "market",
+    "bar": [
+      "50000",
+      "50000",
+      "50000",
+      "50000",
+      "0"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "49950.0",
+    "deviation": "250.0",
+    "positions": [],
+    "state": "已失效",
+    "fills": 0,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724860000,
+        "kind": "unfilled",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "reason": "no_liquidity",
+        "minute": 1797724800000,
+        "volume": "0",
+        "model": "market",
+        "side": -1,
+        "estimated_qty": "0.2398",
+        "entry_phase": "open"
+      },
+      {
+        "seq": 2,
+        "at": 1797724860000,
+        "kind": "cancel",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "reason": "市价模型未成交"
+      }
+    ]
+  },
+  {
+    "synthetic": true,
+    "side": -1,
+    "model": "limit",
+    "bar": [
+      "49940",
+      "49951",
+      "49700",
+      "49950",
+      "100"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "49950.0",
+    "deviation": "250.0",
+    "positions": [],
+    "state": "已失效",
+    "fills": 0,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724860000,
+        "kind": "ambiguous",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "decision": "cancel_first",
+        "minute": 1797724800000,
+        "entry_phase": "intrabar",
+        "model": "limit",
+        "entry": true,
+        "cancel": true,
+        "stop": false,
+        "targets": 0,
+        "side": -1,
+        "level": "49950.0",
+        "anchor": 50000,
+        "deviation": "250.0",
+        "high": "49951",
+        "low": "49700"
+      },
+      {
+        "seq": 2,
+        "at": 1797724860000,
+        "kind": "cancel",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "reason": "入场与撤单顺序不明，保守撤单"
+      }
+    ]
+  }
+]

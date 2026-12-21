@@ -1,0 +1,270 @@
+[
+  {
+    "synthetic": true,
+    "side": 1,
+    "model": "market",
+    "bar": [
+      "50000",
+      "50000",
+      "50000",
+      "50000",
+      "0"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "50050.0",
+    "deviation": "250.0",
+    "positions": [
+      "0.2401"
+    ],
+    "state": "模拟成交",
+    "fills": 1,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724800000,
+        "kind": "fill",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "reason": "entry",
+        "side": 1,
+        "qty": "0.2401",
+        "price": "50010.0",
+        "reference": "50000",
+        "maker": false,
+        "fee": "6.0037005",
+        "slippage": "2.40100",
+        "change": "-6.0037005",
+        "before": "20000",
+        "balance": "19993.9962995",
+        "left": "0.2401"
+      },
+      {
+        "seq": 2,
+        "at": 1797724800000,
+        "kind": "position",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "qty": "0.2401",
+        "price": "50010.0",
+        "partial": false,
+        "cancelled": "0.0000"
+      },
+      {
+        "seq": 3,
+        "at": 1797724860000,
+        "kind": "equity",
+        "key": "",
+        "source": "历史模拟",
+        "balance": "19993.9962995",
+        "unrealized": "-2.40100",
+        "realized": "-6.0037005",
+        "equity": "19991.5952995",
+        "margin": "6002.5000",
+        "free": "13989.0952995",
+        "notional": "12005.0000"
+      }
+    ]
+  },
+  {
+    "synthetic": true,
+    "side": 1,
+    "model": "limit",
+    "bar": [
+      "50060",
+      "50300",
+      "50049",
+      "50050",
+      "100"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "50050.0",
+    "deviation": "250.0",
+    "positions": [
+      "0.2401"
+    ],
+    "state": "模拟成交",
+    "fills": 1,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724800000,
+        "kind": "fill",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "reason": "entry",
+        "side": 1,
+        "qty": "0.2401",
+        "price": "50050.0",
+        "reference": "50050.0",
+        "maker": true,
+        "fee": "2.4034010",
+        "slippage": "0.00000",
+        "change": "-2.4034010",
+        "before": "20000",
+        "balance": "19997.5965990",
+        "left": "0.2401"
+      },
+      {
+        "seq": 2,
+        "at": 1797724800000,
+        "kind": "position",
+        "key": "8852cf143084cc27c4ab54c77e85c9ea33c22df3ab081fbfa6c6cb11b0df47dc",
+        "source": "历史模拟",
+        "qty": "0.2401",
+        "price": "50050.0",
+        "partial": false,
+        "cancelled": "0.0000"
+      },
+      {
+        "seq": 3,
+        "at": 1797724860000,
+        "kind": "equity",
+        "key": "",
+        "source": "历史模拟",
+        "balance": "19997.5965990",
+        "unrealized": "0.00000",
+        "realized": "-2.4034010",
+        "equity": "19997.5965990",
+        "margin": "6008.5025",
+        "free": "13989.0940990",
+        "notional": "12017.0050"
+      }
+    ]
+  },
+  {
+    "synthetic": true,
+    "side": -1,
+    "model": "market",
+    "bar": [
+      "50000",
+      "50000",
+      "50000",
+      "50000",
+      "0"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "49950.0",
+    "deviation": "250.0",
+    "positions": [
+      "0.2398"
+    ],
+    "state": "模拟成交",
+    "fills": 1,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724800000,
+        "kind": "fill",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "reason": "entry",
+        "side": -1,
+        "qty": "0.2398",
+        "price": "49990.0",
+        "reference": "50000",
+        "maker": false,
+        "fee": "5.9938010",
+        "slippage": "2.39800",
+        "change": "-5.9938010",
+        "before": "20000",
+        "balance": "19994.0061990",
+        "left": "0.2398"
+      },
+      {
+        "seq": 2,
+        "at": 1797724800000,
+        "kind": "position",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "qty": "0.2398",
+        "price": "49990.0",
+        "partial": false,
+        "cancelled": "0.0000"
+      },
+      {
+        "seq": 3,
+        "at": 1797724860000,
+        "kind": "equity",
+        "key": "",
+        "source": "历史模拟",
+        "balance": "19994.0061990",
+        "unrealized": "-2.39800",
+        "realized": "-5.9938010",
+        "equity": "19991.6081990",
+        "margin": "5995.0000",
+        "free": "13996.6081990",
+        "notional": "11990.0000"
+      }
+    ]
+  },
+  {
+    "synthetic": true,
+    "side": -1,
+    "model": "limit",
+    "bar": [
+      "49940",
+      "49951",
+      "49700",
+      "49950",
+      "100"
+    ],
+    "prior_volume": 100,
+    "anchor": 50000,
+    "limit": "49950.0",
+    "deviation": "250.0",
+    "positions": [
+      "0.2398"
+    ],
+    "state": "模拟成交",
+    "fills": 1,
+    "events": [
+      {
+        "seq": 1,
+        "at": 1797724800000,
+        "kind": "fill",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "reason": "entry",
+        "side": -1,
+        "qty": "0.2398",
+        "price": "49950.0",
+        "reference": "49950.0",
+        "maker": true,
+        "fee": "2.3956020",
+        "slippage": "-0.00000",
+        "change": "-2.3956020",
+        "before": "20000",
+        "balance": "19997.6043980",
+        "left": "0.2398"
+      },
+      {
+        "seq": 2,
+        "at": 1797724800000,
+        "kind": "position",
+        "key": "6fbdf8f7129769e654f08ba65666f26053967407f743c4e36d53bcb4b9111564",
+        "source": "历史模拟",
+        "qty": "0.2398",
+        "price": "49950.0",
+        "partial": false,
+        "cancelled": "0.0000"
+      },
+      {
+        "seq": 3,
+        "at": 1797724860000,
+        "kind": "equity",
+        "key": "",
+        "source": "历史模拟",
+        "balance": "19997.6043980",
+        "unrealized": "0.00000",
+        "realized": "-2.3956020",
+        "equity": "19997.6043980",
+        "margin": "5989.0050",
+        "free": "14008.5993980",
+        "notional": "11978.0100"
+      }
+    ]
+  }
+]

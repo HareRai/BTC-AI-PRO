@@ -16,7 +16,7 @@ from ..strategy.config import NAMES
 from ..strategy.repository import dump
 from .config import VERSION, Study
 from .jobs import DONE, STATES, db, enqueue, fetch, finish, source
-from .report import csv_rows, readable
+from .report import csv_rows, incident_csv, readable
 
 
 class Limited(APIRoute):
@@ -202,7 +202,7 @@ def page(key, kind, offset, limit, desc=False, name=None, side=None):
 
 
 @router.get("/{key}/export")
-def export(key: str, format: Literal["json", "csv", "md"] = "json"):
+def export(key: str, format: Literal["json", "csv", "md", "incidents"] = "json"):
     info = completed(key)
     report = dict(
         **info["report"],
@@ -212,8 +212,15 @@ def export(key: str, format: Literal["json", "csv", "md"] = "json"):
         started=info["started"],
         finished=info["finished"],
     )
+    suffix = str(format)
     if format == "csv":
         content = csv_rows(page(key, "trades", 0, -1))
+        mime = "text/csv"
+    elif format == "incidents":
+        if "incidents" not in report:
+            raise HTTPException(409, "历史报告不包含执行事件清单")
+        content = incident_csv(report["incidents"])
+        suffix = "incidents.csv"
         mime = "text/csv"
     elif format == "md":
         content = readable(report)
@@ -224,7 +231,7 @@ def export(key: str, format: Literal["json", "csv", "md"] = "json"):
     return Response(
         content,
         media_type=mime,
-        headers={"Content-Disposition": f'attachment; filename="research-{key}.{format}"'},
+        headers={"Content-Disposition": f'attachment; filename="research-{key}.{suffix}"'},
     )
 
 

@@ -39,6 +39,10 @@ def downsample(points, size=480):
 def result(data, c, progress=lambda *a: None):
     quality = data.check(c.start, c.end)
     books = research(data, c, progress)
+    return assemble(data, c, books, quality, progress)
+
+
+def assemble(data, c, books, quality, progress=lambda *a: None):
     r = books[0]
     progress("绩效计算中", len(r.curve) - 1, c.end, len(r.book.trades))
     m, daily, monthly = performance(r)
@@ -66,7 +70,12 @@ def result(data, c, progress=lambda *a: None):
     report = dict(
         version=VERSION,
         label="历史模拟 · 不代表未来收益",
-        engine="minute-2",
+        engine="minute-3",
+        incidents=[
+            e
+            for e in r.book.events
+            if e["kind"] in ("ambiguous", "illiquid_position") or e.get("reason") == "no_liquidity"
+        ],
         strategy=STRATEGY,
         risk=RISK_VERSION,
         indicators=INDICATORS,
@@ -89,7 +98,7 @@ def result(data, c, progress=lambda *a: None):
         blocked=dict(r.blocked),
         counts=dict(r.count),
         costs={k: m[k] for k in ("gross", "fees", "funding", "slippage", "costs", "net")},
-        execution="下一分钟起模拟，限价严格穿透，上一已收盘量限制，歧义先止损，窗口末平仓",
+        execution="上分钟量预估，执行分钟收盘核验。零量不成交。挂单入场与撤单竞争时先撤，若同时触及止损则按入场后止损。入场分钟不止盈。",
         contract_source="沿用第四阶段合约精度和门槛，非逐日合约规则档案",
         fee_source="研究配置，非账户费率",
         funding_source="公开结算，缺失部分未扣计且标记不完整"
@@ -98,6 +107,8 @@ def result(data, c, progress=lambda *a: None):
         limits=[
             "事后下载版本，无法还原真实盘口与历史可见时间",
             "成交价代理标记价，不模拟强平",
+            "入场时间为成交核验时点，开盘或分钟内价格仅作模拟。正量不保证实际排队成交。",
+            "零量持仓延后退出，止损以恢复开盘和原止损较差者结算。期末无法退出时拒绝结果。",
             "历史样本不预测未来，重复调参会污染样本外",
             "递归指标从区间前预热启动，移窗种子与实时可能不同",
         ],
@@ -140,11 +151,23 @@ def readable(report):
 
 def csv_rows(trades):
     out = io.StringIO()
-    fields = "id name version side signal entered closed reference entry exit_average qty stop targets gross fees slippage funding net initial_risk r mfe mae reason invalid ambiguous regime".split()
+    fields = "id name version side signal entered closed reference entry exit_average qty stop targets gross fees slippage funding net initial_risk r mfe mae reason invalid ambiguous regime entry_minute entry_phase ambiguities deferred_exits".split()
     writer = csv.DictWriter(out, fields, extrasaction="ignore")
     writer.writeheader()
     for row in trades:
-        writer.writerow(row)
+        item = dict(row)
+        if "ambiguities" in item:
+            item["ambiguities"] = dump(item["ambiguities"])
+        writer.writerow(item)
+    return out.getvalue()
+
+
+def incident_csv(items):
+    out = io.StringIO()
+    fields = "seq at minute kind key side model entry_phase entry cancel stop targets decision reason volume estimated_qty level anchor deviation high low risk_exit".split()
+    writer = csv.DictWriter(out, fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(items)
     return out.getvalue()
 
 

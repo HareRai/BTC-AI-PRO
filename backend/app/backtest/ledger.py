@@ -4,6 +4,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR
 from decimal import Decimal as D
 
 from ..strategy.config import MIN_VALUE, STEP, TICK
+from .data import MINUTE
 
 ZERO = D(0)
 
@@ -27,24 +28,44 @@ def execution(cfg, price, side, atr, multiplier=1):
     return out
 
 
+def liquid(volume):
+    return (
+        volume is not None
+        and (volume if isinstance(volume, D) else D(volume)).is_finite()
+        and volume > 0
+    )
+
+
 def entry_price(order, bar):
-    t = order["ticket"]
-    p = t["plan"]
-    side = t["side"]
-    o, h, low, _, _ = bar
-    level = p["entry"]
-    if (o - p["stop"]) * side <= 0 or abs(o - D(str(t["anchor"]))) > p["deviation"]:
+    """Reference conditional on evidence in the completed execution minute."""
+    ticket = order["ticket"]
+    plan, side = ticket["plan"], ticket["side"]
+    o, high, low, _, volume = bar
+    if not liquid(volume) or outside(ticket, o, o):
         return None
     if order["kind"] == "market":
         return o
+    level = plan["entry"]
     if order["kind"] == "limit":
-        if not bar[4]:
-            return None
-        # Require strict penetration. Ledger.enter distinguishes resting and marketable orders.
-        return level if (low < level if side > 0 else h > level) else None
-    if bar[4] and (h >= level if side > 0 else low <= level):
+        return level if (low < level if side > 0 else high > level) else None
+    if high >= level if side > 0 else low <= level:
         return max(o, level) if side > 0 else min(o, level)
     return None
+
+
+def outside(ticket, high, low):
+    anchor = D(str(ticket["anchor"]))
+    plan = ticket["plan"]
+    stopped = low <= plan["stop"] if ticket["side"] > 0 else high >= plan["stop"]
+    return stopped or max(abs(high - anchor), abs(low - anchor)) > plan["deviation"]
+
+
+def barriers(plan, side, bar, leg=0):
+    _, high, low, _, _ = bar
+    loss, gain = (low, high) if side > 0 else (high, low)
+    stopped = (loss - plan["stop"]) * side <= 0
+    hits = [v for v in plan["targets"][leg:] if (gain - v) * side >= 0]
+    return stopped, hits
 
 
 class Ledger:
@@ -58,6 +79,7 @@ class Ledger:
         self.events: list = []
         self.seq = 0
         self.fills = 0
+        self.ambiguities = self.cancel_first = self.illiquid = self.deferred = 0
         self.consecutive = 0
         self.peak = self.initial
         self.peak_use = ZERO
@@ -126,6 +148,8 @@ class Ledger:
             "fill",
             x["id"],
             reason=reason,
+            entry_phase=x["entry_phase"],
+            entry_minute=x["entry_minute"],
             side=buy,
             qty=qty,
             price=price,
@@ -139,20 +163,18 @@ class Ledger:
             left=x["left"],
         )
 
-    def enter(self, at, order, bar):
-        ref = entry_price(order, bar)
-        if ref is None or self.stress == "failure":
-            return False
+    def estimate(self, order, opening):
+        """Only opening information and the previous minute's participation budget."""
         t = order["ticket"]
-        cfg = self.cfg
-        d = t["side"]
-        p = cfg.profile
-        plan = t["plan"]
-        limit = ref if order["kind"] == "limit" else None
-        maker = limit is not None and (bar[0] - ref) * d > 0
-        if limit is not None and not maker:
-            # Marketable at the open. Model taker cost within the hard limit.
-            ref = bar[0]
+        cfg, d, p, plan = self.cfg, t["side"], self.cfg.profile, t["plan"]
+        if outside(t, opening, opening) or not liquid(order["volume"]):
+            return None
+        kind, level = order["kind"], plan["entry"]
+        limit = level if kind == "limit" else None
+        # At equality the limit still requires subsequent strict penetration.
+        maker = limit is not None and (opening - level) * d >= 0
+        delayed = maker or (kind == "trigger" and (opening - level) * d < 0)
+        ref = level if delayed else opening
         atr = order["atr"]
         paid = self.price(ref, d, atr, maker, limit)
         stop = self.price(plan["stop"], -d, atr)
@@ -175,7 +197,7 @@ class Ledger:
             or (paid - plan["stop"]) * d <= 0
             or (paid - ref) * d > plan["deviation"]
         ):
-            return False
+            return None
         # Participation uses *previous* closed volume, never the future bar's total to size.
         cap = order["volume"] * cfg.participation / 100
         qty = floor_lots(
@@ -195,26 +217,120 @@ class Ledger:
                 n < STEP or n * r < MIN_VALUE for n, r in zip(parts, plan["targets"], strict=True)
             )
         ):
+            return None
+        return dict(
+            qty=qty,
+            parts=parts,
+            ref=ref,
+            paid=paid,
+            unit=unit,
+            capital=capital,
+            limit=limit,
+            maker=maker,
+            phase="intrabar" if delayed else "open",
+        )
+
+    def ambiguous(self, at, key, decision, **facts):
+        self.ambiguities += 1
+        self.cancel_first += int(decision == "cancel_first")
+        self.event(at, "ambiguous", key, decision=decision, **facts)
+        return dict(at=at, decision=decision, **facts)
+
+    def enter(self, at, order, bar, used=ZERO):
+        t = order["ticket"]
+        end = at + MINUTE
+        estimate = self.estimate(order, bar[0])
+        qty = order.get("reserved_qty", estimate["qty"] if estimate else ZERO)
+        phase = estimate["phase"] if estimate else None
+        order.update(estimated_qty=qty, entry_phase=phase, checked_at=end)
+        reason = None
+        if (
+            at >= t["expires"]
+            or at < order.get("ready", at)
+            or order.get("ambiguity")
+            or order.get("state") in ("已失效", "已过期", "模拟成交")
+        ):
+            reason = "outside_order_time"
+        elif not liquid(bar[4]) or bar[4] < qty + used:
+            self.illiquid += 1
+            reason = "no_liquidity"
+        elif (
+            not estimate
+            or estimate["qty"] != qty
+            or self.stress == "failure"
+            or entry_price(order, bar) is None
+        ):
+            reason = "not_executable"
+        if reason:
+            self.event(
+                end,
+                "unfilled",
+                t["id"],
+                reason=reason,
+                minute=at,
+                volume=bar[4] if liquid(bar[4]) or bar[4] == 0 else None,
+                model=order["kind"],
+                side=t["side"],
+                estimated_qty=qty,
+                entry_phase=phase,
+            )
+            order["last_rejection"] = reason
             return False
+
+        plan, d = t["plan"], t["side"]
+        stopped, hits = barriers(plan, d, bar)
+        collision = phase == "intrabar" and outside(t, bar[1], bar[2])
+        conflicts = []
+        if collision:
+            # Both paths fit the bar. Never remove an attainable stop loss
+            # merely because a cancellation could have occurred first.
+            decision = "entry_then_stop" if stopped else "cancel_first"
+            event = self.ambiguous(
+                end,
+                t["id"],
+                decision,
+                minute=at,
+                entry_phase=phase,
+                model=order["kind"],
+                entry=True,
+                cancel=True,
+                stop=stopped,
+                targets=len(hits),
+                side=d,
+                level=plan["entry"],
+                anchor=t["anchor"],
+                deviation=plan["deviation"],
+                high=bar[1],
+                low=bar[2],
+            )
+            order["ambiguity"] = event
+            if not stopped:
+                return False
+            conflicts.append(event)
+        ref, paid = estimate["ref"], estimate["paid"]
         x = dict(
             id=t["id"],
             name=t["name"],
             side=d,
             signal=t["signal"],
             version=t["config"],
-            entered=at,
+            entered=end,
+            entry_minute=at,
+            entry_phase=phase,
+            ambiguities=conflicts,
+            deferred_exits=0,
             regime=order["regime"],
             qty=qty,
             left=qty,
-            atr=atr,
+            atr=order["atr"],
             reference=ref,
-            entry_limit=limit,
+            entry_limit=estimate["limit"],
             stop=plan["stop"],
             targets=plan["targets"],
-            parts=parts,
+            parts=estimate["parts"],
             leg=0,
             exit_value=ZERO,
-            initial_risk=unit * qty,
+            initial_risk=estimate["unit"] * qty,
             gross=ZERO,
             fees=ZERO,
             slippage=ZERO,
@@ -222,15 +338,15 @@ class Ledger:
             net=ZERO,
             mfe=ZERO,
             mae=ZERO,
-            ambiguous=False,
+            ambiguous=bool(conflicts),
             invalid=None,
             ticket=t,
         )
-        self.fill(at, x, qty, ref, d, maker, "entry")
+        self.fill(end, x, qty, ref, d, estimate["maker"], "entry")
         self.positions.append(x)
-        self.peak_use = max(self.peak_use, self.account(paid)["margin"] / capital)
+        self.peak_use = max(self.peak_use, self.account(paid)["margin"] / estimate["capital"])
         self.event(
-            at,
+            end,
             "position",
             x["id"],
             qty=qty,
@@ -284,16 +400,61 @@ class Ledger:
         d = x["side"]
         loss = low if d > 0 else h
         gain = h if d > 0 else low
-        stopped = (loss - x["stop"]) * d <= 0
-        hits = [v for v in x["targets"][x["leg"] :] if (gain - v) * d >= 0]
-        if (stopped and hits) or (new and (hits or stopped)) or len(hits) > 1:
+        stopped, hits = barriers(x, d, bar, x["leg"])
+        if not liquid(bar[4]):
+            self.deferred += 1
+            x["deferred_exits"] += 1
+            if stopped:
+                x["invalid"] = x["invalid"] or "无成交量时触及止损"
+                x["stop_deferred"] = True
+            self.event(
+                at,
+                "illiquid_position",
+                x["id"],
+                stop=stopped,
+                targets=len(hits),
+                risk_exit=bool(x["invalid"]),
+                decision="defer",
+            )
+            return
+        if x.get("stop_deferred"):
+            price = min(o, x["stop"]) if d > 0 else max(o, x["stop"])
+            self.leave(at, x, price, "deferred_stop")
+            return
+        if x["invalid"]:
+            self.leave(at, x, o, "risk_exit")
+            return
+        gap = (o - x["stop"]) * d <= 0
+        if ((stopped and hits) or (new and (hits or stopped)) or len(hits) > 1) and not (
+            new and x["ambiguities"] and x["ambiguities"][-1]["decision"] == "entry_then_stop"
+        ):
+            if stopped:
+                decision = (
+                    "stop_first"
+                    if gap or new or self.stress != "targets_first"
+                    else "targets_first"
+                )
+            else:
+                decision = "ignore_entry_targets" if new else "scale_out"
             x["ambiguous"] = True
-            self.event(at, "ambiguous", x["id"], stop=stopped, targets=len(hits), entry=new)
+            x["ambiguities"].append(
+                self.ambiguous(
+                    at,
+                    x["id"],
+                    decision,
+                    stop=stopped,
+                    targets=len(hits),
+                    entry=new,
+                    entry_phase=x["entry_phase"],
+                    side=d,
+                    cancel=False,
+                    minute=at - MINUTE,
+                )
+            )
         # Bounds of the candle are not fills or guaranteed post-entry excursions.
         if not new and not hits and not stopped:
             x["mfe"] = max(x["mfe"], (gain - x["entry"]) * d)
             x["mae"] = min(x["mae"], (loss - x["entry"]) * d)
-        gap = (o - x["stop"]) * d <= 0
         if stopped and (gap or new or self.stress != "targets_first"):
             self.leave(at, x, o if gap else x["stop"], "gap_stop" if gap else "stop")
             return

@@ -11,7 +11,7 @@ from ..strategy.lifecycle import advance
 from ..strategy.signals import detect
 from .clock import Clock, gate, select
 from .data import MINUTE, SETTLE
-from .ledger import Ledger
+from .ledger import Ledger, liquid, outside
 
 
 class Replay:
@@ -151,47 +151,45 @@ class Replay:
         end = t + MINUTE
         o, h, low, c, volume = bar
         exposed = bool(b.positions)
-        for x in b.positions.copy():
-            if x["invalid"]:
-                b.leave(t, x, o, "risk_exit")
+        # Separate known opening checks from outcomes observable only at close.
+        ready = []
         capacity = self.last_volume
         for order in self.orders.copy():
             plan = order["ticket"]
             if t >= plan["expires"]:
                 self.cancel(t, order, "到期", True)
-            elif (
-                abs(o - D(str(plan["anchor"]))) > plan["plan"]["deviation"]
-                or (o - plan["plan"]["stop"]) * plan["side"] <= 0
-            ):
+            elif outside(plan, o, o):
                 self.cancel(t, order, "开盘越界")
-            elif order.get("ready", self.cfg.end) > t:
-                continue
-            else:
+            elif order.get("ready", self.cfg.end) <= t:
                 order["volume"] = capacity
-                if b.enter(t, order, bar):
-                    capacity = max(
-                        D(0), capacity - b.positions[-1]["qty"] * 100 / self.cfg.participation
-                    )
-                    self.orders.remove(order)
-                    order.update(state="模拟成交", updated=t)
-                    self.count["filled"] += 1
-                else:
-                    self.count["unfilled_minutes"] += 1
-                    b.event(t, "unfilled", plan["id"], reason="未穿透、流动性或资金限制")
-                    if order["kind"] == "market":
-                        self.cancel(t, order, "市价模型未成交")
+                estimate = b.estimate(order, o)
+                order["reserved_qty"] = estimate["qty"] if estimate else D(0)
+                if estimate:
+                    capacity = max(D(0), capacity - estimate["qty"] * 100 / self.cfg.participation)
+                ready.append((order, estimate))
+        used = D(0)
+        if len(ready) > 1:
+            ready.sort(key=lambda pair: (pair[1] or {}).get("phase") != "open")
+        for order, _ in ready:
+            if b.enter(t, order, bar, used):
+                used += b.positions[-1]["qty"]
+                self.orders.remove(order)
+                order.update(state="模拟成交", updated=end)
+                self.count["filled"] += 1
+            else:
+                self.count["unfilled_minutes"] += 1
+                if order.get("ambiguity"):
+                    self.cancel(end, order, "入场与撤单顺序不明，保守撤单")
+                elif order["kind"] == "market":
+                    self.cancel(end, order, "市价模型未成交")
         exposed = exposed or bool(b.positions)
         b.exposure += int(exposed)
         for x in b.positions.copy():
-            b.manage(end, x, bar, x["entered"] == t)
+            b.manage(end, x, bar, x["entry_minute"] == t)
         for pending in self.orders.copy():
-            ticket = pending["ticket"]
-            a = D(str(ticket["anchor"]))
-            if max(abs(h - a), abs(low - a)) > ticket["plan"]["deviation"] or (
-                low <= ticket["plan"]["stop"] if ticket["side"] > 0 else h >= ticket["plan"]["stop"]
-            ):
+            if outside(pending["ticket"], h, low):
                 self.cancel(end, pending, "分钟区间破坏计划")
-        self.last_volume = volume
+        self.last_volume = volume if liquid(volume) else D(0)
         rate = rates.get(end) if self.cfg.funding == "historical" else None
         if rate is not None:
             b.settle(end, c, rate)
@@ -208,6 +206,8 @@ class Replay:
                 self.cancel(end, pending, "区间结束" if final else "风控")
             for x in b.positions.copy():
                 if final:
+                    if not liquid(volume):
+                        raise ValueError("期末无成交量，无法确认剩余持仓退出")
                     b.leave(end, x, c, "window_end")
                 else:
                     x["invalid"] = "账户风控"
