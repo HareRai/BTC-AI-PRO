@@ -106,7 +106,7 @@ HTTP 422 参数无效，503 无采集器，沿用 FastAPI detail（参数验证�
 | POST | /{id}/delete?confirm={id} | 仅允许确认删除终态任务及其明细 |
 | GET | /{id}/metrics、costs、validation、report | 返回 id、checksum、data。路径最后一段选内容 |
 | GET | /{id}/trades、orders、events、equity、drawdown | 明细按序号排序，drawdown 在权益点内。limit 1–500、offset、desc、name 和 side=1 或 -1。策略及方向筛选用于交易或订单 |
-| GET | /{id}/export?format=json | 完整报告 json、可读 md 或交易 csv。下载响应带文件名 |
+| GET | /{id}/export?format=json | 完整报告 json、可读 md、交易 csv 或执行事件 incidents（CSV）。下载响应带文件名 |
 | POST | /compare | ids 为 2–12 个不同已完成任务，sort 支持 max_drawdown、total_return、sharpe、profit_factor、avg_r、trades、holdout、robustness |
 
 Study 必填 start、end、profile。UTC 分钟边界，左含右不含，最多 730 天。profile 结构同第四阶段，单独提交，不读取或修改当前实盘外的策略设置。leverage 限 1–5，百分数按百分数数值输入。cadence 取八周期之一，默认 5m，执行分辨率保持 1m。order 为 auto/market/limit/trigger，slip_model 为 percent/bps/fixed/volatility，slip_size 空时取 profile.slip 的数值。maker、participation、delay、margin、utilization、drawdown、daily、streak、cooldown 分别控制成本和账户约束。funding 取 historical 或 scenario，后者每八小时以 scenario_rate 百分数结算。
@@ -114,3 +114,7 @@ Study 必填 start、end、profile。UTC 分钟边界，左含右不含，最多
 research 默认启用独立账户和验证。split 可给两个 UTC 切分点，train/test/stride 以天为单位，expanding 控制扩展窗。parameter 与 grid 控制单轴试验，seed、simulations 控制重采样。完整示例见 [部署与重现](BACKTESTING.md)。
 
 403 认证失败，404 编号不存在，409 未配置、未完成、状态不符、提交队列满或比较范围不一致，413 过大，422 参数错误，429 限流，503 依赖服务不可用。异步历史缺口、超时、版本变化等通过 run.state 及 error 返回。失败、取消和中断不提供部分报告。
+
+### minute-3 执行证据
+
+报告 incidents 按 seq 保留歧义、无流动性拒绝和持仓延后事件。可通过 key 对照订单与交易 ID，at 是核验时点。/{id}/export?format=incidents 导出同一集合，含未产生成交的撤单竞争。旧版报告没有这一字段，单独导出事件返回 409。订单可含 estimated_qty、entry_phase、checked_at、last_rejection 和 ambiguity。交易详情及 CSV 增加 entry_minute、entry_phase、ambiguities（CSV 内为 JSON）和 deferred_exits。字段语义见[成交模型](EXECUTION_MODEL.md)。

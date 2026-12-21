@@ -20,11 +20,14 @@
 | profit / loss / net | 全部正净额合计、全部负净额合计、总和。gross 为参考价差毛收益，costs 为 fees、slippage、funding 之和 |
 | avg_win / avg_loss | 仅盈利笔或亏损笔的平均净额。payoff 为平均盈利除平均亏损绝对值。Profit Factor 为正净额合计除负净额合计绝对值 |
 | expectancy / worst_trade | 平均每笔净收益、min(0, 最差净额)。连续盈亏按结清顺序统计，持平中断 |
-| avg_hold_ms / mfe / mae | 持有时长为结清时刻减入场时刻。逐笔顺向最大、最小价格变动按每 BTC 报价，含退出成交价，不把不确定分钟内的整段高低价当作持有期间的必经路径 |
+| ambiguous / ambiguity_events | 含歧义的完整交易数 / 歧义事件数，后者包含未入场的撤单竞争。同一交易可有多次事件 |
+| cancelled_ambiguous / liquidity_rejections | 按撤单优先处理的次数 / 因本分钟无量或总量不足被拒绝的订单尝试次数。同一挂单可跨分钟重试 |
+| illiquid_position_minutes | 各仓位因无量而无法执行的分钟数之和，对应逐笔 deferred_exits |
+| avg_hold_ms / mfe / mae | 持有时长为结清时刻减入场核验时刻。同分钟入场止损为零毫秒。逐笔顺向最大、最小价格变动按每 BTC 报价，含退出成交价，不把不确定分钟内的整段高低价当作持有期间的必经路径 |
 | initial_risk / r | 实际入场数量乘到模拟止损执行价的方向性损失，加双侧保守手续费及资金费预算。实际 R 为交易净额除初始风险。给出均值、和、极值及逐笔分布，跳空可能低于 −1R |
 | risk_events / halted | 触发保护次数和停止开仓标志。未模拟交易所强平，次数为 null |
 | exposure / peak_use | 有持仓的分钟数除全部分钟数，开盘退出的分钟按暴露计。开仓和分钟末保证金占用比例取峰值 |
-| ambiguous / conflicts | 出现分钟内先后不确定的完整交易数、同时出现已确认反向候选的拒绝计数 |
+| conflicts | 同时出现已确认反向候选的拒绝计数 |
 
 无交易时总额与计数可为零。比率、极值和均值无定义时用 null，主指标在 unavailable 中解释，安卓显示横线。全部盈利时 Profit Factor 不可计算。全部亏损且有负净额时为 0。
 

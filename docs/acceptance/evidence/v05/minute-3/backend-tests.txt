@@ -1,0 +1,74 @@
+Mon Dec 21 04:10:31 UTC 2026
+All checks passed!
+87 files already formatted
+Success: no issues found in 46 source files
+........................................................................ [ 24%]
+........................................................................ [ 48%]
+............................................................ [ 68%]
+........................................................................ [ 92%]
+.....................                                                    [100%]
+=============================== warnings summary ===============================
+<venv>/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <venv>/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+
+Name                         Stmts   Miss   Cover   Missing
+-----------------------------------------------------------
+app/__init__.py                  0      0 100.00%
+app/analysis/__init__.py         0      0 100.00%
+app/analysis/alignment.py       54      0 100.00%
+app/analysis/api.py             32      0 100.00%
+app/analysis/config.py          53      0 100.00%
+app/analysis/history.py         55      1  98.18%   35
+app/analysis/indicators.py     155      0 100.00%
+app/analysis/references.py      31      1  96.77%   16
+app/analysis/regime.py          90      0 100.00%
+app/analysis/service.py        125      5  96.00%   197, 209-212
+app/analysis/structure.py      144      0 100.00%
+app/archive.py                 204     15  92.65%   112, 176, 183, 193, 333, 357-369
+app/audit.py                   127     35  72.44%   22, 77, 100, 104, 111, 127, 131, 137-178, 182
+app/backtest/__init__.py         0      0 100.00%
+app/backtest/api.py            160      3  98.12%   41, 78, 221
+app/backtest/clock.py           91      5  94.51%   50, 121, 131, 134-135
+app/backtest/config.py          49      0 100.00%
+app/backtest/data.py           119     11  90.76%   58, 63-64, 100-102, 124, 133-134, 141-143
+app/backtest/download.py        76     16  78.95%   23, 29, 33, 67-68, 70, 72, 75, 85, 95-101
+app/backtest/jobs.py           141      8  94.33%   131, 183-184, 206-207, 213-215
+app/backtest/ledger.py         276      6  97.83%   27, 200, 393, 467, 473, 518
+app/backtest/metrics.py        112      0 100.00%
+app/backtest/replay.py         210      9  95.71%   75, 130-131, 172, 201, 211-213, 219, 234
+app/backtest/report.py          83      0 100.00%
+app/backtest/validation.py     161     13  91.93%   55, 77, 89, 104, 129, 162-169, 240
+app/backtest/worker.py          17      1  94.12%   22
+app/candle_archive.py           48      3  93.75%   42, 52, 59
+app/candle_coverage.py          24      2  91.67%   12, 26
+app/collector.py               282     42  85.11%   78, 83-85, 87, 120, 130, 134, 139, 149, 165, 170-171, 199, 201-203, 206, 213-214, 220, 232, 241-243, 247, 249, 251, 265-267, 278, 290, 313, 320, 360-364, 367, 379-380
+app/data_version.py              6      0 100.00%
+app/main.py                    104      3  97.12%   75-76, 96
+app/market.py                  106      1  99.06%   159
+app/routes.py                   53      1  98.11%   14
+app/storage.py                   8      0 100.00%
+app/strategy/__init__.py         0      0 100.00%
+app/strategy/api.py             89      1  98.88%   30
+app/strategy/config.py          85      0 100.00%
+app/strategy/continuity.py      44      0 100.00%
+app/strategy/engine.py          81      1  98.77%   107
+app/strategy/lifecycle.py       36      0 100.00%
+app/strategy/repository.py      38      0 100.00%
+app/strategy/risk.py            51      0 100.00%
+app/strategy/service.py        234      9  96.15%   93-95, 269, 281-282, 302-303, 306
+app/strategy/signals.py        113      0 100.00%
+app/strategy/validation.py     123      6  95.12%   143-144, 212, 232, 268, 333
+app/stream.py                   79      8  89.87%   72, 77, 81-82, 106-115
+-----------------------------------------------------------
+TOTAL                         4169    206  95.06%
+Required test coverage of 90% reached. Total coverage: 95.06%
+297 passed, 1 warning, 12 subtests passed in 181.72s (0:03:01)
+TOTAL                          739      7  99.05%
+TOTAL                          894     17  98.10%
+TOTAL                         1495     72  95.18%
+Mon Dec 21 04:13:36 UTC 2026

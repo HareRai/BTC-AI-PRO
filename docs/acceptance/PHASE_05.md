@@ -2,7 +2,74 @@
 
 本报告为开发者自检。正式验收由项目所有者独立进行。本阶段没有启用通知、付费 AI、实盘执行或资金操作。
 
-## 1. 范围与代码身份
+## PR #8 复验 · minute-3
+
+第五阶段首次独立验收发现两项模拟成交缺陷。以下是修复后的开发者自检，仍待独立复验。[成交顺序](../EXECUTION_MODEL.md)与[适用边界](../BACKTEST_LIMITATIONS.md)以 minute-3 为准。后文第 1 至 6 节保留首次提交的实验与测试记录。
+
+| 版本 | 对应内容 |
+| --- | --- |
+| [c7980dc](https://github.com/HareRai/BTC-AI-PRO/commit/c7980dc645aad6569b0df88a15c65b60a69c0752) | 首次提交验收的版本，保留[原始复现](evidence/v05/minute-3/before.json) |
+| [34ae273](https://github.com/HareRai/BTC-AI-PRO/commit/34ae27334bd90f73877d9f4f5887590ba2bf166d) | minute-3 后端、[复现结果](evidence/v05/minute-3/after.json)、离线任务与历史回放运行版本 |
+| [43640be](https://github.com/HareRai/BTC-AI-PRO/commit/43640beb46d4cb93078877416fbaef0bb40d3211) | 安卓执行事件、明细、导出和旧报告提示 |
+| [87504ca](https://github.com/HareRai/BTC-AI-PRO/commit/87504caed6a226a91c8a5e01c66e30782ef4ac30) | 补充 9 项边界回归，应用代码与上行相同。版本与最终检查均可在 [PR #8](https://github.com/HareRai/BTC-AI-PRO/pull/8) 核对 |
+
+### 两项缺陷的修复与复现
+
+使用同一份 [check_execution5.py](../../backend/tests/check_execution5.py) 在新旧账本和回放逻辑上运行，输出均与留存文件逐字节相同。下表全部是**合成测试**，上一分钟成交量均为 100 BTC。每个用例独立执行。
+
+| 输入 | 旧版模拟持仓 | 修复结果 |
+| --- | ---: | --- |
+| 多头市价，OHLC 均为 50000，成交量 0 | 0.2401 BTC | 0，记录 no_liquidity 并撤单 |
+| 空头市价，OHLC 均为 50000，成交量 0 | 0.2398 BTC | 0，记录 no_liquidity 并撤单 |
+| 多头限价 50050，OHLC 50060 / 50300 / 50049 / 50050 | 0.2401 BTC | 0，记录 ambiguous 与 cancel_first |
+| 空头限价 49950，OHLC 49940 / 49951 / 49700 / 49950 | 0.2398 BTC | 0，记录 ambiguous 与 cancel_first |
+
+- 上一已收盘分钟的量参与开盘预估。本分钟量只在收盘核验，不能据此反推事前下单数量。零量不入场、不平仓。市价失败即撤，限价或条件单继续受偏离、到期和持续条件约束。已有仓的止损延至恢复有量时，按恢复开盘与原止损中更差者再计不利滑点，期间照常承担资金费。期末仍无法退出时拒绝出具完整报告。
+- 开盘已经越界先撤。开盘已满足价格条件且通过流动性核验的订单，后续偏离不能追溯撤销。分钟内入场与撤单竞争时先撤，若也可能止损则模拟先入场后止损，保留损失与双边费用。入场分钟不兑现止盈。
+- [执行回归](../../backend/tests/test_backtest_execution.py)和[边界回归](../../backend/tests/test_backtest_liquidity.py)覆盖多空三类订单、先后顺序、跳空、严格穿透、部分成交、分批退出、跨结算缺量、持仓恢复、账本对账及导出。歧义事件、歧义撤单与歧义交易分列。未成交撤单可在事件和执行事件 CSV 中核查，交易 CSV 不增加虚构行。
+
+### 测试、构建与安全
+
+[本地结果](evidence/v05/minute-3/backend-tests.txt)对应 87504ca。Linux、Python 3.12.16，2026-12-21 04:10:31 至 04:13:36 UTC，路径已脱敏。297 项及 12 个子测试通过，失败与跳过均为 0，有一条 Starlette TestClient 弃用提示。本地安卓测试首次缺少 TypeScript，使用与锁文件一致的 6.0.3 后 25 项全部通过。未改变依赖。
+
+[同版本 CI 50725946136](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50725946136) 的[后端作业](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50725946136/job/156528793141)通过 297 项及 12 个子测试，独立复查回测 72 项、分析与策略 156 项。两组专项已包含在全量统计中。PR #6、#7 回归包含多空反转失效、14 次篡改拒绝、12 份合成快照跨端检查。Ruff、mypy、迁移、依赖审计、敏感路径与密钥模式检查通过。
+
+| 覆盖范围 | 本地与该次 CI | 门槛 |
+| --- | ---: | ---: |
+| 后端 | 95.06% | 90% |
+| 分析 | 99.05% | 90% |
+| 策略和风险 | 98.10% | 95% |
+| 回测 | 95.18% | 90% |
+
+[安卓作业](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50725946136/job/156528792523)通过 25 项测试、类型检查、依赖审计、Expo 导出与 ARM64 调试编译。调试包 79184903 字节，SHA256 为 ed4ae645e70d1c5a360168e4def45297aa7a998e8b1da7c43fa93537b583221f。未发布包或签名，尚无真机安装、系统目录授权及网络切换验证。
+
+### 长测适用范围与离线任务复核
+
+旧版 42566ede 的 7201 秒实时长测保留原件。使用旧版运行文件重新校验日志，结果与 [verified.json](evidence/v05/verified.json) 一致。57 个运行文件中 52 个未变，变化集中在 app/backtest 下的 api.py、ledger.py、metrics.py、replay.py、report.py。旧记录支持当时的连接、行情和任务稳定性结论，不能证明新版成交模型经受了同等时长的运行。没有重复发起公网长测。
+
+[新版离线复核](evidence/v05/minute-3/jobs.json)于 2026-12-21 04:07:01 至 04:08:39 UTC 使用同一 strict.gz、临时迁移库、真实队列与隔离进程。4 个不同任务中，720 与 180 分钟任务完成，240 分钟任务主动取消，730 天任务因预热不足按预期拒绝。重复请求复用任务。48 次健康检查通过，写入 902 行模拟明细，实时策略表零写入，数据库完整性检查通过。已核验完成任务的报告版本与事件导出，取消和失败任务不能读取报告。此次未接实时行情。
+
+### 修复后真实回放
+
+30 日 1h 报告已通过全账户复核，候选 1，计划与交易均为 0。其余区间及重复实验待核验，第 3 节仍为旧版结果。原始下载、争议隔离和固定快照均保留，没有变更策略或风险参数。
+
+### 复验命令
+
+从本次交付的 backend 目录运行。使用原有冻结 strict.gz 并核对第 2 节摘要。运行文件与 34ae273 相同，离线检查脚本随证据提交。
+
+```bash
+EV=../docs/acceptance/evidence/v05
+FIX=34ae27334bd90f73877d9f4f5887590ba2bf166d
+PYTHONPATH=. python tests/check_execution5.py > /tmp/phase5-after.json
+cmp /tmp/phase5-after.json "$EV/minute-3/after.json"
+pytest -q tests/test_backtest_execution.py tests/test_backtest_liquidity.py
+PYTHONPATH=. python tests/check_execution_jobs5.py strict.gz "$FIX" "$EV"
+PYTHONPATH=. python tests/check_history5.py strict.gz 30 5m "$FIX" research-output
+```
+
+复现旧缺陷时，将同一 check_execution5.py 临时复制到 c7980dc 的 backend/tests 下运行，比对 before.json。旧长测校验须在 42566ede 的运行文件上使用第 5 节的脚本与留存日志，不能在新版跳过源码校验。
+
+## 1. 范围与代码身份（首次送审）
 
 | 项目 | 记录 |
 | --- | --- |
@@ -100,7 +167,7 @@
 | 接口 | 385 次研究 API 调用，单次最高约 12.1 ms，进程内 TestClient，不代表手机网络延迟 |
 | 内存 | Linux 主进程峰值 171220 KiB，子进程峰值 170944 KiB |
 
-另有[较早运行](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50674278274)，未计入上述结果。长测是对最终后端运行逻辑与数据流的验证，不涵盖安卓实体设备。
+另有[较早运行](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50674278274)，未计入上述结果。长测是对 minute-2 运行逻辑与数据流的验证，不涵盖安卓实体设备。
 
 ## 5. 回归、跨端、安全与构建
 
@@ -122,7 +189,7 @@
 
 ### 命令与复现
 
-在干净检出，按 [回测说明](../BACKTESTING.md)准备隔离环境。测试用临时库。请使用原始下载和相同版本，切勿用最新行情冒充原件。运行验证脚本无需重做实时长测。
+本节为旧版命令。验证旧长测与重现旧回放时，在单独的 42566ede 检出中使用送审版核验脚本与证据目录，按 [回测说明](../BACKTESTING.md)准备隔离环境。测试用临时库。请使用原始下载和相同版本，切勿用最新行情冒充原件。运行验证脚本无需重做实时长测。
 
 ```bash
 cd backend
@@ -161,4 +228,4 @@ npx expo install --check
 - 开发和测试使用现有环境、公开行情及公开仓库普通托管运行器。未购买算力、服务器、EAS、AI 或交易服务，未发生本次授权范围外费用，未查询账户账单。未请求交易所凭据。
 - 建议独立验收先复核数据隔离与摘要，再抽查六类策略、财务守恒、缺样本状态和任务中断，最后在安卓实体机验证导出与恢复。商业表现没有作为测试通过条件。未自行批准或合并 PR，未启动第六阶段。
 
-**开发者结论**　已完成上述可执行的开发与技术验证，提交独立审查。历史数据只支持所列区间，尚未获得真实行情成交链路的样本证据，未证明任何交易优势。请保留这些边界后独立判定是否验收。
+**首次送审时的开发者结论**　已完成上述可执行的开发与技术验证，提交独立审查。历史数据只支持所列区间，尚未获得真实行情成交链路的样本证据，未证明任何交易优势。请保留这些边界后独立判定是否验收。
