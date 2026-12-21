@@ -1,0 +1,52 @@
+✔ channel before permission, denial, revocation, background and persistent dedup (200.340633ms)
+✔ tap carries only message number and sent time (22.76054ms)
+✔ actual schedule and native presentation both recheck the clock (34.637061ms)
+✔ foreground deduplication, expiry, switches and scoring (306.610487ms)
+✔ only typed, unexpired notification destinations (0.651099ms)
+✔ time, numeric bounds and operation identifiers (5.935581ms)
+✔ quiet boundaries, configured IANA zone, daylight saving and fail-closed config (10.394444ms)
+✔ server-sent ordinary notification consumed at quiet boundary; inbox unchanged (5.333889ms)
+{"label":"poll cross","at":"2026-12-21T22:00:05.000Z","expected":[0,0,1],"actual":[0,0,1]}
+{"label":"Permission","at":"2026-12-21T22:00:00.001Z","expected":0,"actual":0}
+{"label":"Channel","at":"2026-12-21T22:00:00.001Z","expected":0,"actual":0}
+{"label":"presentation at quiet","at":"2026-12-21T22:00:00.001Z","expected":[false,false,false],"actual":[false,false,false]}
+{"label":"critical exception","at":"2026-12-21T22:00:00.001Z","expected":true,"actual":true}
+{"label":"master off despite critical","at":"2026-12-21T22:00:00.001Z","expected":false,"actual":false}
+{"label":"category off despite critical","at":"2026-12-21T22:00:00.001Z","expected":false,"actual":false}
+{"label":"UTC","at":"2026-12-21T21:59:59.999Z","expected":1,"actual":1}
+{"label":"UTC","at":"2026-12-21T22:00:00.000Z","expected":0,"actual":0}
+{"label":"UTC","at":"2026-12-22T00:00:00.000Z","expected":0,"actual":0}
+{"label":"UTC","at":"2026-12-22T05:59:59.999Z","expected":0,"actual":0}
+{"label":"UTC","at":"2026-12-22T06:00:00.000Z","expected":1,"actual":1}
+{"label":"Asia/Tokyo","at":"2026-12-21T12:59:59.999Z","expected":1,"actual":1}
+{"label":"Asia/Tokyo","at":"2026-12-21T13:00:00.000Z","expected":0,"actual":0}
+{"label":"Asia/Tokyo","at":"2026-12-21T21:00:00.000Z","expected":1,"actual":1}
+{"label":"America/New_York","at":"2026-11-01T05:30:00.000Z","expected":0,"actual":0}
+{"label":"America/New_York","at":"2026-11-01T06:30:00.000Z","expected":0,"actual":0}
+{"label":"America/New_York","at":"2026-11-01T07:00:00.000Z","expected":1,"actual":1}
+{"label":"no replay after quiet end","at":"2026-12-22T06:00:00.002Z","expected":[0,1],"actual":[0,1]}
+{"label":"concurrent allowed notification","at":"2026-12-22T06:00:00.002Z","expected":1,"actual":1}
+✔ ordinary row written 21:59:55 and polled 22:00:05; inbox retained (15.824889ms)
+✔ crossing during awaited native Permission (1.813501ms)
+✔ crossing during awaited native Channel (1.365108ms)
+✔ native presentation callback rechecks current clock and switches (2.155699ms)
+✔ native scheduling: UTC 2026-12-21T21:59:59.999Z (1.361693ms)
+✔ native scheduling: UTC 2026-12-21T22:00:00.000Z (1.770314ms)
+✔ native scheduling: UTC 2026-12-22T00:00:00.000Z (1.507248ms)
+✔ native scheduling: UTC 2026-12-22T05:59:59.999Z (1.48276ms)
+✔ native scheduling: UTC 2026-12-22T06:00:00.000Z (1.463911ms)
+✔ native scheduling: Asia/Tokyo 2026-12-21T12:59:59.999Z (1.440995ms)
+✔ native scheduling: Asia/Tokyo 2026-12-21T13:00:00.000Z (1.335592ms)
+✔ native scheduling: Asia/Tokyo 2026-12-21T21:00:00.000Z (0.921833ms)
+✔ native scheduling: America/New_York 2026-11-01T05:30:00.000Z (0.951149ms)
+✔ native scheduling: America/New_York 2026-11-01T06:30:00.000Z (0.824203ms)
+✔ native scheduling: America/New_York 2026-11-01T07:00:00.000Z (0.771782ms)
+✔ repeat/concurrent delivery and no quiet-end replay while message is fresh (1.388915ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4019.280059
