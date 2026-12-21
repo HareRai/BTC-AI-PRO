@@ -51,7 +51,18 @@
 
 ### 修复后真实回放
 
-30 日 1h 报告已通过全账户复核，候选 1，计划与交易均为 0。其余区间及重复实验待核验，第 3 节仍为旧版结果。原始下载、争议隔离和固定快照均保留，没有变更策略或风险参数。
+沿用第 2 节的 BingX 原始快照、冲突隔离和 [quality.json](evidence/v05/minute-3/quality.json)。使用同一份 strict.gz、同一策略版本、成本假设和参数。检查了 57 个运行文件与 jobs.json 中的 SHA256。下表为 2026-12-21 UTC，Linux、Python 3.12.16。最初的 30 日 1h 已完成，另四次计算曾中断。中断日志没有作为结果使用，按原配置从窗口起点重新计算。
+
+| 区间与周期 | 运行时段 | 秒 | 峰值 KiB | 账户数 | 候选 | 有效计划 / 交易 | 完整证据 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 30d-1h | 04:04:41 至 04:09:32 | 291.24 | 346032 | 30 | 1 | 0 / 0 | [报告](evidence/v05/minute-3/30d-1h.json) · [摘要](evidence/v05/minute-3/30d-1h-summary.json) |
+| 30d-5m | 05:37:44 至 05:52:32 | 888.35 | 346920 | 30 | 31 | 0 / 0 | [报告](evidence/v05/minute-3/30d-5m.json) · [摘要](evidence/v05/minute-3/30d-5m-summary.json) |
+| 90d-5m | 05:37:44 至 06:15:17 | 2253.31 | 436856 | 32 | 272 | 0 / 0 | [报告](evidence/v05/minute-3/90d-5m.json) · [摘要](evidence/v05/minute-3/90d-5m-summary.json) |
+| 170d-15m | 05:37:44 至 06:16:34 | 2330.33 | 555748 | 42 | 165 | 0 / 0 | [报告](evidence/v05/minute-3/170d-15m.json) · [摘要](evidence/v05/minute-3/170d-15m-summary.json) |
+
+30 日 5m [独立重复运行](evidence/v05/minute-3/30d-5m-repeat.json)于 05:37:44 至 05:52:43 UTC 完成，用时 898.96 秒，峰值 346188 KiB。两个报告逐字节相同，文件只保存一份。报告 SHA256 为 `0e23d7ba37d9493becdd4864bfa8ee28a61c634b4dd4600e04281c223daffc8a`，含全部明细的规范摘要均为 `b38d73516983ab61536df5ff4beb61fa188cd6a96223f425381980f012c90c16`。
+
+逐组核对旧版，快照、配置、各账户候选与成交、所有原有绩效指标、权益曲线、基准和压力结果一致。八周期区间及预期结算无缺口，四组组合和全部对照账户均无交易。新增歧义、撤单竞争、流动性拒绝及缺量持仓计数均为 0。没有可执行计划进入成交环节，所以真实回放只能检验输入与既有研究结论是否发生变化。两项缺陷的直接验证来自上面的合成测试。胜率、盈利因子和重采样概率仍无法估计。数据覆盖、历史修订与设备限制见第 2、6 节。
 
 ### 复验命令
 
@@ -64,7 +75,14 @@ PYTHONPATH=. python tests/check_execution5.py > /tmp/phase5-after.json
 cmp /tmp/phase5-after.json "$EV/minute-3/after.json"
 pytest -q tests/test_backtest_execution.py tests/test_backtest_liquidity.py
 PYTHONPATH=. python tests/check_execution_jobs5.py strict.gz "$FIX" "$EV"
-PYTHONPATH=. python tests/check_history5.py strict.gz 30 5m "$FIX" research-output
+python tests/verify_history5.py "$EV/minute-3" 30d-1h 30d-5m 90d-5m 170d-15m
+# 仅在需要从原始快照重算时执行以下命令
+for pair in "30 1h" "30 5m" "90 5m" "170 15m"; do
+  set -- $pair
+  PYTHONPATH=. python tests/check_history5.py strict.gz "$1" "$2" "$FIX" research-output
+done
+PYTHONPATH=. python tests/check_history5.py strict.gz 30 5m "$FIX" research-repeat
+cmp research-output/30d-5m.json research-repeat/30d-5m.json
 ```
 
 复现旧缺陷时，将同一 check_execution5.py 临时复制到 c7980dc 的 backend/tests 下运行，比对 before.json。旧长测校验须在 42566ede 的运行文件上使用第 5 节的脚本与留存日志，不能在新版跳过源码校验。
