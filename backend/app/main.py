@@ -14,6 +14,7 @@ from .backtest.api import router as backtests
 from .backtest.jobs import Queue
 from .collector import Collector
 from .market import quote
+from .monitor.api import router as monitor_router
 from .monitor.service import Monitor
 from .routes import router
 from .storage import database, record
@@ -123,6 +124,7 @@ def create_app(feed: Feed | None = None) -> FastAPI:
     api.include_router(analysis_router)
     api.include_router(strategy_router)
     api.include_router(backtests)
+    api.include_router(monitor_router)
     return api
 
 

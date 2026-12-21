@@ -28,6 +28,10 @@ def decision(sql, s, stamp, ok, reasons, published):
     close = boundary("1m", stamp)
     status = "观望" if ok else "暂停生成策略"
     # Prevent repeated polling of an unchanged decision from growing the journal.
+    if published:
+        eligible = sorted(
+            eligible, key=lambda x: (x["name"], x["side"]) == (published["name"], published["side"])
+        )
     for item in eligible or [{}]:
         name = item.get("name", "综合")
         side = item.get("side", 0)
