@@ -19,7 +19,7 @@ import {
 } from "./strategy";
 import { Feed } from "./feed";
 
-const origin = process.env.EXPO_PUBLIC_API_URL?.trim() ?? "";
+import { origin } from "./origin";
 const key = "btc.pro.risk.v4";
 export type Device = {
   token: string;

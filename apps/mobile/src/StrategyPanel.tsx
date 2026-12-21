@@ -1,5 +1,6 @@
 import { useState, useContext, useEffect, useRef, type ReactNode } from "react";
 import {
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -274,6 +275,12 @@ export function StrategyList() {
       [],
     ),
   );
+  const [sideFilter, chooseSide] = useState("");
+  const [grade, chooseGrade] = useState("");
+  const [stateFilter, chooseState] = useState("");
+  const [days, chooseDays] = useState("");
+  const applied = useRef("");
+  const saving = useRef(false);
   const archived = filter === "历史";
   const candidates = currentCandidates(data, time);
   async function older(before?: number) {
@@ -286,10 +293,20 @@ export function StrategyList() {
     if (!device) return;
     const gen = epoch.current;
     try {
+      if (!before) {
+        const parts = ["limit=10"];
+        if (sideFilter) parts.push("side=" + sideFilter);
+        if (grade) parts.push("grade=" + encodeURIComponent(grade));
+        if (stateFilter) parts.push("state=" + encodeURIComponent(stateFilter));
+        if (days) parts.push("since=" + (Date.now() - Number(days) * 86400000));
+        applied.current = parts.join("&");
+      }
       const page = await call(
         device,
-        "history" + (before ? "?before=" + before : ""),
+        "tickets/list?" + applied.current + (before ? "&before=" + before : ""),
         new AbortController(),
+        undefined,
+        "monitor",
       );
       if (gen !== epoch.current) return;
       if (!page.rows.every(validRecord)) throw Error();
@@ -323,6 +340,25 @@ export function StrategyList() {
       if (gen === epoch.current) show("事件暂不可用");
     }
   }
+  async function archive(key: string) {
+    if (!device || saving.current) return;
+    saving.current = true;
+    const gen = epoch.current;
+    try {
+      await call(
+        device,
+        "archive",
+        new AbortController(),
+        { id: key },
+        "monitor",
+      );
+      if (epoch.current === gen) await older();
+    } catch {
+      if (gen === epoch.current) show("归档失败，请检查连接后重试");
+    } finally {
+      saving.current = false;
+    }
+  }
   async function copy(row: RecordView) {
     if (!device) return;
     const gen = epoch.current;
@@ -344,6 +380,20 @@ export function StrategyList() {
     } catch {
       if (gen === epoch.current) show("快照或状态无法复核，未复制");
     }
+  }
+  function choices(labels: string[], value: string, set: (v: string) => void) {
+    return (
+      <View style={s.row}>
+        {labels.map((label) => (
+          <Button
+            key={label}
+            label={label}
+            active={value === label}
+            onPress={() => set(value === label ? "" : label)}
+          />
+        ))}
+      </View>
+    );
   }
   const rows = archived
     ? history
@@ -395,9 +445,56 @@ export function StrategyList() {
       ) : (
         <>
           {archived && (
-            <Note color={amber}>
-              历史快照 · 含失效、过期及暂停记录。仅供核对，不表示当前有效。
-            </Note>
+            <View style={s.card}>
+              <Text style={s.h}>历史筛选</Text>
+              <View style={s.row}>
+                {[1, -1].map((d) => (
+                  <Button
+                    key={d}
+                    label={side(d)}
+                    active={sideFilter === String(d)}
+                    onPress={() =>
+                      chooseSide(sideFilter === String(d) ? "" : String(d))
+                    }
+                  />
+                ))}
+                {["1", "7", "30"].map((v) => (
+                  <Button
+                    key={v}
+                    label={"近" + v + "天"}
+                    active={days === v}
+                    onPress={() => chooseDays(days === v ? "" : v)}
+                  />
+                ))}
+              </View>
+              {choices(
+                ["正常观察风险", "较高风险", "高风险"],
+                grade,
+                chooseGrade,
+              )}
+              {choices(
+                [
+                  "等待入场",
+                  "已进入区间",
+                  "入场条件满足",
+                  "触及TP1",
+                  "触及TP2",
+                  "触及TP3",
+                  "触及止损",
+                  "已失效",
+                  "已过期",
+                  "监控暂停",
+                  "事件顺序不确定",
+                  "已归档",
+                ],
+                stateFilter,
+                chooseState,
+              )}
+              <Button label="应用筛选" onPress={() => void older()} active />
+              <Note color={amber}>
+                历史快照 · 含失效、过期及暂停记录。仅供核对，不表示当前有效。
+              </Note>
+            </View>
           )}
           {!rows.length && <Note>此分类暂无记录</Note>}
           {rows.map((row) => {
@@ -435,6 +532,24 @@ export function StrategyList() {
                         active
                         label="核验并复制完整策略单"
                         onPress={() => void copy(row)}
+                      />
+                    )}
+                    {row.state !== "已归档" && (
+                      <Button
+                        label="手动归档"
+                        onPress={() =>
+                          Alert.alert(
+                            "停止跟踪这张策略单？",
+                            "归档会保留原始快照和全部事件，不代表平仓。",
+                            [
+                              { text: "取消" },
+                              {
+                                text: "归档",
+                                onPress: () => void archive(t.id),
+                              },
+                            ],
+                          )
+                        }
                       />
                     )}
                     <Text style={s.h}>状态事件 · 展开时读取</Text>

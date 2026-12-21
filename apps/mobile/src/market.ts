@@ -1,3 +1,4 @@
+import { origin } from "./origin";
 import { endpoint } from "./quote";
 export const intervals = {
   "1m": 1,
@@ -22,7 +23,7 @@ export const labels: Record<string, string> = {
   unavailable: "服务不可用",
 };
 export async function request(path: string, ctrl: AbortController) {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
+  const url = origin;
   if (!url) throw Error("直连模式仅支持最新价");
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
