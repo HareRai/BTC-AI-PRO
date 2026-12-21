@@ -28,7 +28,7 @@ export function Page({
           <Text style={s.brand}>
             BTC <Text style={{ color: mint }}>AI PRO</Text>
           </Text>
-          <Text style={s.note}>v0.4.0</Text>
+          <Text style={s.note}>v0.5.0</Text>
         </View>
         <Text style={s.title}>{title}</Text>
         {children}

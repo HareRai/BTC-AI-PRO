@@ -105,7 +105,7 @@ def classify(t, v, vol):
     return {1: "上涨趋势市场", -1: "下跌趋势市场", 0: "横盘震荡市场"}[t["direction"]]
 
 
-def evaluate(i, rows, pts, p, anchors):
+def evaluate(i, rows, pts, p, anchors, *, include_zones=True):
     q = pts[-1]
     missing = [k for k, x in q.items() if x is None]
     base = dict(indicators=q, unavailable_fields=missing)
@@ -123,7 +123,7 @@ def evaluate(i, rows, pts, p, anchors):
     m = structure(rows, pts, p)
     m.update(references(rows, pts, m["pivots"]))
     div = divergences(m, pts, p)
-    areas = zones(i, rows, pts, m, p, anchors)
+    areas = zones(i, rows, pts, m, p, anchors) if include_zones else []
     t = trend(pts, m)
     vol = volume(pts, m, p)
     level = classify(t, v, vol)

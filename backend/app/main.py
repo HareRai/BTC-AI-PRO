@@ -10,6 +10,8 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from .analysis.api import router as analysis_router
+from .backtest.api import router as backtests
+from .backtest.jobs import Queue
 from .collector import Collector
 from .market import quote
 from .routes import router
@@ -75,9 +77,13 @@ def create_app(feed: Feed | None = None) -> FastAPI:
         app.state.collector = collector
         app.state.strategies = Scheduler(collector)
         app.state.strategies.start()
+        queue = Queue()
         try:
+            queue.start()
             yield
         finally:
+            if queue.thread.is_alive():
+                await asyncio.to_thread(queue.close)
             await asyncio.to_thread(app.state.strategies.close)
             await asyncio.to_thread(collector.close)
             engine.dispose()
@@ -90,12 +96,12 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             raise HTTPException(503, x["state"], headers={"Cache-Control": "no-store"})
         return Ticker(**(quote(x["data"], now()) | {"received": x["received"]}))
 
-    api = FastAPI(title="BTC AI Pro", version="0.4.0", lifespan=lifespan)
+    api = FastAPI(title="BTC AI Pro", version="0.5.0", lifespan=lifespan)
 
     @api.get("/health")
     def health(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "up", "version": "0.4.0"}
+        return {"status": "up", "version": "0.5.0"}
 
     @api.get("/ready")
     def ready(response: Response):
@@ -116,6 +122,7 @@ def create_app(feed: Feed | None = None) -> FastAPI:
     api.include_router(router)
     api.include_router(analysis_router)
     api.include_router(strategy_router)
+    api.include_router(backtests)
     return api
 
 

@@ -1,0 +1,40 @@
+{
+  "api": 385,
+  "commit": "42566ede95df08ebc83b69e52184a46a822693ab",
+  "cycles": 3585,
+  "end": 1797805580578,
+  "log_sha256": "9ff59f695b783b3350331455ca8729f66d463cdaea1d14ff037ccf9760654b24",
+  "market": {
+    "15m": 16558,
+    "1d": 16869,
+    "1h": 16814,
+    "1m": 16777,
+    "1w": 16873,
+    "30m": 16735,
+    "4h": 16869,
+    "5m": 15886,
+    "disconnects": 0,
+    "heartbeat": 1441,
+    "limits": 20,
+    "trades": 46061
+  },
+  "peak": {
+    "child_peak_kib": 170944,
+    "db_bytes": 12189696,
+    "max_request_s": 0.012058279000001448,
+    "rss_kib": 171220
+  },
+  "rows": 21648,
+  "seconds": 7201.026285277,
+  "source_files": 57,
+  "start": 1797798379584,
+  "states": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "status_counts": {
+    "limited": 1,
+    "live": 120
+  }
+}

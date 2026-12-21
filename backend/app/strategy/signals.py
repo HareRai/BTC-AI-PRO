@@ -11,17 +11,21 @@ from .continuity import basis
 
 
 def admit(a, at, p=DEFAULT, *, quality_only=False):
+    return check_frames(a, at, p, "正式", "live", ANALYSIS.version, quality_only)
+
+
+def check_frames(a, at, p, mode, freshness, version, quality_only=False):
     if (
         a["symbol"] != SYMBOL
         or a["exchange"] != "BingX"
         or a["preview"]
-        or a["mode"] != "正式"
+        or a["mode"] != mode
         or a["data_source"] != "BingX REST"
         or a["algorithm_version"] != ANALYSIS_VERSION
-        or a["config_version"] != ANALYSIS.version
+        or a["config_version"] != version
         or not a["analysis_validity"]
         or a["missing"]
-        or a["freshness"] != "live"
+        or a["freshness"] != freshness
         or a["as_of"] > at
     ):
         return "分析来源、版本或有效性异常"
@@ -39,7 +43,7 @@ def admit(a, at, p=DEFAULT, *, quality_only=False):
             or frame["data_source"] != "BingX REST"
             or frame["algorithm_version"] != a["algorithm_version"]
             or frame["config_version"] != a["config_version"]
-            or frame["mode"] != "正式"
+            or frame["mode"] != mode
             or len(frame["series"]) < p.recent
             or len(frame["candles"]) < p.recent
             or frame["indicators"]["time"] != frame["candles"][-1]["time"]

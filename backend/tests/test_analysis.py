@@ -476,17 +476,10 @@ def test_confirmed_references():
 
 
 @pytest.mark.parametrize("field", ["open", "high", "low", "close", "volume"])
-def test_chart_versions(collector, field, monkeypatch):
-    # Pin the observation to the fixture window, even across a host minute rollover.
-    with collector.db.engine.connect() as conn:
-        at = (
-            conn.exec_driver_sql(
-                "SELECT max(end_ms) FROM market_candles WHERE interval='1m'"
-            ).scalar_one()
-            + 59999
-        )
-    monkeypatch.setattr("app.analysis.history.now", lambda: at)
-    monkeypatch.setattr("app.archive.now", lambda: at)
+def test_chart_versions(collector, field, observation_time):
+    # Pin the database retirement trigger AND both readers. Across a UTC
+    # rollover, real SQLite time could exceed a frozen reader cutoff.
+    observation_time[0] += 100
     e = Engine()
     c = collector
     a = e.run(c, "1m", plot=True)
@@ -495,6 +488,7 @@ def test_chart_versions(collector, field, monkeypatch):
         return c.db.page("1m", now(), 2, version_window=p.window)[1]["data_version"]
 
     assert market() == a["data_version"]
+    observation_time[0] += 100
     delta = "-0.1" if field == "low" else "+0.1"
     with c.db.engine.begin() as conn:
         conn.exec_driver_sql(

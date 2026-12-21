@@ -1,0 +1,213 @@
+{
+  "run": 50675618354,
+  "url": "https://github.com/HareRai/BTC-AI-PRO/actions/runs/50675618354",
+  "sha": "1d83e86c9fa4461423b45ba2b6c35f6c9401c9de",
+  "event": "push",
+  "started": "2026-12-20T20:25:04Z",
+  "ended": "2026-12-20T20:34:15Z",
+  "conclusion": "success",
+  "jobs": [
+    {
+      "id": 156369364683,
+      "name": "android",
+      "conclusion": "success",
+      "checks": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "success"
+        ],
+        [
+          "Run npm ci",
+          "success"
+        ],
+        [
+          "Run npm run check",
+          "success"
+        ],
+        [
+          "Run npm test",
+          "success"
+        ],
+        [
+          "Run npm audit --audit-level=moderate",
+          "success"
+        ],
+        [
+          "Run npx expo install --check",
+          "success"
+        ],
+        [
+          "Run npx expo prebuild -p android --no-install",
+          "success"
+        ],
+        [
+          "Run npm run export:android -- --max-workers 2",
+          "success"
+        ],
+        [
+          "Run actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
+          "success"
+        ],
+        [
+          "Verify Android ARM64 debug compilation (no artifact published)",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ],
+      "evidence": [
+        "found 0 vulnerabilities",
+        "ℹ tests 23",
+        "ℹ pass 23",
+        "ℹ fail 0",
+        "ℹ skipped 0",
+        "found 0 vulnerabilities",
+        "Dependencies are up to date",
+        "BUILD SUCCESSFUL in 8m 29s",
+        "79184903 bytes",
+        "f6309388227f07014a82232ca41af8f6f2809b5658f2418aab28c184fcbca12e  app/build/outputs/apk/debug/app-debug.apk"
+      ]
+    },
+    {
+      "id": 156369364970,
+      "name": "backend",
+      "conclusion": "success",
+      "checks": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Run actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+          "success"
+        ],
+        [
+          "Run python -m pip install -r requirements-dev.txt",
+          "success"
+        ],
+        [
+          "Run python -m pip check",
+          "success"
+        ],
+        [
+          "Run ruff check app tests migrations && ruff format --check app tests migrations",
+          "success"
+        ],
+        [
+          "Show formatting differences on failure",
+          "skipped"
+        ],
+        [
+          "Run mypy app",
+          "success"
+        ],
+        [
+          "Run alembic upgrade head",
+          "success"
+        ],
+        [
+          "Backend coverage >= 90%",
+          "success"
+        ],
+        [
+          "Analysis coverage >= 90%",
+          "success"
+        ],
+        [
+          "Strategy and risk coverage >= 95%",
+          "success"
+        ],
+        [
+          "Historical simulation coverage >= 90%",
+          "success"
+        ],
+        [
+          "Ledger, causal replay, validation, migration, queue and API",
+          "success"
+        ],
+        [
+          "Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "success"
+        ],
+        [
+          "Backend-to-Android strategy snapshot contract (12 synthetic cases)",
+          "success"
+        ],
+        [
+          "Android form to historical job, results and export (synthetic)",
+          "success"
+        ],
+        [
+          "Strategy publication, lifecycle and analysis regressions",
+          "success"
+        ],
+        [
+          "Reject sensitive file paths",
+          "success"
+        ],
+        [
+          "Audit locked Python packages",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ],
+      "evidence": [
+        "No broken requirements found.",
+        "All checks passed!",
+        "Success: no issues found in 46 source files",
+        "TOTAL                         4080    209  94.88%",
+        "261 passed, 1 warning, 12 subtests passed in 36.46s",
+        "TOTAL                          739      7  99.05%",
+        "TOTAL                          894     17  98.10%",
+        "TOTAL                         1406     75  94.67%",
+        "======================== 36 passed, 1 warning in 13.08s ========================",
+        "synthetic Android -> API -> eight periods, six strategies, 1440 minutes -> Android OK",
+        "{\"synthetic\": true, \"side\": 1, \"critical_conflict\": false, \"state\": \"已失效\", \"active\": 0, \"accepted_tampering\": {\"id\": false, \"anchor\": false, \"min_volume\": false, \"score\": false, \"warnings\": false, \"input_hash\": false, \"evidence\": false}}",
+        "{\"synthetic\": true, \"side\": -1, \"critical_conflict\": false, \"state\": \"已失效\", \"active\": 0, \"accepted_tampering\": {\"id\": false, \"anchor\": false, \"min_volume\": false, \"score\": false, \"warnings\": false, \"input_hash\": false, \"evidence\": false}}",
+        "======================== 156 passed, 1 warning in 4.52s ========================",
+        "No known vulnerabilities found"
+      ]
+    }
+  ]
+}

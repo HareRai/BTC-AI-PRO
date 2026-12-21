@@ -27,3 +27,8 @@ credentials.json
 .npmrc
 *.collector.lock
 apps/mobile/src/chartBundle.ts
+
+# Local public history snapshots and private research exports
+*.jsonl.gz
+*.sqlite3*
+/backend/research-output/
