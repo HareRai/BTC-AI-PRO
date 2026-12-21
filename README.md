@@ -97,3 +97,7 @@ PYTHONPATH=. python tests/check_device_contract.py
 在手机“回测”页选择策略、区间和资金约束，查看任务与研究结果。必须先按[部署与重现步骤](docs/BACKTESTING.md)在专用后端冻结历史快照。应用不内置公共研究服务器。单独运行的模拟进程没有交易所账户或下单接口。真实历史也可能没有任何成交，或缺少部分结算资料。
 
 [事件顺序](docs/BACKTEST_ENGINE.md) · [成交与成本](docs/EXECUTION_MODEL.md) · [绩效口径](docs/PERFORMANCE_METRICS.md) · [验证设计](docs/STRATEGY_VALIDATION.md) · [已知限制](docs/BACKTEST_LIMITATIONS.md)
+
+### 第七阶段本地智能报告
+
+迁移至 0009，配置已存在的设备私有凭据；安卓“分析”页刷新报告。“设置”显示当前 Provider 与预算。本地规则默认，真实 AI、自动请求及预算均关闭；不会请求交易所密钥。见 [AI 架构](docs/AI_ARCHITECTURE.md)、[配置](docs/AI_PROVIDER.md)和[第七阶段证据](docs/acceptance/PHASE_07.md)。任何地域的生产部署可用性不由开发环境证据推断。

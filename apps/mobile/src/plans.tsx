@@ -48,7 +48,7 @@ export async function call(
   path: string,
   ctrl: AbortController,
   body?: unknown,
-  scope: "strategies" | "monitor" = "strategies",
+  scope: "strategies" | "monitor" | "ai" = "strategies",
 ) {
   if (
     !origin ||
@@ -81,10 +81,17 @@ export async function call(
             ? "请求受限，稍后重试"
             : "服务暂不可用或参数被拒绝",
       );
-    const data = await res.json();
+    let data;
+    if (scope === "ai") {
+      const max = 1_500_000;
+      if (Number(res.headers.get("Content-Length")) > max) throw Error("报告响应过长");
+      const raw = await res.text();
+      if (raw.length > max) throw Error("报告响应过长");
+      data = JSON.parse(raw);
+    } else data = await res.json();
     if (
       ctrl.signal.aborted ||
-      data?.version !== (scope === "monitor" ? "0.6.0" : "0.4.0") ||
+      data?.version !== (scope === "ai" ? "0.7.0" : scope === "monitor" ? "0.6.0" : "0.4.0") ||
       !Number.isSafeInteger(data.time) ||
       Math.abs(data.time - Date.now()) > 10000
     )

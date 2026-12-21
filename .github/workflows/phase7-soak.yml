@@ -1,0 +1,57 @@
+name: Phase 7 public market and mock-only AI soak
+on:
+  push:
+    branches: [feat/phase7-ai-analysis]
+    paths: [.github/workflows/phase7-soak.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase7-public-soak
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase7-ai-analysis'
+    runs-on: ubuntu-latest
+    timeout-minutes: 166
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AI_ENABLED: 'false'
+      AI_PROVIDER: local
+      AI_DAILY_BUDGET: '0'
+      AI_MONTHLY_BUDGET: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt && python -m pip check
+      - name: Collect public history and run 120 continuous minutes plus isolated drills
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          mkdir "$RUNNER_TEMP/telemetry"
+          exec > >(tee "$RUNNER_TEMP/telemetry/runner.log") 2>&1
+          export BTC_DB="$RUNNER_TEMP/phase7.db"
+          export BTC_HISTORY="$RUNNER_TEMP/soak.gz"
+          export BTC_GIT_SHA="$GITHUB_SHA"
+          test "$BTC_GIT_SHA" = "$(git rev-parse HEAD)"
+          python -m app.backtest.download "$BTC_HISTORY" 2
+          export BTC_HISTORY_SHA256="$(sha256sum "$BTC_HISTORY" | cut -d' ' -f1)"
+          test ! -e "$BTC_DB"
+          alembic upgrade head
+          PYTHONPATH=. python -u tests/check_phase7.py | tee "$RUNNER_TEMP/telemetry/soak.jsonl"
+          PYTHONPATH=. python tests/check_phase7.py --verify "$RUNNER_TEMP/telemetry/soak.jsonl" "$GITHUB_SHA" > "$RUNNER_TEMP/telemetry/verified.json"
+          cd "$RUNNER_TEMP/telemetry"
+          sha256sum soak.jsonl verified.json > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase7-telemetry-${{ github.sha }}
+          path: ${{ runner.temp }}/telemetry/
+          retention-days: 7
+          if-no-files-found: warn

@@ -9,6 +9,8 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from .ai.api import close_state, create_state
+from .ai.api import router as ai_router
 from .analysis.api import router as analysis_router
 from .backtest.api import router as backtests
 from .backtest.jobs import Queue
@@ -77,12 +79,14 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             raise RuntimeError("collector already active")
         app.state.collector = collector
         app.state.strategies = Monitor(collector)
+        create_state(app, engine)
         app.state.strategies.start()
         queue = Queue()
         try:
             queue.start()
             yield
         finally:
+            await close_state(app)
             if queue.thread.is_alive():
                 await asyncio.to_thread(queue.close)
             await asyncio.to_thread(app.state.strategies.close)
@@ -97,12 +101,12 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             raise HTTPException(503, x["state"], headers={"Cache-Control": "no-store"})
         return Ticker(**(quote(x["data"], now()) | {"received": x["received"]}))
 
-    api = FastAPI(title="BTC AI Pro", version="0.6.0", lifespan=lifespan)
+    api = FastAPI(title="BTC AI Pro", version="0.7.0", lifespan=lifespan)
 
     @api.get("/health")
     def health(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "up", "version": "0.6.0"}
+        return {"status": "up", "version": "0.7.0"}
 
     @api.get("/ready")
     def ready(response: Response):
@@ -125,6 +129,7 @@ def create_app(feed: Feed | None = None) -> FastAPI:
     api.include_router(strategy_router)
     api.include_router(backtests)
     api.include_router(monitor_router)
+    api.include_router(ai_router)
     return api
 
 
