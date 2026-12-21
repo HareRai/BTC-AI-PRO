@@ -1,4 +1,4 @@
-name: Phase 1 checks
+name: BTC AI Pro checks
 on:
   pull_request:
     branches: [main]
@@ -43,6 +43,10 @@ jobs:
         run: coverage report --include='app/strategy/*' --precision=2 --fail-under=95
       - name: Historical simulation coverage >= 90%
         run: coverage report --include='app/backtest/*' --precision=2 --fail-under=90
+      - name: Monitoring, persistence, delivery and control
+        run: |
+          coverage report --include='app/monitor/*' --precision=2 --fail-under=90
+          pytest -v tests/test_monitor*.py tests/test_alerts.py tests/test_delivery.py
       - name: Ledger, causal replay, validation, migration, queue and API
         run: pytest -v tests/test_backtest*.py
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

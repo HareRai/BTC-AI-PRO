@@ -1,0 +1,232 @@
+Mon Dec 21 11:31:34 UTC 2026
+No broken requirements found.
+All checks passed!
+107 files already formatted
+Success: no issues found in 53 source files
+0008 (head)
+........................................................................ [ 21%]
+........................................................................ [ 43%]
+.................................................................................................................................... [ 82%]
+.........................................................                [100%]
+=============================== warnings summary ===============================
+../../venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  ./venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+
+Name                         Stmts   Miss   Cover   Missing
+-----------------------------------------------------------
+app/__init__.py                  0      0 100.00%
+app/analysis/__init__.py         0      0 100.00%
+app/analysis/alignment.py       54      0 100.00%
+app/analysis/api.py             32      0 100.00%
+app/analysis/config.py          53      0 100.00%
+app/analysis/history.py         55      1  98.18%   35
+app/analysis/indicators.py     155      0 100.00%
+app/analysis/references.py      31      1  96.77%   16
+app/analysis/regime.py          90      0 100.00%
+app/analysis/service.py        125      5  96.00%   197, 209-212
+app/analysis/structure.py      144      0 100.00%
+app/archive.py                 204     15  92.65%   112, 176, 183, 193, 333, 357-369
+app/audit.py                   127     35  72.44%   22, 77, 100, 104, 111, 127, 131, 137-178, 182
+app/backtest/__init__.py         0      0 100.00%
+app/backtest/api.py            160      3  98.12%   41, 78, 221
+app/backtest/clock.py           91      5  94.51%   50, 121, 131, 134-135
+app/backtest/config.py          49      0 100.00%
+app/backtest/data.py           119     11  90.76%   58, 63-64, 100-102, 124, 133-134, 141-143
+app/backtest/download.py        76     16  78.95%   23, 29, 33, 67-68, 70, 72, 75, 85, 95-101
+app/backtest/jobs.py           141      8  94.33%   131, 183-184, 206-207, 213-215
+app/backtest/ledger.py         276      6  97.83%   27, 200, 393, 467, 473, 518
+app/backtest/metrics.py        112      0 100.00%
+app/backtest/replay.py         210      9  95.71%   75, 130-131, 172, 201, 211-213, 219, 234
+app/backtest/report.py          83      0 100.00%
+app/backtest/validation.py     161     13  91.93%   55, 77, 89, 104, 129, 162-169, 240
+app/backtest/worker.py          17      1  94.12%   22
+app/candle_archive.py           48      3  93.75%   42, 52, 59
+app/candle_coverage.py          24      2  91.67%   12, 26
+app/collector.py               287     42  85.37%   81, 86-88, 90, 123, 133, 137, 142, 152, 168, 173-174, 202, 204-206, 209, 216-217, 223, 236, 245-247, 251, 253, 255, 269-271, 282, 294, 318, 325, 365-369, 372, 384-385
+app/data_version.py              6      0 100.00%
+app/main.py                    106      3  97.17%   76-77, 97
+app/market.py                  106      1  99.06%   159
+app/monitor/__init__.py          0      0 100.00%
+app/monitor/alerts.py          169      2  98.82%   148, 319
+app/monitor/api.py             171      3  98.25%   33, 345, 379
+app/monitor/delivery.py         61      2  96.72%   46, 127
+app/monitor/journal.py          66      0 100.00%
+app/monitor/service.py         153      6  96.08%   130, 152-153, 163, 199-200
+app/monitor/store.py            61      0 100.00%
+app/routes.py                   53      1  98.11%   14
+app/storage.py                   8      0 100.00%
+app/strategy/__init__.py         0      0 100.00%
+app/strategy/api.py             89      1  98.88%   30
+app/strategy/config.py          85      0 100.00%
+app/strategy/continuity.py      44      0 100.00%
+app/strategy/engine.py          81      1  98.77%   107
+app/strategy/lifecycle.py       36      0 100.00%
+app/strategy/repository.py      38      0 100.00%
+app/strategy/risk.py            51      0 100.00%
+app/strategy/service.py        240     15  93.75%   75-80, 93-95, 275, 287-288, 308-309, 312
+app/strategy/signals.py        113      0 100.00%
+app/strategy/validation.py     123      6  95.12%   143-144, 212, 232, 268, 333
+app/stream.py                   79      8  89.87%   72, 77, 81-82, 106-115
+-----------------------------------------------------------
+TOTAL                         4863    225  95.37%
+Required test coverage of 90% reached. Total coverage: 95.37%
+333 passed, 1 warning, 12 subtests passed in 99.00s (0:01:38)
+Name                         Stmts   Miss   Cover
+-------------------------------------------------
+app/analysis/__init__.py         0      0 100.00%
+app/analysis/alignment.py       54      0 100.00%
+app/analysis/api.py             32      0 100.00%
+app/analysis/config.py          53      0 100.00%
+app/analysis/history.py         55      1  98.18%
+app/analysis/indicators.py     155      0 100.00%
+app/analysis/references.py      31      1  96.77%
+app/analysis/regime.py          90      0 100.00%
+app/analysis/service.py        125      5  96.00%
+app/analysis/structure.py      144      0 100.00%
+-------------------------------------------------
+TOTAL                          739      7  99.05%
+Name                         Stmts   Miss   Cover
+-------------------------------------------------
+app/strategy/__init__.py         0      0 100.00%
+app/strategy/api.py             89      1  98.88%
+app/strategy/config.py          85      0 100.00%
+app/strategy/continuity.py      44      0 100.00%
+app/strategy/engine.py          81      1  98.77%
+app/strategy/lifecycle.py       36      0 100.00%
+app/strategy/repository.py      38      0 100.00%
+app/strategy/risk.py            51      0 100.00%
+app/strategy/service.py        240     15  93.75%
+app/strategy/signals.py        113      0 100.00%
+app/strategy/validation.py     123      6  95.12%
+-------------------------------------------------
+TOTAL                          900     23  97.44%
+Name                         Stmts   Miss   Cover
+-------------------------------------------------
+app/backtest/__init__.py         0      0 100.00%
+app/backtest/api.py            160      3  98.12%
+app/backtest/clock.py           91      5  94.51%
+app/backtest/config.py          49      0 100.00%
+app/backtest/data.py           119     11  90.76%
+app/backtest/download.py        76     16  78.95%
+app/backtest/jobs.py           141      8  94.33%
+app/backtest/ledger.py         276      6  97.83%
+app/backtest/metrics.py        112      0 100.00%
+app/backtest/replay.py         210      9  95.71%
+app/backtest/report.py          83      0 100.00%
+app/backtest/validation.py     161     13  91.93%
+app/backtest/worker.py          17      1  94.12%
+-------------------------------------------------
+TOTAL                         1495     72  95.18%
+Name                      Stmts   Miss   Cover
+----------------------------------------------
+app/monitor/__init__.py       0      0 100.00%
+app/monitor/alerts.py       169      2  98.82%
+app/monitor/api.py          171      3  98.25%
+app/monitor/delivery.py      61      2  96.72%
+app/monitor/journal.py       66      0 100.00%
+app/monitor/service.py      153      6  96.08%
+app/monitor/store.py         61      0 100.00%
+----------------------------------------------
+TOTAL                       681     13  98.09%
+./venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+(node:147) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://./repo/apps/mobile/src/strategy.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to ./repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+synthetic 趋势跟随 1 OK
+synthetic 趋势跟随 -1 OK
+synthetic 趋势回调 1 OK
+synthetic 趋势回调 -1 OK
+synthetic 结构突破 1 OK
+synthetic 结构突破 -1 OK
+synthetic 震荡区间 1 OK
+synthetic 震荡区间 -1 OK
+synthetic 假突破反转 1 OK
+synthetic 假突破反转 -1 OK
+synthetic 多周期共振 1 OK
+synthetic 多周期共振 -1 OK
+./venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+synthetic Android -> API -> eight periods, six strategies, 1440 minutes -> Android OK
+synthetic PR #8 zero volume and competing orders -> Android OK
+./venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+{"synthetic": true, "side": 1, "critical_conflict": false, "state": "已失效", "active": 0, "accepted_tampering": {"id": false, "anchor": false, "min_volume": false, "score": false, "warnings": false, "input_hash": false, "evidence": false}}
+{"synthetic": true, "side": -1, "critical_conflict": false, "state": "已失效", "active": 0, "accepted_tampering": {"id": false, "anchor": false, "min_volume": false, "score": false, "warnings": false, "input_hash": false, "evidence": false}}
+........................................................................ [100%]
+=============================== warnings summary ===============================
+../../venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  ./venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+72 passed, 1 warning in 27.04s
+........................................................................ [ 46%]
+........................................................................ [ 92%]
+............                                                             [100%]
+=============================== warnings summary ===============================
+../../venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  ./venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+156 passed, 1 warning in 5.85s
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- ./venv/bin/python
+cachedir: .pytest_cache
+rootdir: ./repo/backend
+configfile: pyproject.toml
+plugins: cov-7.1.0, anyio-4.16.0
+collecting ... collected 36 items
+
+tests/test_monitor_api.py::test_api PASSED                               [  2%]
+tests/test_monitor_evidence.py::test_reject_splices[change0] PASSED      [  5%]
+tests/test_monitor_evidence.py::test_reject_splices[change1] PASSED      [  8%]
+tests/test_monitor_evidence.py::test_reject_splices[change2] PASSED      [ 11%]
+tests/test_monitor_evidence.py::test_reject_splices[change3] PASSED      [ 13%]
+tests/test_monitor_evidence.py::test_reject_splices[change4] PASSED      [ 16%]
+tests/test_monitor_evidence.py::test_reject_splices[change5] PASSED      [ 19%]
+tests/test_monitor_evidence.py::test_reject_splices[change6] PASSED      [ 22%]
+tests/test_monitor_faults.py::test_rest_timeout_and_limit_then_restore PASSED [ 25%]
+tests/test_monitor_faults.py::test_injected_write_failure_retries_atomic_event PASSED [ 27%]
+tests/test_monitor_faults.py::test_bad_frame_or_future_cannot_issue PASSED [ 30%]
+tests/test_monitor_faults.py::test_capacity_expiry_stale_and_cooldown PASSED [ 33%]
+tests/test_monitor_faults.py::test_delivery_timeout_after_claim PASSED   [ 36%]
+tests/test_monitor_journal.py::test_journal[-1] PASSED                   [ 38%]
+tests/test_monitor_journal.py::test_journal[1] PASSED                    [ 41%]
+tests/test_monitor_journal.py::test_deadline PASSED                      [ 44%]
+tests/test_monitor_journal.py::test_no_preview PASSED                    [ 47%]
+tests/test_monitor_journal.py::test_pause_is_not_a_recovery PASSED       [ 50%]
+tests/test_monitor_service.py::test_restart PASSED                       [ 52%]
+tests/test_monitor_service.py::test_fault_recovery PASSED                [ 55%]
+tests/test_monitor_store.py::test_upgrade_backup PASSED                  [ 58%]
+tests/test_alerts.py::test_crossing[up-values0] PASSED                   [ 61%]
+tests/test_alerts.py::test_crossing[down-values1] PASSED                 [ 63%]
+tests/test_alerts.py::test_crossing[above-values2] PASSED                [ 66%]
+tests/test_alerts.py::test_crossing[below-values3] PASSED                [ 69%]
+tests/test_alerts.py::test_window[rise-1] PASSED                         [ 72%]
+tests/test_alerts.py::test_window[fall--1] PASSED                        [ 75%]
+tests/test_alerts.py::test_risk PASSED                                   [ 77%]
+tests/test_alerts.py::test_missing_sample_cannot_prove_recross_or_reset_level PASSED [ 80%]
+tests/test_delivery.py::test_permissions[p0-False] PASSED                [ 83%]
+tests/test_delivery.py::test_permissions[p1-False] PASSED                [ 86%]
+tests/test_delivery.py::test_permissions[p2-False] PASSED                [ 88%]
+tests/test_delivery.py::test_permissions[p3-True] PASSED                 [ 91%]
+tests/test_delivery.py::test_permissions[p4-True] PASSED                 [ 94%]
+tests/test_delivery.py::test_lease PASSED                                [ 97%]
+tests/test_delivery.py::test_retry PASSED                                [100%]
+
+=============================== warnings summary ===============================
+../../venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  ./venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 36 passed, 1 warning in 4.52s =========================
+Mon Dec 21 11:34:06 UTC 2026

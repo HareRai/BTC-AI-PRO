@@ -118,12 +118,13 @@ class Scheduler:
         self.key = (mark, self.p.version, boundary("1m", a["as_of"]), status["session"])
         return mark
 
-    def tick(self):
+    def tick(self, *, journal=None, deadline=None):
         with self.lock:
             start = perf_counter()
             status = self.c.status()
             at = now()
             mark = None
+            published = None
             ticket = None
             reasons = []
             quote = {}
@@ -236,7 +237,12 @@ class Scheduler:
                             if deny:
                                 reasons.append(deny)
                             else:
+                                published = ticket
                                 self.stats["published"] += 1
+                if journal:
+                    journal(sql, self, stamp, ok, reasons, published)
+                if deadline is not None and (perf_counter() >= deadline or self.stop.is_set()):
+                    raise TimeoutError("取消本轮写入")
             if ok:
                 self.assessed = key
             else:

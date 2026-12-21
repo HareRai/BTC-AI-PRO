@@ -9,3 +9,7 @@
 5. 从本人 EAS 构建详情下载 APK，记录版本和 SHA-256。仅允许可信来源安装，测试后关闭临时安装权限。核对六页导航、冷启动、网络切换、过期隐藏、前后台切换、字体放大和覆盖安装。记录设备、系统版本、网络与失败现象。
 
 CI 编译检查使用临时调试签名和 ARM64 架构，调试应用依赖 Metro，不能作为独立安装版交付。CI 不向公开仓库上传签名或应用包。EAS 官方说明见 [APK 构建](https://docs.expo.dev/build-reference/apk/)。
+
+## 第六阶段独立测试包
+
+[phase6-apk.yml](../.github/workflows/phase6-apk.yml) 使用 GitHub Actions 原生 Gradle assembleRelease，内嵌 Hermes JS，独立包名 com.btcaipro.app.preview，仅 ARM64。签名为一次性测试签名，后续不同签名无法覆盖安装，卸载会清除本地配置。与常规 PR 检查分开。登录 GitHub 下载 [测试压缩包](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50765191696/artifacts/17423197655)，解压核对 SHA256SUMS 和提交，参见[验收记录](acceptance/PHASE_06.md)。限期保存，未做真机安装验证。

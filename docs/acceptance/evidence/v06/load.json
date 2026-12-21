@@ -1,0 +1,1 @@
+{"arch":"x86_64","db_bytes":15020032,"drain_s":0.15741736199925072,"duplicates":0,"max_ms":21.60453000033158,"median_ms":6.75567600001159,"p95_ms":9.80634600000485,"page_size":20,"pages":200,"python":"3.12.16","queued":1000,"rss_kib":75100,"seeded":50000,"sqlite":"3.55.0","synthetic":true,"workers":4,"write_s":0.5544812819998697}

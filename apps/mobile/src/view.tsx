@@ -1,3 +1,7 @@
+import { origin, fixed, storeOrigin } from "./origin";
+import { Plans } from "./plans";
+import { Pressable, TextInput } from "react-native";
+import { MonitorCard } from "./Monitor";
 import { Brief, RiskForm } from "./StrategyPanel";
 import { Chart } from "./Chart";
 import { request, labels } from "./market";
@@ -28,7 +32,7 @@ export function Page({
           <Text style={s.brand}>
             BTC <Text style={{ color: mint }}>AI PRO</Text>
           </Text>
-          <Text style={s.note}>v0.5.0</Text>
+          <Text style={s.note}>v0.6.0</Text>
         </View>
         <Text style={s.title}>{title}</Text>
         {children}
@@ -86,6 +90,7 @@ export function QuotePage({ market = false }: { market?: boolean }) {
         <Chart />
       ) : (
         <>
+          <MonitorCard />
           <Brief />
           <Overview />
         </>
@@ -140,6 +145,9 @@ export function Pending({ title, info }: { title: string; info: string }) {
   );
 }
 export function Settings() {
+  const { device } = useContext(Plans);
+  const [address, setAddress] = useState(origin),
+    [notice, show] = useState("");
   return (
     <Page title="设置">
       <View style={s.panel}>
@@ -151,11 +159,50 @@ export function Settings() {
         />
         <Row label="交易权限" value="无" />
         <Row label="付费 AI" value="未启用" />
+        <Text style={s.note}>当前服务 · {origin || "直连 BingX"}</Text>
+        {!fixed && (
+          <>
+            <Text style={s.note}>
+              仅使用自己管理的 HTTPS
+              服务，留空恢复直连。凭据绑定原地址。更换地址前请先停用原风险配置。
+            </Text>
+            <TextInput
+              accessibilityLabel="专用后端 HTTPS 地址"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              editable={!device}
+              maxLength={255}
+              style={[
+                s.value,
+                { minHeight: 48, backgroundColor: "#091424", padding: 10 },
+              ]}
+              value={address}
+              onChangeText={setAddress}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={!!device}
+              style={{ paddingVertical: 14 }}
+              onPress={() =>
+                void storeOrigin(address)
+                  .then(() => show("已保存。完全退出应用并重新打开后生效。"))
+                  .catch(() => show("地址无效或无法保存，仅支持 HTTPS 源站。"))
+              }
+            >
+              <Text style={{ color: device ? muted : mint }}>保存服务地址</Text>
+            </Pressable>
+            {!!notice && <Text style={s.note}>{notice}</Text>}
+          </>
+        )}
       </View>
       {direct ? (
         <Text style={s.note}>风险设置需连接专用 HTTPS 后端。</Text>
       ) : (
-        <RiskForm />
+        <>
+          <MonitorCard settings />
+          <RiskForm />
+        </>
       )}
     </Page>
   );

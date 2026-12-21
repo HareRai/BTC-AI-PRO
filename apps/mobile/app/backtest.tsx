@@ -31,7 +31,7 @@ import {
   type Point,
 } from "../src/research";
 
-const origin = process.env.EXPO_PUBLIC_API_URL?.trim() ?? "";
+import {origin} from "../src/origin";
 const mint = "#75E9CB",
   muted = "#A7B7CA",
   amber = "#FFBA72";

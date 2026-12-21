@@ -2,7 +2,7 @@ import { createContext, useEffect, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { endpoint, fresh, parse, type Tick } from "./quote";
 
-const origin = process.env.EXPO_PUBLIC_API_URL?.trim() ?? "";
+import { origin } from "./origin";
 export const direct = !origin;
 type Snapshot = {
   tick?: Tick;

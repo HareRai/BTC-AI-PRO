@@ -14,10 +14,11 @@ from .backtest.api import router as backtests
 from .backtest.jobs import Queue
 from .collector import Collector
 from .market import quote
+from .monitor.api import router as monitor_router
+from .monitor.service import Monitor
 from .routes import router
 from .storage import database, record
 from .strategy.api import router as strategy_router
-from .strategy.service import Scheduler
 
 
 def now() -> int:
@@ -75,7 +76,7 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             collector.close()
             raise RuntimeError("collector already active")
         app.state.collector = collector
-        app.state.strategies = Scheduler(collector)
+        app.state.strategies = Monitor(collector)
         app.state.strategies.start()
         queue = Queue()
         try:
@@ -96,12 +97,12 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             raise HTTPException(503, x["state"], headers={"Cache-Control": "no-store"})
         return Ticker(**(quote(x["data"], now()) | {"received": x["received"]}))
 
-    api = FastAPI(title="BTC AI Pro", version="0.5.0", lifespan=lifespan)
+    api = FastAPI(title="BTC AI Pro", version="0.6.0", lifespan=lifespan)
 
     @api.get("/health")
     def health(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "up", "version": "0.5.0"}
+        return {"status": "up", "version": "0.6.0"}
 
     @api.get("/ready")
     def ready(response: Response):
@@ -123,6 +124,7 @@ def create_app(feed: Feed | None = None) -> FastAPI:
     api.include_router(analysis_router)
     api.include_router(strategy_router)
     api.include_router(backtests)
+    api.include_router(monitor_router)
     return api
 
 
