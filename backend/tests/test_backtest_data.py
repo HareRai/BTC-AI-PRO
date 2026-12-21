@@ -29,10 +29,10 @@ from app.strategy.config import DEFAULT
 from app.strategy.signals import detect
 
 
-def pages():
+def pages(days=8):
     first = boundary("1w", START) - 14 * DAY
-    end = first + 8 * DAY
-    yield dict(symbol=SYMBOL, exchange="BingX", market="swap", end=end, downloaded=end, days=8)
+    end = first + days * DAY
+    yield dict(symbol=SYMBOL, exchange="BingX", market="swap", end=end, downloaded=end, days=days)
     minutes = {}
     for k, s in STEPS.items():
         data = []
@@ -224,3 +224,34 @@ def test_monitor_rejects_lookahead_structure_and_protects_prior_order():
     )
     assert gate(a, DEFAULT) and gate(before, DEFAULT) is None
     assert ticket == replay.orders[0]["ticket"] and not replay.book.positions
+
+
+def test_quarantine_keeps_suffix_unchanged_and_rejects_conflicted_windows(tmp_path):
+    from audit_history5 import quarantine
+
+    rows = list(pages(15))
+    first = rows[0]["end"] - 15 * DAY
+    hourly = next(page for page in rows if page.get("k") == "1h")
+    bad = next(bar for bar in hourly["rows"] if bar[0] == first)
+    bad[2] = "60000"
+    source = write(tmp_path / "original.gz", rows)
+    original = digest(source)
+    with pytest.raises(Invalid, match="1h aggregation"):
+        Snapshot(source, original)
+    out = tmp_path / "safe.gz"
+    with pytest.raises(Invalid, match="digest"):
+        quarantine(source, "wrong", out)
+    report = quarantine(source, original, out)
+    assert digest(source) == original and report["cutoff"] == first + 3600000
+    assert [x["period"] for x in report["conflicts"]] == ["1h"]
+    safe = Snapshot(out, digest(out))
+    for k in report["quarantined"]:
+        assert min(safe.rows[k]) >= report["cutoff"]
+    with pytest.raises(Invalid):
+        safe.check(first, safe.end)
+    assert safe.header["parent"] == original
+    assert safe.check(safe.end - DAY, safe.end)["usable"]
+    assert safe.rows["1m"][safe.end - MINUTE] == tuple(map(D, rows[1]["rows"][-1][1:]))
+    other = tmp_path / "again.gz"
+    assert quarantine(source, original, other) == report
+    assert digest(other) == digest(out)
