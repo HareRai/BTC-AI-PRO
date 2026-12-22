@@ -100,4 +100,4 @@ PYTHONPATH=. python tests/check_device_contract.py
 
 ### 第七阶段本地智能报告
 
-迁移至 0009，配置已存在的设备私有凭据；安卓“分析”页刷新报告。“设置”显示当前 Provider 与预算。本地规则默认，真实 AI、自动请求及预算均关闭；不会请求交易所密钥。见 [AI 架构](docs/AI_ARCHITECTURE.md)、[配置](docs/AI_PROVIDER.md)和[第七阶段证据](docs/acceptance/PHASE_07.md)。任何地域的生产部署可用性不由开发环境证据推断。
+迁移至 0010，配置已存在的设备私有凭据；安卓“分析”页刷新报告。“设置”显示当前 Provider 与预算。本地规则默认，真实 AI、自动请求及预算均关闭；不会请求交易所密钥。见 [AI 架构](docs/AI_ARCHITECTURE.md)、[配置](docs/AI_PROVIDER.md)和[第七阶段证据](docs/acceptance/PHASE_07.md)。任何地域的生产部署可用性不由开发环境证据推断。

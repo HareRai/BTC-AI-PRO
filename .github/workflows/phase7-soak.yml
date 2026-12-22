@@ -1,5 +1,7 @@
-name: Phase 7 public market and mock-only AI soak
+name: Phase 7 fixed candidate public market and mock-only AI soak
 on:
+  # Change this workflow intentionally once, on the exact runtime candidate.
+  # Evidence-only pushes do not start another 120-minute job.
   push:
     branches: [feat/phase7-ai-analysis]
     paths: [.github/workflows/phase7-soak.yml]

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as ai from "../src/aiAnalysis.ts";
@@ -71,10 +72,13 @@ test("request gate blocks concurrent clicks, handles timeout and quarantines abo
   assert.equal(next.signal.aborted, true);
 });
 
-const code = ts.transpileModule(readFileSync(new URL("../src/AiPanel.tsx", import.meta.url), "utf8"), {
+const transform = (source) => ts.transpileModule(readFileSync(new URL(source, import.meta.url), "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
-function setup(external = false) {
+const code = transform("../src/AiPanel.tsx") + "\nexports.testReportSession = ReportSession;";
+const pendingCode = transform("../src/aiPending.ts");
+const defaultDevice = { origin: "https://one.example", token: "1".repeat(64) };
+function setup(external = false, saved = new Map(), device = defaultDevice, study, hooksOptions = {}) {
   const cells = [];
   const requests = [];
   const focus = [];
@@ -82,6 +86,8 @@ function setup(external = false) {
   const timers = [];
   let appChange;
   let i = 0;
+  let now = tick;
+  let nonce = 0xab;
   const hooks = {
     useState: (initial) => {
       const n = i++;
@@ -96,31 +102,56 @@ function setup(external = false) {
     useCallback: (fn) => fn,
   };
   const module = {};
+  const pending = {};
+  const jsx = (kind, props) => ({ kind, props });
+  const secure = {
+    getItem: () => JSON.stringify({ external, preview: true }),
+    getItemAsync: async (key) => saved.get(key) ?? null,
+    setItemAsync: async (key, value) => {
+      await hooksOptions.beforeWrite?.();
+      saved.set(key, value);
+    },
+    deleteItemAsync: async (key) => { saved.delete(key); },
+  };
+  runInNewContext(pendingCode, {
+    exports: pending, Date: { now: () => now },
+    require: (name) => ({
+      "expo-crypto": {
+        CryptoDigestAlgorithm: { SHA256: "SHA256" },
+        digestStringAsync: async (_, value) => createHash("sha256").update(value).digest("hex"),
+        getRandomBytesAsync: async (length) => Uint8Array.from({ length }, () => nonce++ & 255),
+      },
+      "expo-secure-store": secure,
+      "./aiAnalysis": ai,
+    }[name]),
+  });
   runInNewContext(code, {
-    exports: module, Date: { now: () => tick },
+    exports: module, Date: { now: () => now },
     setTimeout: (fn) => timers.push(fn) - 1,
     clearTimeout: (i) => { timers[i] = undefined; },
     require: (name) => ({
       "react": hooks,
-      "react/jsx-runtime": {},
+      "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: Symbol("Fragment") },
       "react-native": {
         StyleSheet: { create: (styles) => styles, hairlineWidth: 1 },
         AppState: { currentState: "active", addEventListener: (_, f) => { appChange = f; return { remove() {} }; } },
       },
       "expo-router": { useFocusEffect: (f) => focus.push(f) },
       "expo-clipboard": {},
-      "expo-secure-store": { getItem: () => JSON.stringify({ external, preview: true }) },
+      "expo-secure-store": secure,
       "./plans": { call: (_, path, ctrl, body, scope) => {
         assert.equal(scope, "ai");
-        return new Promise((resolve) => requests.push({ path, ctrl, body, resolve }));
+        return new Promise((resolve, reject) => requests.push({ path, ctrl, body, resolve, reject }));
       }},
       "./aiAnalysis": ai,
+      "./aiPending": pending,
     }[name]),
   });
-  const device = {};
-  const rerender = () => { i = 0; return module.useAiPanel(device); };
-  return { rerender, requests, start: () => focus[0](), go: (value) => appChange(value),
-    poll: () => { effects.at(-1)(); timers.at(-1)(); } };
+  const rerender = () => { i = 0; return module.useAiPanel(device, study); };
+  const renderPanel = () => { i = 0; return module.testReportSession({ device, study }); };
+  return { renderPanel, rerender, requests, saved, start: () => focus[0](), go: (value) => appChange(value),
+    advance: (ms) => { now += ms; },
+    poll: () => { rerender(); effects.at(-1)(); timers.at(-1)(); } };
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 test("actual analysis hook runs only reads on focus, ignores delayed old results and resumes", async () => {
@@ -156,8 +187,11 @@ test("actual manual entry blocks duplicate requests and dispatches explicit canc
     const current = app.rerender();
     current.requestReport();
     current.requestReport();
+    await flush();
     assert.deepEqual(app.requests.map((x) => x.path), ["local", "status", "reports"]);
     assert.equal(app.requests[2].body.snapshot_id, report.snapshot_id);
+    assert.match(app.requests[2].body.request_id, /^[a-f0-9]{64}$/);
+    assert.equal(JSON.parse(Array.from(app.saved.values())[0]).request_id, app.requests[2].body.request_id);
     app.requests[2].resolve({ job: running });
     await flush();
     assert.equal(app.rerender().job.state, "running");
@@ -166,6 +200,7 @@ test("actual manual entry blocks duplicate requests and dispatches explicit canc
     app.requests[3].resolve({ job: { ...running, state: "cancelled" } });
     await flush();
     assert.equal(app.rerender().job.state, "cancelled");
+    assert.equal(app.saved.size, 0);
   } finally { done(); }
 });
 
@@ -178,6 +213,7 @@ test("data-validated result refresh after a pending AI job cannot be overwritten
     app.requests[1].resolve(ready);
     await flush();
     app.rerender().requestReport();
+    await flush();
     app.requests[2].resolve({ job: running });
     await flush();
     app.rerender().refresh();
@@ -190,7 +226,7 @@ test("data-validated result refresh after a pending AI job cannot be overwritten
     assert.equal(app.rerender().job.id, running.id);
     app.poll();
     const old = { ...report, report_id: "f".repeat(64), provider: "openai", model: "test-model", validation_status: "verified" };
-    assert.equal(app.requests[5].path, "jobs/" + running.id);
+    assert.equal(app.requests[5].path, "jobs/by-request/" + app.requests[2].body.request_id);
     app.requests[5].resolve({ job: { ...running, state: "complete", report_id: old.report_id } });
     await flush();
     assert.equal(app.requests[6].path, "reports/" + old.report_id + "?current=true");
@@ -198,5 +234,184 @@ test("data-validated result refresh after a pending AI job cannot be overwritten
     await flush();
     assert.equal(app.rerender().job.state, "complete");
     assert.equal(app.rerender().current.report_id, newer.report_id);
+  } finally { done(); }
+});
+
+
+async function foreground(app) {
+  const initial = app.requests.length;
+  app.rerender();
+  const close = app.start();
+  app.requests[initial].resolve({ report });
+  app.requests[initial + 1].resolve(ready);
+  await flush();
+  assert.equal(app.rerender().restored, true);
+  return close;
+}
+
+test("ordinary background before POST acknowledgement recovers read-only, then cancels", async () => {
+  const app = setup(true);
+  const done = await foreground(app);
+  try {
+    app.rerender().requestReport();
+    await flush();
+    const sent = app.requests[2];
+    app.go("background");
+    assert.equal(sent.ctrl.signal.aborted, true);
+    sent.resolve({ job: running });
+    await flush();
+    app.go("active");
+    app.requests[3].resolve({ report });
+    app.requests[4].resolve(ready);
+    await flush();
+    assert.equal(app.rerender().job, undefined);
+    app.poll();
+    assert.equal(app.requests[5].path, "jobs/by-request/" + sent.body.request_id);
+    assert.equal(app.requests[5].body, undefined);
+    app.requests[5].resolve({ job: running });
+    await flush();
+    assert.equal(app.rerender().job.id, running.id);
+    app.rerender().cancel();
+    app.requests[6].resolve({ job: { ...running, state: "cancelled" } });
+    await flush();
+    assert.equal(app.saved.size, 0);
+    assert.equal(app.requests.filter((x) => x.path === "reports").length, 1);
+  } finally { done(); }
+});
+
+test("detail transport timeout cannot hide terminal state; retry remains read-only", async () => {
+  const app = setup(true);
+  const done = await foreground(app);
+  try {
+    app.rerender().requestReport();
+    await flush();
+    app.requests[2].resolve({ job: running });
+    await flush();
+    app.poll();
+    const finished = { ...running, state: "complete", report_id: report.report_id };
+    app.requests[3].resolve({ job: finished });
+    await flush();
+    assert.equal(app.rerender().job.state, "complete");
+    assert.equal(app.saved.size, 0);
+    app.requests[4].ctrl.abort();
+    app.requests[4].reject(Error("transport timeout"));
+    await flush();
+    let result = app.rerender();
+    assert.equal(result.error, "");
+    assert.equal(result.detailRetry.id, running.id);
+    assert.equal(result.local, true);
+    result.retryCompleted();
+    assert.equal(app.requests[5].path, "reports/" + report.report_id + "?current=true");
+    assert.equal(app.requests[5].body, undefined);
+    app.requests[5].resolve({ report });
+    await flush();
+    result = app.rerender();
+    assert.equal(result.detailRetry, undefined);
+    assert.equal(result.job.state, "complete");
+    assert.equal(app.requests.filter((x) => x.path === "reports").length, 1);
+  } finally { done(); }
+});
+
+test("fresh session recovers only the matching server, token and market or backtest scope", async () => {
+  const app = setup(true);
+  const first = await foreground(app);
+  app.rerender().requestReport();
+  await flush();
+  const sent = app.requests[2], stored = JSON.parse([...app.saved.values()][0]);
+  assert.deepEqual(Object.keys(stored).sort(), ["created_at", "request_id", "snapshot_id"]);
+  first();
+  for (const [device, study] of [
+    [{ ...defaultDevice, origin: "https://two.example" }, undefined],
+    [{ ...defaultDevice, token: "2".repeat(64) }, undefined],
+    [defaultDevice, "another-study"],
+  ]) {
+    const other = setup(true, app.saved, device, study);
+    const close = await foreground(other);
+    assert.equal(other.rerender().pending, undefined);
+    assert.equal(other.requests.length, 2);
+    close();
+  }
+  const same = setup(true, app.saved);
+  const close = await foreground(same);
+  try {
+    assert.equal(same.rerender().pending.request_id, sent.body.request_id);
+    same.poll();
+    assert.equal(same.requests[2].path, "jobs/by-request/" + sent.body.request_id);
+    assert.equal(same.requests[2].body, undefined);
+  } finally { close(); }
+});
+
+test("missing job expiry requires a successful private lookup, permits only an explicit new request", async () => {
+  const app = setup(true);
+  const done = await foreground(app);
+  try {
+    app.rerender().requestReport();
+    await flush();
+    app.requests[2].reject(Error("lost acknowledgement"));
+    await flush();
+    app.rerender().recover();
+    app.requests[3].resolve({ job: null });
+    await flush();
+    assert.equal(app.rerender().pending.request_id, app.requests[2].body.request_id);
+    app.advance(120_000);
+    app.rerender().recover();
+    app.requests[4].reject(Error("offline beyond wait window"));
+    await flush();
+    assert.equal(app.saved.size, 1);
+    app.rerender().recover();
+    app.requests[5].resolve({ job: null });
+    await flush();
+    assert.equal(app.rerender().pending, undefined);
+    assert.equal(app.saved.size, 0);
+    assert.equal(app.requests.filter((x) => x.path === "reports").length, 1);
+    app.rerender().refresh();
+    const newReport = { ...report, generated_at: tick + 120_000, expires_at: tick + 121_000 };
+    app.requests[6].resolve({ report: newReport });
+    app.requests[7].resolve(ready);
+    await flush();
+    app.rerender().requestReport();
+    await flush();
+    assert.equal(app.requests.filter((x) => x.path === "reports").length, 2);
+    assert.notEqual(app.requests[8].body.request_id, app.requests[2].body.request_id);
+  } finally { done(); }
+});
+
+test("failed local persistence does not send a manual AI request", async () => {
+  const app = setup(true, new Map(), defaultDevice, undefined, {
+    beforeWrite: async () => { throw Error("secure storage write failed"); },
+  });
+  const done = await foreground(app);
+  try {
+    app.rerender().requestReport();
+    await flush();
+    assert.equal(app.requests.length, 2);
+    assert.equal(app.rerender().pending, undefined);
+  } finally { done(); }
+});
+
+
+function labeled(nodes, label) {
+  if (Array.isArray(nodes)) return nodes.flatMap((item) => labeled(item, label));
+  if (!nodes || typeof nodes !== "object" || !nodes.props) return [];
+  return (nodes.props.label === label ? [nodes.props] : []).concat(labeled(nodes.props.children, label));
+}
+test("rendered report controls disable resend while waiting and expose read-only recovery", async () => {
+  const app = setup(true);
+  const done = await foreground(app);
+  try {
+    let tree = app.renderPanel();
+    const request = labeled(tree, "请求 AI 解释")[0];
+    assert.equal(request.disabled, false);
+    request.onPress();
+    await flush();
+    app.requests[2].reject(Error("ordinary interruption"));
+    await flush();
+    tree = app.renderPanel();
+    assert.equal(labeled(tree, "请求 AI 解释").length, 0);
+    const recover = labeled(tree, "核对先前请求")[0];
+    assert.equal(recover.disabled, false);
+    recover.onPress();
+    assert.equal(app.requests[3].path, "jobs/by-request/" + app.requests[2].body.request_id);
+    assert.equal(app.requests[3].body, undefined);
   } finally { done(); }
 });

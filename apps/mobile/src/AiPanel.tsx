@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router";
 import { setStringAsync } from "expo-clipboard";
 import * as SecureStore from "expo-secure-store";
 import { call, Plans, type Device } from "./plans";
+import { loadPending, missingRequestExpired, newPending, pendingKey, writePending, type PendingAi } from "./aiPending";
 import {
   activeAiJob, aiHistory, aiJob, aiProviderLabel, aiReport, aiStatus,
   AiRequestGate, freshAiReport, mayRequestAi, type AiJob, type AiReport, type AiStatus,
@@ -67,19 +68,38 @@ export function useAiPanel(device: Device, study?: string) {
   const [cursor, setCursor] = useState<number | null>(null);
   const [detail, setDetail] = useState<AiReport>();
   const [job, setJob] = useState<AiJob>();
+  const [pending, setPending] = useState<PendingAi>();
+  const [restored, setRestored] = useState(false);
+  const [detailRetry, setDetailRetry] = useState<AiJob>();
+  const storage = useRef<string>(undefined);
+  const restoreSerial = useRef(0);
+  const waiting = useRef<PendingAi>(undefined);
   const requested = useRef<string>(undefined);
+  const putPending = useCallback((next?: PendingAi) => {
+    waiting.current = next;
+    setPending(next);
+  }, []);
   const [clock, tick] = useState(Date.now());
   const run = useCallback(
-    (work: (send: Invoke) => Promise<(() => void) | void>) => {
+    (work: (
+      send: Invoke,
+      apply: (next: () => void, transportError?: boolean) => boolean,
+      valid: () => boolean,
+    ) => Promise<(() => void) | void>) => {
       if (session.current !== device) return;
       const ctrl = gate.begin();
       if (!ctrl) return;
       working(true);
       warn("");
-      void work((path, body) => endpoint(device, path, ctrl, body))
-        .then((apply) => {
-          if (gate.valid(ctrl) && session.current === device) apply?.();
-        })
+      const valid = () => gate.valid(ctrl) && session.current === device;
+      const apply = (next: () => void, transportError = false) => {
+        // HTTP timeout aborts signal but retains ownership; screen changes reset it.
+        if (!valid() && !(transportError && gate.owns(ctrl) && session.current === device)) return false;
+        next();
+        return true;
+      };
+      void work((path, body) => endpoint(device, path, ctrl, body), apply, valid)
+        .then((next) => { if (next) apply(next); })
         .catch(() => {
           if (gate.owns(ctrl) && session.current === device) {
             setStatus(undefined);
@@ -111,6 +131,23 @@ export function useAiPanel(device: Device, study?: string) {
       };
     });
   }, [run, study]);
+  const restore = useCallback(() => {
+    const serial = ++restoreSerial.current;
+    setRestored(false);
+    void pendingKey(device, study)
+      .then(async (key) => ({ key, record: await loadPending(key) }))
+      .then(({ key, record }) => {
+        if (serial !== restoreSerial.current || session.current !== device) return;
+        storage.current = key;
+        putPending(record);
+        if (record) requested.current = record.snapshot_id;
+        setRestored(true);
+      })
+      .catch(() => {
+        if (serial === restoreSerial.current && session.current === device)
+          message("无法读取待确认请求；已暂停发起外部分析。");
+      });
+  }, [device, putPending, study]);
   useFocusEffect(
     useCallback(() => {
       let shown = true;
@@ -118,6 +155,8 @@ export function useAiPanel(device: Device, study?: string) {
         gate.reset();
         working(false);
         markChecked(false);
+        setRestored(false);
+        restoreSerial.current++;
         session.current = value === "active" && shown ? device : undefined;
         foreground(!!session.current);
         if (!session.current) return;
@@ -126,16 +165,18 @@ export function useAiPanel(device: Device, study?: string) {
         if (!next.preview) setCurrent(undefined);
         tick(Date.now());
         refresh();
+        restore();
       };
       onState(AppState.currentState ?? "active");
       const change = AppState.addEventListener("change", onState);
       return () => {
         shown = false;
+        restoreSerial.current++;
         gate.reset();
         session.current = undefined;
         change.remove();
       };
-    }, [device, gate, refresh]),
+    }, [device, gate, refresh, restore]),
   );
   useEffect(() => {
     if (!active || !current || current.expires_at <= clock) return;
@@ -143,56 +184,111 @@ export function useAiPanel(device: Device, study?: string) {
     const timer = setTimeout(() => tick(Date.now()), delay);
     return () => clearTimeout(timer);
   }, [clock, active, current]);
-  useEffect(() => {
-    if (!active || busy || error || !activeAiJob(job)) return;
-    const timer = setTimeout(() => {
-      run(async (send) => {
-        const next = aiJob((await send("jobs/" + job!.id)).job);
-        if (next.id !== job!.id) throw Error();
-        const report = next.report_id ? aiReport((await send("reports/" + next.report_id + "?current=true")).report) : undefined;
-        if (report && (report.report_id !== next.report_id || report.snapshot_id !== requested.current)) throw Error();
-        return () => {
-          setJob(next);
-          if (report) {
-            setCurrent((latest) => latest?.snapshot_id === report.snapshot_id ? report : latest);
-            if (report.fallback_reason) message("已降级至本地分析 · " + reasonLabel(report.fallback_reason));
-            tick(Date.now());
-          }
-        };
+  const getCompleted = useCallback(async (
+    send: Invoke, next: AiJob, snapshot: string, apply: (next: () => void, transportError?: boolean) => boolean,
+  ) => {
+    if (next.state !== "complete" || !next.report_id) return;
+    try {
+      const report = aiReport((await send("reports/" + next.report_id + "?current=true")).report);
+      if (report.report_id !== next.report_id || report.snapshot_id !== snapshot) throw Error();
+      apply(() => {
+        setDetailRetry(undefined);
+        setCurrent((latest) => latest?.snapshot_id === report.snapshot_id ? report : latest);
+        if (report.fallback_reason) message("已降级至本地分析 · " + reasonLabel(report.fallback_reason));
+        tick(Date.now());
       });
-    }, 2500);
+    } catch {
+      apply(() => {
+        setDetailRetry(next);
+        message("分析已完成，暂时无法读取详情；可重试或查看历史。");
+      }, true);
+    }
+  }, []);
+  const accept = useCallback(async (
+    send: Invoke, next: AiJob, record: PendingAi, key: string,
+    apply: (next: () => void, transportError?: boolean) => boolean,
+  ) => {
+    if (!apply(() => {
+      requested.current = record.snapshot_id;
+      setJob(next);
+      setDetailRetry(undefined);
+      message(next.state === "cancelled" ? "请求已取消" : "");
+    })) return;
+    if (activeAiJob(next)) return;
+    // The server's terminal job state is independent of report-detail fetch.
+    try {
+      await writePending(key);
+      apply(() => putPending(undefined));
+    } catch {
+      apply(() => message("无法清除待确认请求，重新核对后再发起新请求。"));
+    }
+    await getCompleted(send, next, record.snapshot_id, apply);
+  }, [getCompleted, putPending]);
+  const recover = useCallback(() => {
+    const record = waiting.current;
+    const key = storage.current;
+    if (!record || !key || !restored) return;
+    run(async (send, apply) => {
+      const response = await send("jobs/by-request/" + record.request_id);
+      if (response.job === null) {
+        if (missingRequestExpired(record, Date.now())) {
+          if (!apply(() => {})) return;
+          await writePending(key);
+          return () => {
+            putPending(undefined);
+            setJob(undefined);
+            message("服务端未接收原请求，等待已过期；如需要，请手动重新发起。");
+          };
+        }
+        return;
+      }
+      const next = aiJob(response.job);
+      if (job && next.id !== job.id) throw Error();
+      await accept(send, next, record, key, apply);
+    });
+  }, [accept, job, putPending, restored, run]);
+  useEffect(() => {
+    if (!active || busy || error || !pending || !restored) return;
+    const timer = setTimeout(recover, 2500);
     return () => clearTimeout(timer);
-  }, [active, busy, error, job, run]);
+  }, [active, busy, error, pending, recover, restored]);
   const local = checked && !error && freshAiReport(current, clock);
   function requestReport() {
-    if (!checked || error || !p.external || !mayRequestAi(status) || !current ||
+    const key = storage.current;
+    if (!key || !restored || waiting.current || !checked || error ||
+        !p.external || !mayRequestAi(status) || !current ||
         !freshAiReport(current, Date.now()) || activeAiJob(job)) return;
-    run(async (send) => {
-      const next = aiJob((await send("reports", { snapshot_id: current.snapshot_id })).job);
-      const report = next.report_id ? aiReport((await send("reports/" + next.report_id + "?current=true")).report) : undefined;
-      if (report && (report.report_id !== next.report_id || report.snapshot_id !== current.snapshot_id))
-        throw Error();
-      return () => {
-        requested.current = current.snapshot_id;
-        setJob(next);
-        if (report) {
-          setCurrent((latest) => latest?.snapshot_id === report.snapshot_id ? report : latest);
-          if (report.fallback_reason) message("已降级至本地分析 · " + reasonLabel(report.fallback_reason));
-          tick(Date.now());
-        }
-      };
+    run(async (send, apply, valid) => {
+      const record = await newPending(current.snapshot_id);
+      if (!valid()) return;
+      await writePending(key, record);
+      if (!apply(() => {
+        putPending(record);
+        setJob(undefined);
+        setDetailRetry(undefined);
+        requested.current = record.snapshot_id;
+      })) return;
+      const next = aiJob((await send("reports", {
+        snapshot_id: record.snapshot_id, request_id: record.request_id,
+      })).job);
+      await accept(send, next, record, key, apply);
     });
   }
   function cancel() {
-    if (!job || !activeAiJob(job)) return;
-    run(async (send) => {
+    const record = waiting.current;
+    const key = storage.current;
+    if (!record || !key || !job || !activeAiJob(job)) return;
+    run(async (send, apply) => {
       const next = aiJob((await send("jobs/" + job.id + "/cancel", {})).job);
       if (next.id !== job.id) throw Error();
-      return () => {
-        setJob(next);
-        message(next.state === "cancelled" ? "请求已取消" : "请求已处理，无法取消或撤回费用");
-      };
+      await accept(send, next, record, key, apply);
+      if (next.state !== "cancelled") apply(() => message("请求已处理，无法取消或撤回费用"));
     });
+  }
+  function retryCompleted() {
+    const snapshot = requested.current;
+    if (!detailRetry || !snapshot) return;
+    run((send, apply) => getCompleted(send, detailRetry, snapshot, apply));
   }
   function load(before?: number) {
     run(async (send) => {
@@ -215,8 +311,9 @@ export function useAiPanel(device: Device, study?: string) {
       return () => setDetail(found);
     });
   }
-  return { p, active, busy, error, notice, status, current, local, job, history, cursor, detail,
-    load, show, refresh, requestReport, cancel, message, clearHistory: () => {
+  return { p, active, busy, error, notice, status, current, local, job, pending, restored, detailRetry,
+    history, cursor, detail, load, show, refresh, recover, restore, retryCompleted,
+    requestReport, cancel, message, clearHistory: () => {
       setHistory(undefined);
       setCursor(null);
       setDetail(undefined);
@@ -300,11 +397,19 @@ function ReportSession({ device, study }: { device: Device; study?: string }) {
         <Button label="刷新本地报告" onPress={a.refresh} disabled={!a.active || a.busy} />
         {mayRequestAi(a.status) && a.p.external && (
           <Button label="请求 AI 解释" onPress={a.requestReport}
-            disabled={!a.active || !a.local || a.busy || activeAiJob(a.job)} />
+            disabled={!a.active || !a.local || a.busy || !a.restored || !!a.pending || activeAiJob(a.job)} />
         )}
         <Button label={a.history ? "关闭历史报告" : "查看历史报告"}
           onPress={() => a.history ? a.clearHistory() : a.load()} disabled={!a.active || a.busy} />
       </View>
+      {a.pending && !activeAiJob(a.job) && <View style={s.group}>
+        <Text style={s.text}>正在确认先前请求；不会自动重新发送。</Text>
+        <Button label="核对先前请求" onPress={a.recover} disabled={!a.active || a.busy || !a.restored} />
+      </View>}
+      {!a.restored && !!a.notice && <Button label="重新读取待确认请求" onPress={a.restore}
+        disabled={!a.active || a.busy} />}
+      {a.detailRetry && <Button label="重试读取已完成报告" onPress={a.retryCompleted}
+        disabled={!a.active || a.busy} />}
       {activeAiJob(a.job) && <View style={s.group}>
         <Text style={s.text}>AI 分析生成中 · 不影响行情和风控</Text>
         <Button label="取消分析请求" onPress={a.cancel} disabled={a.busy || !a.active} />

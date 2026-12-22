@@ -15,10 +15,12 @@ from ..monitor.store import transaction
 from ..strategy.config import NAMES, RISK_VERSION, VERSION
 from ..strategy.lifecycle import TERMINAL
 from ..strategy.repository import dump, records
+from .backtest_evidence import LEGACY_LABEL, explanation, partitions
 from .provider import PROMPT_VERSION
 
 SCHEMA: Literal["ai-report-1"] = "ai-report-1"
 SNAPSHOT = "ai-snapshot-1"
+TEMPLATE_VERSION = "btc-report-template-2"
 TTL = 10_000
 ITEMS = {
     "price": ("price",),
@@ -104,7 +106,7 @@ def copy_backtest(sql, key):
         for name in ("win_rate", "avg_r", "profit_factor"):
             metrics[name] = None
     source = raw.get("config", {})
-    holdout = raw.get("validation", {}).get("holdout") or {}
+    scopes, rolling = partitions(raw.get("validation"))
     return dict(
         checksum=row["checksum"],
         dataset=raw.get("dataset"),
@@ -113,7 +115,8 @@ def copy_backtest(sql, key):
         start=source.get("start"),
         end=source.get("end"),
         metrics=metrics,
-        holdout=fields(holdout, ("start", "end", "trades", "return_rate", "max_drawdown")),
+        partitions=scopes,
+        rolling=rolling,
         limits=clean(raw.get("limits", [])),
         quality=clean(raw.get("quality")),
     )
@@ -130,6 +133,43 @@ def decision_state(s, at, sql):
     return risks, [r for r in tickets if r["state"] not in TERMINAL]
 
 
+ASSESSMENT_LABELS = {
+    "strategy": "策略条件未通过",
+    "risk": "风控阻断",
+    "disabled": "未启用",
+    "rejected": "发布被拒绝",
+    "expired": "信号过期",
+    "eligible": "候选通过",
+    "published": "曾发布",
+    "data": "行情阻断",
+    "unassessed": "尚未评估",
+}
+
+
+def strategy_details(name, traces, candidates, reasons, block, at, profile_minutes):
+    if block:
+        return [dict(side=None, state=block, reason="；".join(reasons))]
+    # A scheduler reason explicitly associated with this name belongs only here;
+    # unassociated global reasons are never presented as a per-rule failure.
+    named = [x for x in reasons if x.startswith((name + "：", name + ":"))]
+    if named and not traces:
+        return [dict(side=None, state="strategy", reason="；".join(named))]
+    found = {x["side"]: x for x in candidates}
+    details = []
+    for side in (1, -1):
+        recorded = traces.get(str(side)) or traces.get(side)
+        c = found.get(side)
+        if c and (
+            at >= c["expires"]
+            or (profile_minutes > 0 and at >= c["signal"] + profile_minutes * 60000)
+        ):
+            recorded = dict(side=side, state="expired", reason="候选已超过原信号或风险配置有效期")
+        elif recorded is None:
+            recorded = dict(side=side, state="unassessed", reason="未取得同一轮次的策略评估证据")
+        details.append(recorded)
+    return details
+
+
 def snapshot(s, backtest_id=None):
     before = guard_state(s, now())
     a = engine.run(s.c)
@@ -138,6 +178,8 @@ def snapshot(s, backtest_id=None):
     ready = False
     reasons = ["等待策略状态复核"]
     candidates: list = []
+    assessments: dict = {}
+    profile_minutes = 0
     versions = {}
     risks: list = []
     tickets: list = []
@@ -164,6 +206,9 @@ def snapshot(s, backtest_id=None):
             )
             reasons = clean(status["reasons"]) or []
             candidates = status["candidates"] if ready else []
+            if ready:
+                assessments = clean(s.assessment_trace) or {}
+                profile_minutes = s.profile.minutes if s.profile else 0
         finally:
             s.lock.release()
     market = {
@@ -227,10 +272,35 @@ def snapshot(s, backtest_id=None):
         )
         for r in tickets
     ]
+    block = None
+    if not ready:
+        if any(x["level"] >= 4 for x in risks):
+            block = "risk"
+            reasons = [f"{x['code']}（{x['level']}级）" for x in risks if x["level"] >= 4]
+        elif (
+            not health["valid"]
+            or not a.get("analysis_validity")
+            or a.get("preview")
+            or not market["price"]["values"]
+        ):
+            block = "data"
+        elif a.get("critical_conflict"):
+            block = "risk"
+        else:
+            block = "unassessed"
     strategy = [
         dict(
             name=name,
             condition=condition,
+            assessment=strategy_details(
+                name,
+                assessments.get(name, {}),
+                [x for x in candidates if x["name"] == name],
+                reasons,
+                block,
+                at,
+                profile_minutes,
+            ),
             candidates=[
                 fields(x, ("side", "confirmed", "condition", "evidence", "warning", "expires"))
                 for x in candidates
@@ -291,6 +361,15 @@ def snapshot(s, backtest_id=None):
         )
         for rule in value["strategies"]:
             rule["candidates"] = []
+            rule["assessment"] = strategy_details(
+                rule["name"],
+                {},
+                [],
+                value["strategy_reasons"],
+                "unassessed",
+                at,
+                0,
+            )
     value["snapshot_id"] = hashes(value)
     return value
 
@@ -430,7 +509,14 @@ def narrative(v):
             if possible
             else "没有可引用的已评估候选"
         )
-        out.append(section(f"strategy:{i}", rule["name"], rule["condition"], current))
+        assessment = [
+            ("做多：" if x["side"] == 1 else "做空：" if x["side"] == -1 else "")
+            + ASSESSMENT_LABELS[x["state"]]
+            + " · "
+            + x["reason"]
+            for x in rule.get("assessment", [])
+        ]
+        out.append(section(f"strategy:{i}", rule["name"], rule["condition"], *assessment, current))
     for i, item in enumerate(v["active"]):
         out.append(
             section(
@@ -456,22 +542,7 @@ def narrative(v):
         )
     )
     if v["backtest"]:
-        h = v["backtest"]
-        m = h["metrics"]
-        out.append(
-            section(
-                "backtest",
-                "历史模拟与样本限制",
-                f"历史覆盖（UTC 毫秒）{h['start']}–{h['end']}；模拟交易 {display(m['trades'])}；总收益率（比例）{display(m['total_return'])}；最大回撤 {display(m['max_drawdown'])}",
-                f"手续费 {display(m['fees'])}；滑点 {display(m['slippage'])}；资金费 {display(m['funding'])}；缺失结算 {display(m['missing_funding'])}",
-                (
-                    "零交易或样本不足，不能估计胜率或盈利能力"
-                    if not m["trades"]
-                    else f"样本内历史胜率 {display(m['win_rate'])}；不代表未来盈利概率"
-                ),
-                f"独立样本结果 {display(h['holdout'])}；历史模拟并非真实交易",
-            )
-        )
+        out.append(section("backtest", "历史模拟与样本限制", *explanation(v["backtest"])))
     out.extend(
         [
             section(
@@ -520,7 +591,16 @@ def make_report(v, provider="local", model=None, order=None, reason=None, at=Non
     sections = ordered(narrative(v), order)
     return Report(
         report_id=hashes(
-            [v["snapshot_id"], SCHEMA, PROMPT_VERSION, provider, model, order, reason]
+            [
+                v["snapshot_id"],
+                SCHEMA,
+                TEMPLATE_VERSION,
+                PROMPT_VERSION,
+                provider,
+                model,
+                order,
+                reason,
+            ]
         ),
         snapshot_id=v["snapshot_id"],
         provider=provider,
@@ -534,6 +614,19 @@ def make_report(v, provider="local", model=None, order=None, reason=None, at=Non
         source_references=[x.id for x in sections],
         fallback_reason=reason,
     )
+
+
+def read_report(body: str) -> Report:
+    """Correct the known legacy scope label at read time; retain stored evidence."""
+    original = Report.model_validate_json(body)
+    sections = []
+    for item in original.sections:
+        if item.id == "backtest":
+            text, corrected = LEGACY_LABEL.subn("全区间历史胜率 ", item.text, count=1)
+            if corrected:
+                item = item.model_copy(update={"text": text})
+        sections.append(item)
+    return original.model_copy(update={"sections": sections})
 
 
 class LocalRuleProvider:

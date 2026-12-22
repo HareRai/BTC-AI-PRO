@@ -1,0 +1,115 @@
+FFFFF                                                                    [100%]
+=================================== FAILURES ===================================
+_______ test_actual_synthetic_report_labels_full_win_rate_outside_train ________
+
+owner = (<starlette.testclient.TestClient object at 0x7f71a1049b20>, [fixture], {'symbol': 'BTC-USDT', 'exchange': 'BingX', 'algorithm_version': '0.3.0', 'config_version': 'f56124a0ace77e87', ...})
+runner = [fixture]
+
+    def test_actual_synthetic_report_labels_full_win_rate_outside_train(owner, runner):
+        client, _, _ = owner
+        save_study(runner, study())
+        text = explain(client)
+>       assert "全区间历史胜率（比例）0.75" in text
+E       assert '全区间历史胜率（比例）0.75' in '历史覆盖（UTC 毫秒）1797723904000–1797724804000；模拟交易 12；总收益率（比例）0.08；最大回撤 0.04。手续费 不可用；滑点 不可用；资金费 不可用；缺失结算 不可用。样本内历史胜率 0.75；不代表未来盈利概率。独立样本结果 {"end":null,"max_drawdown":null,"return_rate":null,"start":null,"trades":null}；历史模拟并非真实交易。'
+
+tests/test_ai_backtest_evidence.py:70: AssertionError
+________ test_no_research_never_fills_missing_cohorts_from_full[rates0] ________
+
+owner = (<starlette.testclient.TestClient object at 0x7f71a12eaae0>, [fixture], {'symbol': 'BTC-USDT', 'exchange': 'BingX', 'algorithm_version': '0.3.0', 'config_version': 'f56124a0ace77e87', ...})
+runner = [fixture]
+rates = {'trades': 0, 'win_rate': 0.75}
+
+    @pytest.mark.parametrize(
+        "rates", [{"trades": 0, "win_rate": 0.75}, {"trades": 4, "win_rate": None}]
+    )
+    def test_no_research_never_fills_missing_cohorts_from_full(owner, runner, rates):
+        client, _, _ = owner
+        raw = study(research=False)
+        raw["metrics"].update(rates)
+        save_study(runner, raw)
+        text = explain(client)
+>       assert "全区间历史胜率（比例）不可用" in text
+E       assert '全区间历史胜率（比例）不可用' in '历史覆盖（UTC 毫秒）1797723904000–1797724804000；模拟交易 0；总收益率（比例）0.08；最大回撤 0.04。手续费 不可用；滑点 不可用；资金费 不可用；缺失结算 不可用。零交易或样本不足，不能估计胜率或盈利能力。独立样本结果 {"end":null,"max_drawdown":null,"return_rate":null,"start":null,"trades":null}；历史模拟并非真实交易。'
+
+tests/test_ai_backtest_evidence.py:91: AssertionError
+________ test_no_research_never_fills_missing_cohorts_from_full[rates1] ________
+
+owner = (<starlette.testclient.TestClient object at 0x7f71a1127f20>, [fixture], {'symbol': 'BTC-USDT', 'exchange': 'BingX', 'algorithm_version': '0.3.0', 'config_version': 'f56124a0ace77e87', ...})
+runner = [fixture]
+rates = {'trades': 4, 'win_rate': None}
+
+    @pytest.mark.parametrize(
+        "rates", [{"trades": 0, "win_rate": 0.75}, {"trades": 4, "win_rate": None}]
+    )
+    def test_no_research_never_fills_missing_cohorts_from_full(owner, runner, rates):
+        client, _, _ = owner
+        raw = study(research=False)
+        raw["metrics"].update(rates)
+        save_study(runner, raw)
+        text = explain(client)
+>       assert "全区间历史胜率（比例）不可用" in text
+E       assert '全区间历史胜率（比例）不可用' in '历史覆盖（UTC 毫秒）1797723904000–1797724804000；模拟交易 4；总收益率（比例）0.08；最大回撤 0.04。手续费 不可用；滑点 不可用；资金费 不可用；缺失结算 不可用。样本内历史胜率 不可用；不代表未来盈利概率。独立样本结果 {"end":null,"max_drawdown":null,"return_rate":null,"start":null,"trades":null}；历史模拟并非真实交易。'
+
+tests/test_ai_backtest_evidence.py:91: AssertionError
+_____________ test_historical_report_identity_and_bytes_unchanged ______________
+
+owner = (<starlette.testclient.TestClient object at 0x7f71a11992e0>, [fixture], {'symbol': 'BTC-USDT', 'exchange': 'BingX', 'algorithm_version': '0.3.0', 'config_version': 'f56124a0ace77e87', ...})
+
+    def test_historical_report_identity_and_bytes_unchanged(owner):
+        client, _, _ = owner
+        raw = get(client, "local")["report"]
+        raw["sections"].append(
+            {
+                "id": "backtest",
+                "title": "历史模拟与样本限制",
+                "text": "历史覆盖。样本内历史胜率 0.75；不代表未来盈利概率。历史模拟并非真实交易。",
+            }
+        )
+        raw["source_references"].append("backtest")
+        original = json.dumps(raw, ensure_ascii=False)
+>       fixed = report.read_report(original).model_dump()
+                ^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'app.ai.report' has no attribute 'read_report'. Did you mean: 'make_report'?
+
+tests/test_ai_backtest_evidence.py:110: AttributeError
+____________ test_saved_snapshots_with_only_holdout_remain_readable ____________
+
+owner = (<starlette.testclient.TestClient object at 0x7f71a11e2720>, [fixture], {'symbol': 'BTC-USDT', 'exchange': 'BingX', 'algorithm_version': '0.3.0', 'config_version': 'f56124a0ace77e87', ...})
+runner = [fixture]
+
+    def test_saved_snapshots_with_only_holdout_remain_readable(owner, runner):
+        old = {
+            "start": TRAIN_START,
+            "end": AT,
+            "metrics": {
+                "trades": 1,
+                "win_rate": 1,
+                "total_return": 0.01,
+                "max_drawdown": 0,
+                "fees": None,
+                "slippage": None,
+                "funding": None,
+                "missing_funding": None,
+            },
+            "holdout": {"start": TEST_START, "end": AT, "trades": 0},
+        }
+        v = report.snapshot(runner)
+        v["backtest"] = old
+        item = next(item.text for item in report.make_report(v).sections if item.id == "backtest")
+>       assert "全区间历史胜率（比例）1" in item
+E       assert '全区间历史胜率（比例）1' in '历史覆盖（UTC 毫秒）1797723904000–1797724804000；模拟交易 1；总收益率（比例）0.01；最大回撤 0。手续费 不可用；滑点 不可用；资金费 不可用；缺失结算 不可用。样本内历史胜率 1；不代表未来盈利概率。独立样本结果 {"end":1797724804000,"start":1797724504000,"trades":0}；历史模拟并非真实交易。'
+
+tests/test_ai_backtest_evidence.py:137: AssertionError
+=============================== warnings summary ===============================
+../../dot-a7root/venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  [隔离检出]/venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_ai_backtest_evidence.py::test_actual_synthetic_report_labels_full_win_rate_outside_train
+FAILED tests/test_ai_backtest_evidence.py::test_no_research_never_fills_missing_cohorts_from_full[rates0]
+FAILED tests/test_ai_backtest_evidence.py::test_no_research_never_fills_missing_cohorts_from_full[rates1]
+FAILED tests/test_ai_backtest_evidence.py::test_historical_report_identity_and_bytes_unchanged
+FAILED tests/test_ai_backtest_evidence.py::test_saved_snapshots_with_only_holdout_remain_readable
+5 failed, 1 warning in 1.53s

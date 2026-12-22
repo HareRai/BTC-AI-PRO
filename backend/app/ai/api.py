@@ -18,7 +18,16 @@ from ..strategy.api import private
 from ..strategy.repository import dump
 from .cost import M, Policy, denial, meter, periods
 from .provider import PROMPT_VERSION, OpenAIProvider, ProviderError
-from .report import SCHEMA, TTL, Report, guard_state, hashes, make_report, snapshot
+from .report import (
+    SCHEMA,
+    TEMPLATE_VERSION,
+    TTL,
+    guard_state,
+    hashes,
+    make_report,
+    read_report,
+    snapshot,
+)
 
 HEX = r"^[0-9a-f]{64}$"
 Ident = Annotated[str, Path(pattern=HEX)]
@@ -56,6 +65,7 @@ router = APIRouter(prefix="/api/v1/ai", route_class=Guarded)
 class Start(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     snapshot_id: str = Field(pattern=HEX)
+    request_id: str | None = Field(default=None, pattern=HEX)
 
 
 def reply(**data):
@@ -81,6 +91,22 @@ def job(sql, key):
     if not found:
         raise LookupError
     return found
+
+
+def request_key(request, ident):
+    # private() has already verified the bearer; never store its value or the client's raw ID.
+    return hashes(["ai-request-1", request.headers["authorization"], ident])
+
+
+def request_job(sql, key):
+    return (
+        sql(
+            "SELECT j.* FROM ai_request r JOIN ai_job j ON j.id=r.job WHERE r.id=?",
+            (key,),
+        )
+        .mappings()
+        .first()
+    )
 
 
 def saved_snapshot(sql, key):
@@ -244,13 +270,14 @@ def local(
         state.ai_local_lock.release()
 
 
-def reserve(s, key, mode, model, config, mock_limit):
+def reserve(s, key, mode, model, config, mock_limit, recover_key=None):
     at = now()
     current = guard_state(s, at)  # don't call the collector from a SQLite write transaction
     policy = hashes(
         [
             PROMPT_VERSION,
             SCHEMA,
+            TEMPLATE_VERSION,
             config.provider,
             config.model,
             config.max_input,
@@ -265,10 +292,19 @@ def reserve(s, key, mode, model, config, mock_limit):
         ]
     )
     with transaction(s.db) as sql:
+        if recover_key:
+            matched = request_job(sql, recover_key)
+            if matched:
+                if matched["snapshot"] != key:
+                    raise HTTPException(409, "请求标识已用于其他分析快照")
+                # Re-delivery returns the existing job and can never launch another model call.
+                return public(matched), None, False
         v = saved_snapshot(sql, key)
         identity = hashes([key, mode, model, policy])
         existing = sql("SELECT * FROM ai_job WHERE id=?", (identity,)).mappings().first()
         if existing:
+            if recover_key:
+                sql("INSERT INTO ai_request(id,job) VALUES (?,?)", (recover_key, identity))
             return public(existing), v, False
         reason = (
             "snapshot_expired"
@@ -310,6 +346,8 @@ def reserve(s, key, mode, model, config, mock_limit):
                 config.worst() if mode == "openai" and reason is None else 0,
             ),
         )
+        if recover_key:
+            sql("INSERT INTO ai_request(id,job) VALUES (?,?)", (recover_key, identity))
         return public(job(sql, identity)), v, not reason
 
 
@@ -318,7 +356,7 @@ def start_transport(s, identity, v):
     current = guard_state(s, at)
     with transaction(s.db) as sql:
         record = job(sql, identity)
-        if record["cancel"]:
+        if record["state"] != "running" or record["cancel"]:
             return "cancelled"
         if at >= v["expires_at"] or current != v["anchor"]:
             return "snapshot_expired"
@@ -436,6 +474,7 @@ async def create(body: Start, request: Request, s=Depends(private)):
         model,
         p,
         getattr(request.app.state, "ai_mock_limit", 500),
+        request_key(request, body.request_id) if body.request_id else None,
     )
     if launch:
         task = asyncio.create_task(generate(s, row["id"], v, mode, p, selected))
@@ -448,6 +487,13 @@ async def create(body: Start, request: Request, s=Depends(private)):
 
         task.add_done_callback(finished)
     return reply(job=row)
+
+
+@router.get("/jobs/by-request/{key}")
+def recover_request(request: Request, key: Ident, s=Depends(private)):
+    with transaction(s.db, False) as sql:
+        row = request_job(sql, request_key(request, key))
+        return reply(job=public(row) if row else None)
 
 
 @router.get("/jobs/{key}")
@@ -475,7 +521,7 @@ def history(
             (before, limit + 1),
         ).all()
         return reply(
-            items=[Report.model_validate_json(row.body) for row in rows[:limit]],
+            items=[read_report(row.body) for row in rows[:limit]],
             next=rows[limit - 1].seq if len(rows) > limit else None,
         )
 
@@ -486,7 +532,7 @@ def detail(key: Ident, current: bool = Query(False), s=Depends(private)):
         body = sql("SELECT body FROM ai_report WHERE id=?", (key,)).scalar()
         if not body:
             raise LookupError
-        value = Report.model_validate_json(body)
+        value = read_report(body)
         snapshot_data = saved_snapshot(sql, value.snapshot_id) if current else None
     if snapshot_data is not None and (
         not snapshot_data["coherent"] or guard_state(s, now()) != snapshot_data["anchor"]

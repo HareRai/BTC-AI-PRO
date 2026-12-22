@@ -156,11 +156,14 @@ research 默认启用独立账户和验证。split 可给两个 UTC 切分点，
 
 前缀 `/api/v1/ai`。与策略等私有接口共用设备 Bearer 和限流；POST ≤4096 字节。响应带 `version=0.7.0` 与 UTC 毫秒 `time`。不接受客户端 API Key、模型、URL、正文或风险/策略参数。
 
+安卓发送 `POST /reports` 时可附 `request_id`（64 位小写十六进制、设备生成的不透明标识），发送前先在对应配对设备的安全存储保存。使用相同的请求标识和快照只返回既有任务；请求标识若已绑定另一快照返回 409。配对凭据有效时可调用 `GET /jobs/by-request/{request_id}`，返回 `{job: null}`（尚未接受或绑定不可用）或普通任务对象。该查询始终只读，不触发模型，不会重提任务，也不使已过期的报告重新有效。映射与配对凭据绑定，随任务留存清理。取消、详情与历史仍按现有私有接口访问。旧客户端可以不发 `request_id`，适用原有行为。
+
 | 方法 | 路径 | 响应 |
 | --- | --- | --- |
 | GET | /status | Provider、模型/可用性、关闭/预算原因、缓存有效期、真实与模拟用量 |
 | GET | /local?backtest_id=（可选） | 基于现有行情和可选已完成历史研究的 `report` |
-| POST | /reports | 只接受 `snapshot_id`，返回 `job`；预算/安全门槛失败返回本地降级结果 |
+| POST | /reports | `snapshot_id` 与可选 `request_id`，返回 `job`；预算/安全门槛失败返回本地降级结果 |
+| GET | /jobs/by-request/{request_id} | 查询受理映射，不调度任何模型 |
 | GET | /jobs/{id} | 作业状态、报告 ID（如有）、原因 |
 | POST | /jobs/{id}/cancel | 对在途作业取消本地展示；可能已计费的请求不声称免单 |
 | GET | /reports | `limit` 1–30；可选排他游标 `before`；返回 `items`、`next` |

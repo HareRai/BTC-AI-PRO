@@ -11,6 +11,8 @@ import resource
 import secrets
 import socket
 import statistics
+import subprocess
+import sys
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -24,11 +26,13 @@ from app.backtest.data import Snapshot
 from app.backtest.jobs import db, source
 from app.main import create_app
 from app.market import STEPS
+from app.strategy.config import NAMES
 
 REQUIRED = ("trades", "heartbeat", *STEPS)
 TERMINAL = {"complete", "failed", "cancelled"}
 DRILLS = {"socket", "restart", "timeout", "invalid", "service", "budget"}
 ORIGINAL_COMMIT = "5a73441d840ce201f08567a1c929e35daa8b8576"
+FIXED_CONTRACT = "request-recovery-v1"
 ORIGINAL_HARNESS = "cfffaa2d4095901363685f1a2cea24c09b2919cca0eb5df7136f23b4b7fbb2a0"
 
 
@@ -83,10 +87,13 @@ def verify(path, expected_commit, continuous_only=False):
     assert rows and rows[0]["event"] == "boot"
     expected_hashes = hashes()
     if continuous_only:
+        # The old evidence stays bound to the old source manifest. Never make a
+        # runtime hash mismatch disappear by borrowing an old manifest hash.
         assert expected_commit == ORIGINAL_COMMIT
         expected_hashes["tests/check_phase7.py"] = ORIGINAL_HARNESS
     else:
         assert rows[-1]["event"] == "passed"
+        assert rows[0].get("contract") == FIXED_CONTRACT
     assert rows[0]["commit"] == expected_commit and rows[0]["sha"] == expected_hashes
     assert rows[0]["market"] == "BingX public BTC-USDT" and rows[0]["ai"] == "mock-only"
     assert all(a["utc"] <= b["utc"] for a, b in zip(rows, rows[1:]))
@@ -112,12 +119,21 @@ def verify(path, expected_commit, continuous_only=False):
         for r in jobs
     )
     drills = {} if continuous_only else verified_drills(rows)
+    if not continuous_only:
+        assert drills["restart"]["fresh_process"] and drills["restart"]["request_recovered"]
+        research_reports = [r for r in rows if r["event"] == "replay_report"]
+        assert [r["i"] for r in research_reports] == list(range(5, 121, 5))
+        assert all(r["same_scope"] for r in research_reports)
     probes = [r for r in rows if r["event"] == "report_probe"]
     assert sum(r["mode"] == "local" for r in probes) == 60
     assert sum(r["mode"] == "mock" for r in probes) == 60
     mocks = [r for r in probes if r["mode"] == "mock" and r["provider"] == "mock"]
     assert mocks and all(r["deduplicated"] for r in probes if r["mode"] == "mock")
     assert len({r["i"] for r in probes}) == 120
+    if not continuous_only:
+        assert all(
+            r["request_recovered"] and r["report_parity"] for r in probes if r["mode"] == "mock"
+        )
     assert all(r.get("cached") for r in mocks)
     assert all(r["provider"] == "local" for r in probes if r["mode"] == "local")
     latencies = {
@@ -188,6 +204,11 @@ def verify(path, expected_commit, continuous_only=False):
             "No physical Android install or background-device notification evidence.",
         ],
     }
+    if not continuous_only:
+        result["replay_report_probes"] = len(research_reports)
+        result["request_recoveries"] = sum(r.get("request_recovered", False) for r in probes)
+        result["report_parity_checks"] = sum(r.get("report_parity", False) for r in probes)
+        assert result["request_recoveries"] == result["report_parity_checks"] == 60
     assert result["real_usage"] == 0 and result["duplicate_jobs"] == 0
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
@@ -220,6 +241,58 @@ def verify_drill_file(path, commit):
             allow_nan=False,
         )
     )
+
+
+def api(client, route, body=None):
+    r = client.request("POST" if body is not None else "GET", "/api/v1/" + route, json=body)
+    if r.status_code != 200:
+        raise RuntimeError(f"{route.split('/')[0]} status {r.status_code}")
+    return r.json()
+
+
+def ready(app, session, assessments):
+    c, s = app.state.collector, app.state.strategies
+    for j in range(420):
+        if (
+            c.generation >= session
+            and c.status()["valid"]
+            and len(c.acks) == 9
+            and s.contract
+            and s.stats["assessments"] > assessments
+            and s.generation == c.generation
+            and now() - s.last_watch < 5000
+        ):
+            return
+        if j % 30 == 0:
+            log(
+                "warmup",
+                session=c.generation,
+                state=c.status()["state"],
+                acks=len(c.acks),
+                pending=sorted(c.pending),
+            )
+        time.sleep(1)
+    raise TimeoutError("eight confirmed windows not ready")
+
+
+def restart_probe():
+    """Internal child-process drill only; secrets are piped in, not logged or passed in argv."""
+    if not __debug__ or not os.getenv("BTC_DB") or os.getenv("OPENAI_API_KEY"):
+        raise RuntimeError("dedicated fixture database and no model key required")
+    p = json.load(sys.stdin)
+    assert all(re.fullmatch("[0-9a-f]{64}", p[k]) for k in ("token", "request", "report", "job"))
+    app = create_app()
+    with TestClient(app) as client:
+        client.headers["Authorization"] = "Bearer " + p["token"]
+        report = api(client, "ai/reports/" + p["report"])["report"]
+        assert report["report_id"] == p["report"] and report["provider"] == "local"
+        traced = api(client, "ai/jobs/by-request/" + p["request"])["job"]
+        assert traced["id"] == p["job"] and traced["state"] == "complete"
+        assert traced["report_id"] == p["report"]
+        ready(app, 1, 0)
+        usage = api(client, "ai/status")["usage"]
+        assert usage["real"] == 0
+    print(json.dumps({"pid": os.getpid(), "real": usage["real"], "simulated": usage["simulated"]}))
 
 
 def live(drills_only=False):
@@ -262,13 +335,8 @@ def live(drills_only=False):
         market="BingX public BTC-USDT",
         ai="mock-only",
         scope="drills_only" if drills_only else "full_run",
+        contract=FIXED_CONTRACT,
     )
-
-    def api(client, route, body=None):
-        r = client.request("POST" if body is not None else "GET", "/api/v1/" + route, json=body)
-        if r.status_code != 200:
-            raise RuntimeError(f"{route.split('/')[0]} status {r.status_code}")
-        return r.json()
 
     def local(client):
         start = time.monotonic()
@@ -276,16 +344,22 @@ def live(drills_only=False):
         assert report["provider"] == "local" and report["sections"]
         assert report["snapshot_id"] and report["report_id"]
         assert report["generated_at"] <= now() + 5000
+        rules = [x for x in report["sections"] if x["id"].startswith("strategy:")]
+        assert [x["title"] for x in rules] == list(NAMES)
+        assert all(" · " in x["text"] for x in rules)  # every named rule has an explicit outcome
         return report, (time.monotonic() - start) * 1000
 
     def run_mock(client, report, parallel):
         start = time.monotonic()
+        request_id = secrets.token_hex(32)
+        recovery = "ai/jobs/by-request/" + request_id
+        assert api(client, recovery)["job"] is None
 
         def enqueue():
             return api(
                 client,
                 "ai/reports",
-                {"snapshot_id": report["snapshot_id"]},
+                {"snapshot_id": report["snapshot_id"], "request_id": request_id},
             )["job"]
 
         if parallel:
@@ -296,43 +370,36 @@ def live(drills_only=False):
         job = requests[0]
         unique_job = len({r["id"] for r in requests}) == 1
         assert unique_job
+        # Like Android after a lost POST response: recover identity by request ID,
+        # not by resending POST. Direct and recovered views must converge.
+        recovered = api(client, recovery)["job"]
+        assert recovered["id"] == job["id"]
+        job = recovered
         until = time.monotonic() + 20
         while job["state"] not in TERMINAL and time.monotonic() < until:
             time.sleep(0.3)
-            job = api(client, "ai/jobs/" + job["id"])["job"]
+            job = api(client, recovery)["job"]
         assert job["state"] == "complete" and job["report_id"]
-        output = api(client, "ai/reports/" + job["report_id"])["report"]
-        assert output["snapshot_id"] == report["snapshot_id"]
+        assert api(client, "ai/jobs/" + job["id"])["job"] == job
+        detail = "ai/reports/" + job["report_id"]
+        output = api(client, detail)["report"]
+        current = api(client, detail + "?current=true")["report"]
+        assert (
+            output["snapshot_id"] == report["snapshot_id"]
+            and current["report_id"] == output["report_id"]
+        )
         assert output["provider"] in ("local", "mock")
-        assert len(output["sections"]) == len(report["sections"])
+        assert current["sections"] == output["sections"]
+        # Only ordering may differ. All display facts and risk text belong to the
+        # same immutable local snapshot, never to a model-written phrase.
+        facts = {x["id"]: (x["title"], x["text"]) for x in output["sections"]}
+        truth = {x["id"]: (x["title"], x["text"]) for x in report["sections"]}
+        assert len(output["sections"]) == len(report["sections"]) == len(facts) == len(truth)
+        assert facts == truth
         elapsed = (time.monotonic() - start) * 1000
         repeated = enqueue()
         assert repeated["id"] == job["id"]
-        return output, elapsed, unique_job, repeated["state"] == "complete"
-
-    def ready(app, session, assessments):
-        c, s = app.state.collector, app.state.strategies
-        for j in range(420):
-            if (
-                c.generation >= session
-                and c.status()["valid"]
-                and len(c.acks) == 9
-                and s.contract
-                and s.stats["assessments"] > assessments
-                and s.generation == c.generation
-                and now() - s.last_watch < 5000
-            ):
-                return
-            if j % 30 == 0:
-                log(
-                    "warmup",
-                    session=c.generation,
-                    state=c.status()["state"],
-                    acks=len(c.acks),
-                    pending=sorted(c.pending),
-                )
-            time.sleep(1)
-        raise TimeoutError("eight confirmed windows not ready")
+        return output, elapsed, unique_job, repeated["state"] == "complete", request_id, job["id"]
 
     app = create_app()
     mock = MockAIProvider()
@@ -425,7 +492,7 @@ def live(drills_only=False):
                     missing = history_job(i, 730 * 1440)
                 old, local_ms = local(client)
                 if mode == "mock":
-                    result, ai_ms, unique, cached = run_mock(client, old, i % 5 == 1)
+                    result, ai_ms, unique, cached, _, _ = run_mock(client, old, i % 5 == 1)
                     log(
                         "report_probe",
                         i=i,
@@ -436,6 +503,8 @@ def live(drills_only=False):
                         reason=result.get("fallback_reason"),
                         deduplicated=unique,
                         cached=cached,
+                        request_recovered=True,
+                        report_parity=True,
                     )
                 else:
                     log(
@@ -459,6 +528,11 @@ def live(drills_only=False):
                     expected = "预热" in experiments[-1]["error"]
                     log("isolated_jobs", i=i, states=states, expected_prewarm=expected)
                     assert states == ["已完成", "已完成", "已取消", "已失败"] and expected
+                    research = api(client, "ai/local?backtest_id=" + first)["report"]
+                    text = next(x["text"] for x in research["sections"] if x["id"] == "backtest")
+                    assert "全区间历史胜率（比例）" in text and "样本内历史胜率" not in text
+                    assert all(key in text for key in ("训练段", "验证段", "留出段", "滚动测试"))
+                    log("replay_report", i=i, same_scope=True)
             elapsed = time.monotonic() - start
             assert elapsed >= 7200 and hashes() == version_hashes
             with db() as conn:
@@ -510,12 +584,12 @@ def live(drills_only=False):
                 # Keep a record of that outcome and take a new sample, without weakening the guard.
                 time.sleep(2)
                 local_report, _ = local(client)
-                output, duration, _, _ = run_mock(client, local_report, False)
+                output, duration, _, _, request_id, job_id = run_mock(client, local_report, False)
                 if output.get("fallback_reason") != "snapshot_expired":
                     assert (
                         output["provider"] == "local" and output.get("fallback_reason") == expected
                     )
-                    return local_report, duration, retry
+                    return output, duration, retry, request_id, job_id
             raise TimeoutError("could not acquire a coherent snapshot for controlled analysis")
 
         os.environ["AI_TIMEOUT_SECONDS"] = "2"
@@ -526,7 +600,7 @@ def live(drills_only=False):
         ]:
             fault = Fault(failure)
             app.state.ai_provider = fault
-            _, elapsed_ms, reacquired = controlled_analysis(expected)
+            _, elapsed_ms, reacquired, _, _ = controlled_analysis(expected)
             assert 1 <= fault.calls <= reacquired + 1
             log(
                 "controlled",
@@ -539,7 +613,9 @@ def live(drills_only=False):
 
         app.state.ai_provider = mock
         app.state.ai_mock_limit = 0
-        saved, elapsed_ms, reacquired = controlled_analysis("budget_exhausted")
+        saved, elapsed_ms, reacquired, saved_request, saved_job = controlled_analysis(
+            "budget_exhausted"
+        )
         log(
             "controlled",
             kind="budget",
@@ -551,15 +627,26 @@ def live(drills_only=False):
         assert api(client, "ai/status")["usage"]["real"] == 0
 
     stamp = time.monotonic()
-    restarted = create_app()
-    with TestClient(restarted) as client:
-        client.headers["Authorization"] = "Bearer " + token
-        valid = api(client, "ai/reports/" + saved["report_id"])["report"]
-        assert valid["report_id"] == saved["report_id"]
-        ready(restarted, 1, 0)
-        final_usage = api(client, "ai/status")["usage"]
-        assert final_usage["real"] == 0
-        log("controlled", kind="restart", passed=True, seconds=round(time.monotonic() - stamp, 3))
+    child = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "--restart-probe"],
+        input=json.dumps(
+            dict(token=token, request=saved_request, report=saved["report_id"], job=saved_job)
+        ),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=450,
+    )
+    final_usage = json.loads(child.stdout.splitlines()[-1])
+    assert final_usage["pid"] != os.getpid() and final_usage["real"] == 0
+    log(
+        "controlled",
+        kind="restart",
+        passed=True,
+        seconds=round(time.monotonic() - stamp, 3),
+        fresh_process=True,
+        request_recovered=True,
+    )
     fields = {"real": final_usage["real"], "simulated": final_usage["simulated"]}
     if drills_only:
         with db() as conn:
@@ -577,6 +664,7 @@ if __name__ == "__main__":
     modes.add_argument("--verify-continuous", metavar="ORIGINAL_JSONL")
     modes.add_argument("--verify-drills", nargs=2, metavar=("JSONL", "COMMIT"))
     modes.add_argument("--drills-only", action="store_true")
+    modes.add_argument("--restart-probe", action="store_true", help=argparse.SUPPRESS)
     args = cli.parse_args()
     if args.verify:
         verify(*args.verify)
@@ -584,5 +672,7 @@ if __name__ == "__main__":
         verify(args.verify_continuous, ORIGINAL_COMMIT, continuous_only=True)
     elif args.verify_drills:
         verify_drill_file(*args.verify_drills)
+    elif args.restart_probe:
+        restart_probe()
     else:
         live(drills_only=args.drills_only)

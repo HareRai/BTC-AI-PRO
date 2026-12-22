@@ -2,6 +2,7 @@
 
 import threading
 from collections import Counter
+from copy import deepcopy
 from dataclasses import asdict
 from decimal import Decimal as D
 from time import perf_counter
@@ -13,7 +14,7 @@ from .continuity import invalidation
 from .engine import choose, market_check
 from .lifecycle import PAUSE, PENDING, TERMINAL, advance, observe
 from .repository import dump, event, publish, records, watermark
-from .signals import admit, detect
+from .signals import admit, detect, explain_gate
 from .validation import PublicationError, publication
 
 
@@ -33,6 +34,8 @@ class Scheduler:
         self.key = None
         self.analysis: dict = {}
         self.signals: list = []
+        self.detector_trace: dict = {}
+        self.assessment_trace: dict = {}
         self.reasons = ["等待首次行情"]
         self.observed = 0
         self.elapsed = 0.0
@@ -100,6 +103,7 @@ class Scheduler:
             raise ValueError("行情版本竞争")
         self.analysis = a
         self.signals = []
+        self.detector_trace = {}
         reason = admit(a, now(), self.p, quality_only=True)
         if reason:
             self.key = (
@@ -109,7 +113,7 @@ class Scheduler:
             )
             self.stats["blocked_windows"] += 1
             raise ValueError(reason)
-        self.signals = detect(a, self.p)
+        self.signals = detect(a, self.p, self.detector_trace)
         self.stats.update(NAMES)
         self.stats["assessments"] += 1
         self.stats["candidates"] += len(self.signals)
@@ -127,6 +131,7 @@ class Scheduler:
             published = None
             ticket = None
             reasons = []
+            trace = self.assessment_trace
             quote = {}
             key = None
             ok = False
@@ -142,6 +147,7 @@ class Scheduler:
                 key = (self.key, self.profile)
                 if self.assessed != key:
                     funding = self.funding(at)
+                    trace = deepcopy(self.detector_trace)
                     ticket, reasons = choose(
                         a,
                         self.signals,
@@ -151,6 +157,7 @@ class Scheduler:
                         self.profile,
                         self.p,
                         funding,
+                        trace,
                     )
                 else:
                     reasons = self.reasons
@@ -228,6 +235,9 @@ class Scheduler:
                         except PublicationError as exc:
                             self.rejection = exc.detail
                             reasons.append(str(exc))
+                            explain_gate(
+                                trace, ticket.get("name"), ticket.get("side"), "rejected", str(exc)
+                            )
                             self.stats["rejected"] += 1
                         else:
                             ticket["revision"] = mark[2:]
@@ -236,13 +246,24 @@ class Scheduler:
                             )
                             if deny:
                                 reasons.append(deny)
+                                explain_gate(
+                                    trace, ticket.get("name"), ticket.get("side"), "rejected", deny
+                                )
                             else:
                                 published = ticket
+                                explain_gate(
+                                    trace,
+                                    ticket.get("name"),
+                                    ticket.get("side"),
+                                    "published",
+                                    "调度器已发布过计划；以当前生命周期为准",
+                                )
                                 self.stats["published"] += 1
                 if journal:
                     journal(sql, self, stamp, ok, reasons, published)
                 if deadline is not None and (perf_counter() >= deadline or self.stop.is_set()):
                     raise TimeoutError("取消本轮写入")
+            self.assessment_trace = trace if ok else {}
             if ok:
                 self.assessed = key
             else:

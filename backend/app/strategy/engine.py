@@ -8,7 +8,7 @@ from ..market import STEPS, SYMBOL
 from .config import GATES, NAMES, RISK_VERSION, VERSION, Profile, Rules, specification
 from .continuity import REASONS
 from .risk import levels, scenario
-from .signals import admit, detect
+from .signals import admit, detect, explain_gate
 from .validation import verify
 
 
@@ -168,21 +168,37 @@ def construct(a, s, quote, rules, at, profile, p, funding, price):
     )
 
 
-def choose(a, signals, quote, rules, at, profile, p, funding):
+def choose(a, signals, quote, rules, at, profile, p, funding, trace=None):
+    def note(s, state, reason):
+        explain_gate(trace, s["name"], s["side"], state, reason)
+
     denied = []
     if not signals:
         return None, ["缺少有效结构或市场条件"]
     if not profile:
+        for s in signals:
+            note(s, "risk", "风险参数未配置")
         return None, ["风险参数未配置"]
+    for s in signals:
+        if s["name"] not in profile.enabled:
+            note(s, "disabled", "该策略未在风险配置中启用")
+        elif not s["confirmed"]:
+            note(s, "strategy", "5m 入场确认未通过：" + s.get("condition", "入场条件未确认"))
     selected = [s for s in signals if s["name"] in profile.enabled and s["confirmed"]]
     if len({s["side"] for s in selected}) > 1:
+        for s in selected:
+            note(s, "risk", "多空候选冲突")
         return None, ["多空候选冲突"]
     valid = []
     for s in selected:
         try:
-            valid.append(build(a, s, quote, rules, at, profile, p, funding))
+            plan = build(a, s, quote, rules, at, profile, p, funding)
+            valid.append(plan)
+            note(s, "eligible", "候选通过计划检查，未必获选或发布")
         except ValueError as e:
-            denied.append(str(e))
+            reason = str(e)
+            denied.append(reason)
+            note(s, "expired" if reason == "信号过期" else "risk", reason)
     return max(valid, key=lambda x: x["score"]["total"], default=None), denied or (
         [] if valid else ["入场未确认或已筛除"]
     )

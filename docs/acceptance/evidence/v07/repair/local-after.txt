@@ -1,0 +1,23 @@
+Local integrated checkout before CI (same tested business files):
+app/stream.py                    79      8  89.87%
+--------------------------------------------------
+TOTAL                          5729    251  95.62%
+Required test coverage of 90% reached. Total coverage: 95.62%
+465 passed, 1 warning, 12 subtests passed in 79.76s (0:01:19)
+Name                          Stmts   Miss   Cover
+--------------------------------------------------
+app/ai/__init__.py                0      0 100.00%
+app/ai/api.py                   277     15  94.58%
+app/ai/backtest_evidence.py      56      0 100.00%
+app/ai/cost.py                   78      0 100.00%
+app/ai/provider.py              153      3  98.04%
+app/ai/report.py                250      5  98.00%
+--------------------------------------------------
+TOTAL                           814     23  97.17%
+ℹ tests 48
+ℹ pass 48
+ℹ fail 0
+ℹ skipped 0
+metadata.json (1.9KB)
+
+Exported: dist

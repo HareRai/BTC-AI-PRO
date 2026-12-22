@@ -1,8 +1,9 @@
-name: Phase 7 standalone ARM64 preview APK
+name: Phase 7 fixed candidate standalone ARM64 preview APK
 on:
   push:
     branches: [feat/phase7-ai-analysis]
-    paths: ['.github/workflows/phase7-apk.yml', 'apps/mobile/package-lock.json']
+    # Trigger only an intentional preview candidate, not follow-up evidence pushes.
+    paths: ['.github/workflows/phase7-apk.yml']
   workflow_dispatch:
 permissions:
   contents: read
