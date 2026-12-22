@@ -1,0 +1,120 @@
+{
+  "commit": "5a73441d840ce201f08567a1c929e35daa8b8576",
+  "source": "BingX public BTC-USDT",
+  "ai": "mock-only",
+  "raw_sha256": "bf779c222dbbe97f89a1cddb357cc8be03bafdceaf7d1a02d47a096f58c57d2e",
+  "start": 1797887776601,
+  "end": 1797894977589,
+  "seconds": 7201.029560067,
+  "minutes": 120,
+  "market_delta": {
+    "15m": 16679,
+    "1d": 17004,
+    "1h": 16917,
+    "1m": 16932,
+    "1w": 17005,
+    "30m": 16854,
+    "4h": 17006,
+    "5m": 16101,
+    "acks": 0,
+    "heartbeat": 1441,
+    "invalid": 36,
+    "limits": 21,
+    "rechecked": 0,
+    "requests": 953,
+    "rest_errors": 21,
+    "trades": 43791
+  },
+  "monitor_delta": {
+    "runs": 3573,
+    "success": 3573,
+    "failed": 0,
+    "monitor_signal": 120,
+    "strategy_ticket": 0
+  },
+  "task_statuses": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "assessment_delta": 120,
+  "quality_samples": {
+    "live": 115,
+    "limited": 5,
+    "gap": 1
+  },
+  "quality_pending_samples": 0,
+  "max_disputed": 1,
+  "duplicate_messages": 0,
+  "inbox_delta": 286,
+  "report_probe_outcomes": {
+    "local": 65,
+    "mock": 55
+  },
+  "report_fallbacks": {
+    "snapshot_expired": 5
+  },
+  "mock_jobs": 60,
+  "mock_successes": 55,
+  "cache_checks": 60,
+  "cache_reuse_rate": 1.0,
+  "mock_fallback_rate": 0.08333333333333333,
+  "duplicate_jobs": 0,
+  "mock_usage": 56,
+  "real_usage": 0,
+  "scope": "continuous_segment_only",
+  "latencies": {
+    "local_fetch_ms": {
+      "n": 120,
+      "p50": 124.867,
+      "p95": 257.64,
+      "max": 611.985
+    },
+    "mock_e2e_ms": {
+      "n": 55,
+      "p50": 321.929,
+      "p95": 372.075,
+      "max": 383.612
+    },
+    "monitor_api_ms_by_mode": {
+      "local": {
+        "n": 60,
+        "p50": 5.533,
+        "p95": 6.423,
+        "max": 6.876
+      },
+      "mock": {
+        "n": 60,
+        "p50": 5.452,
+        "p95": 6.212,
+        "max": 7.187
+      }
+    }
+  },
+  "core_workload_by_mode": {
+    "local": {
+      "minute_samples": 60,
+      "trades": 21432,
+      "cycles": 1787,
+      "cpu_s": 81.392,
+      "rest_requests": 476
+    },
+    "mock": {
+      "minute_samples": 60,
+      "trades": 22359,
+      "cycles": 1786,
+      "cpu_s": 84.611,
+      "rest_requests": 477
+    }
+  },
+  "peak_rss_kib": 233104,
+  "database_bytes_start": 344064,
+  "database_bytes_end": 40726528,
+  "wal_bytes_end": 4375472,
+  "controlled_drills": {},
+  "limits": [
+    "No real model calls or production server.",
+    "Paired clock intervals measure observed workload; different live market intensity and historical-job timing are confounders.",
+    "No physical Android install or background-device notification evidence."
+  ]
+}

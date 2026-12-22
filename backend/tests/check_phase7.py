@@ -15,7 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from check_phase5 import log, manifest, profile
+from check_phase5 import manifest, profile
 from fastapi.testclient import TestClient
 
 from app.archive import now
@@ -26,6 +26,36 @@ from app.market import STEPS
 
 REQUIRED = ("trades", "heartbeat", *STEPS)
 TERMINAL = {"complete", "failed", "cancelled"}
+DRILLS = {"socket", "restart", "timeout", "invalid", "service", "budget"}
+ORIGINAL_COMMIT = "5a73441d840ce201f08567a1c929e35daa8b8576"
+ORIGINAL_HARNESS = "cfffaa2d4095901363685f1a2cea24c09b2919cca0eb5df7136f23b4b7fbb2a0"
+
+
+def log(event, **fields):
+    print(
+        json.dumps(
+            dict(utc=now(), event=event, **fields), ensure_ascii=False, separators=(",", ":")
+        ),
+        flush=True,
+    )
+
+
+def verified_drills(rows):
+    records = [r for r in rows if r["event"] == "controlled"]
+    assert len(records) == len(DRILLS)
+    drills = {r["kind"]: r for r in records}
+    assert set(drills) == DRILLS
+    assert all(r["passed"] is True for r in drills.values())
+    assert drills["socket"]["session"] >= 2 and drills["socket"]["repaired_windows"] >= 8
+    assert drills["socket"]["seconds"] >= 0 and drills["restart"]["seconds"] >= 0
+    for key, reason in {
+        "timeout": "timeout",
+        "invalid": "invalid_output",
+        "service": "provider_unavailable",
+        "budget": "budget_exhausted",
+    }.items():
+        assert drills[key]["fallback"] == reason
+    return drills
 
 
 def hashes():
@@ -45,12 +75,18 @@ def quantiles(data):
     }
 
 
-def verify(path, expected_commit):
+def verify(path, expected_commit, continuous_only=False):
     """Ensure this evidence was produced against this exact checkout, not an old run."""
     raw = Path(path).read_bytes()
     rows = [json.loads(line) for line in raw.splitlines()]
-    assert rows and rows[0]["event"] == "boot" and rows[-1]["event"] == "passed"
-    assert rows[0]["commit"] == expected_commit and rows[0]["sha"] == hashes()
+    assert rows and rows[0]["event"] == "boot"
+    expected_hashes = hashes()
+    if continuous_only:
+        assert expected_commit == ORIGINAL_COMMIT
+        expected_hashes["tests/check_phase7.py"] = ORIGINAL_HARNESS
+    else:
+        assert rows[-1]["event"] == "passed"
+    assert rows[0]["commit"] == expected_commit and rows[0]["sha"] == expected_hashes
     assert rows[0]["market"] == "BingX public BTC-USDT" and rows[0]["ai"] == "mock-only"
     assert all(a["utc"] <= b["utc"] for a, b in zip(rows, rows[1:]))
     samples = [row for row in rows if row["event"] == "minute"]
@@ -74,9 +110,7 @@ def verify(path, expected_commit):
         r["states"] == ["已完成", "已完成", "已取消", "已失败"] and r["expected_prewarm"]
         for r in jobs
     )
-    drills = {r["kind"]: r for r in rows if r["event"] == "controlled"}
-    assert set(drills) == {"socket", "restart", "timeout", "invalid", "service", "budget"}
-    assert all(r["passed"] for r in drills.values())
+    drills = {} if continuous_only else verified_drills(rows)
     probes = [r for r in rows if r["event"] == "report_probe"]
     assert sum(r["mode"] == "local" for r in probes) == 60
     assert sum(r["mode"] == "mock" for r in probes) == 60
@@ -136,8 +170,9 @@ def verify(path, expected_commit):
         "cache_reuse_rate": sum(r.get("cached", False) for r in probes) / 60,
         "mock_fallback_rate": (60 - len(mocks)) / 60,
         "duplicate_jobs": sum(not r.get("deduplicated", True) for r in probes),
-        "mock_usage": rows[-1]["simulated"],
-        "real_usage": rows[-1]["real"],
+        "mock_usage": (last if continuous_only else rows[-1])["simulated"],
+        "real_usage": (last if continuous_only else rows[-1])["real"],
+        "scope": "continuous_segment_only" if continuous_only else "full_run",
         "latencies": latencies,
         "core_workload_by_mode": work,
         "peak_rss_kib": max(s["rss_kib"] for s in samples),
@@ -156,7 +191,35 @@ def verify(path, expected_commit):
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
 
-def live():
+def verify_drill_file(path, commit):
+    raw = Path(path).read_bytes()
+    rows = [json.loads(line) for line in raw.splitlines()]
+    assert rows[0]["event"] == "boot" and rows[-1]["event"] == "passed"
+    assert rows[0]["commit"] == commit and rows[0]["sha"] == hashes()
+    assert rows[0]["scope"] == "drills_only" and rows[0]["ai"] == "mock-only"
+    assert rows[0]["market"] == "BingX public BTC-USDT"
+    assert rows[-1]["real"] == 0
+    assert not any(r["event"] in {"minute", "continuous"} for r in rows)
+    assert all(a["utc"] <= b["utc"] for a, b in zip(rows, rows[1:]))
+    print(
+        json.dumps(
+            {
+                "commit": commit,
+                "scope": "drills_only",
+                "ai": "mock-only",
+                "source": rows[0]["market"],
+                "real_usage": rows[-1]["real"],
+                "raw_sha256": hashlib.sha256(raw).hexdigest(),
+                "controlled_drills": verified_drills(rows),
+            },
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+    )
+
+
+def live(drills_only=False):
     from app.ai.provider import MockAIProvider, ProviderError
 
     if not __debug__ or not os.getenv("BTC_DB") or os.getenv("OPENAI_API_KEY"):
@@ -187,6 +250,7 @@ def live():
         system=platform.platform(),
         market="BingX public BTC-USDT",
         ai="mock-only",
+        scope="drills_only" if drills_only else "full_run",
     )
 
     def api(client, route, body=None):
@@ -334,59 +398,61 @@ def live():
                 ),
             )["id"]
 
-        start = time.monotonic()
-        previous, cycles = sample(0, "local")
-        for i in range(1, 121):
-            # Local/Mock/Mock/Local: balanced hour totals, no model-linked market polling.
-            mode = "mock" if 31 <= i <= 90 else "local"
-            app.state.ai_provider = mock if mode == "mock" else None
-            if i % 5 == 1:
-                first = history_job(i, 720)
-                second = history_job(i, 180)
-                cancel = history_job(i, 240)
-                api(client, "backtests/" + cancel + "/cancel", {})
-                missing = history_job(i, 730 * 1440)
-            old, local_ms = local(client)
-            if mode == "mock":
-                result, ai_ms, unique, cached = run_mock(client, old, i % 5 == 1)
-                log(
-                    "report_probe",
-                    i=i,
-                    mode=mode,
-                    local_ms=round(local_ms, 3),
-                    ai_ms=round(ai_ms, 3),
-                    provider=result["provider"],
-                    reason=result.get("fallback_reason"),
-                    deduplicated=unique,
-                    cached=cached,
-                )
-            else:
-                log(
-                    "report_probe",
-                    i=i,
-                    mode=mode,
-                    local_ms=round(local_ms, 3),
-                    provider="local",
-                    reason=None,
-                )
-            time.sleep(max(0, start + i * 60 + 1 - time.monotonic()))
-            stats, completed = sample(i, mode)
-            assert all(stats[k] > previous[k] for k in REQUIRED) and completed > cycles
-            previous, cycles = stats, completed
-            if i % 5 == 0:
-                experiments = [
-                    api(client, "backtests/" + k)["run"] for k in (first, second, cancel, missing)
-                ]
-                states = [x["state"] for x in experiments]
-                expected = "预热" in experiments[-1]["error"]
-                log("isolated_jobs", i=i, states=states, expected_prewarm=expected)
-                assert states == ["已完成", "已完成", "已取消", "已失败"] and expected
-        elapsed = time.monotonic() - start
-        assert elapsed >= 7200 and hashes() == version_hashes
-        with db() as conn:
-            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            assert not conn.execute("PRAGMA foreign_key_check").fetchall()
-        log("continuous", seconds=elapsed, session=gen)
+        if not drills_only:
+            start = time.monotonic()
+            previous, cycles = sample(0, "local")
+            for i in range(1, 121):
+                # Local/Mock/Mock/Local: balanced hour totals, no model-linked market polling.
+                mode = "mock" if 31 <= i <= 90 else "local"
+                app.state.ai_provider = mock if mode == "mock" else None
+                if i % 5 == 1:
+                    first = history_job(i, 720)
+                    second = history_job(i, 180)
+                    cancel = history_job(i, 240)
+                    api(client, "backtests/" + cancel + "/cancel", {})
+                    missing = history_job(i, 730 * 1440)
+                old, local_ms = local(client)
+                if mode == "mock":
+                    result, ai_ms, unique, cached = run_mock(client, old, i % 5 == 1)
+                    log(
+                        "report_probe",
+                        i=i,
+                        mode=mode,
+                        local_ms=round(local_ms, 3),
+                        ai_ms=round(ai_ms, 3),
+                        provider=result["provider"],
+                        reason=result.get("fallback_reason"),
+                        deduplicated=unique,
+                        cached=cached,
+                    )
+                else:
+                    log(
+                        "report_probe",
+                        i=i,
+                        mode=mode,
+                        local_ms=round(local_ms, 3),
+                        provider="local",
+                        reason=None,
+                    )
+                time.sleep(max(0, start + i * 60 + 1 - time.monotonic()))
+                stats, completed = sample(i, mode)
+                assert all(stats[k] > previous[k] for k in REQUIRED) and completed > cycles
+                previous, cycles = stats, completed
+                if i % 5 == 0:
+                    experiments = [
+                        api(client, "backtests/" + k)["run"]
+                        for k in (first, second, cancel, missing)
+                    ]
+                    states = [x["state"] for x in experiments]
+                    expected = "预热" in experiments[-1]["error"]
+                    log("isolated_jobs", i=i, states=states, expected_prewarm=expected)
+                    assert states == ["已完成", "已完成", "已取消", "已失败"] and expected
+            elapsed = time.monotonic() - start
+            assert elapsed >= 7200 and hashes() == version_hashes
+            with db() as conn:
+                assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+            log("continuous", seconds=elapsed, session=gen)
 
         before = s.stats["assessments"]
         checked = c.stats["rechecked"]
@@ -487,9 +553,17 @@ def live():
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
-    cli.add_argument("--verify", nargs=2, metavar=("JSONL", "COMMIT"))
+    modes = cli.add_mutually_exclusive_group()
+    modes.add_argument("--verify", nargs=2, metavar=("JSONL", "COMMIT"))
+    modes.add_argument("--verify-continuous", metavar="ORIGINAL_JSONL")
+    modes.add_argument("--verify-drills", nargs=2, metavar=("JSONL", "COMMIT"))
+    modes.add_argument("--drills-only", action="store_true")
     args = cli.parse_args()
     if args.verify:
         verify(*args.verify)
+    elif args.verify_continuous:
+        verify(args.verify_continuous, ORIGINAL_COMMIT, continuous_only=True)
+    elif args.verify_drills:
+        verify_drill_file(*args.verify_drills)
     else:
-        live()
+        live(drills_only=args.drills_only)

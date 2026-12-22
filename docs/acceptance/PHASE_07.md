@@ -14,3 +14,23 @@
 ### 初次 Android 构建安全门槛
 
 首轮 Android CI 与预览构建在 npm 审计识别到 [plist 高危通告](https://github.com/advisories/GHSA-rwwr-mcmf-whxp)。保留原门槛，不使用 force 修复关闭审核，仅升级该传递依赖至官方修复版本 5.0.1，重新执行 Android 构建。后端与长测运行源码不变。
+
+## 持续段核验与后置演练恢复
+
+[原长测 Actions](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50900210971)
+提交 `5a73441d840ce201f08567a1c929e35daa8b8576` 原公开行情连续段执行
+7201.030 秒，完成数据库完整性检查。整个作业在计时段之后因演练日志函数参数重名
+报错，因此没有将原作业记作整体通过或补写原日志。
+
+- [原始 ZIP](evidence/v07/continuous/original.zip)，SHA256
+  `2f51fd6f291d48f0e49ff1678f6fdacd746cb479ed23c1efbdeaedbda32a5fc6`，符合
+  [原工件](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50900210971/artifacts/17490727577)
+  的公布摘要，ZIP 完整性通过。成员 `soak.jsonl` SHA256
+  `bf779c222dbbe97f89a1cddb357cc8be03bafdceaf7d1a02d47a096f58c57d2e`。
+- [连续段结构化复核](evidence/v07/continuous/verified-continuous.json) 校验原 SHA 和原脚本摘要、
+  全部运行文件摘要、121 个样本、八周期及心跳连续进展、历史任务预期故障、无重复通知及真正 API 调用为 0。
+  从 backend 用 `PYTHONPATH=. python tests/check_phase7.py --verify-continuous <soak.jsonl>` 重算。
+  它只验证已完成的连续段，不能验收后置演练。
+- 本恢复变更只更改测试脚本、工作流与验收证据，后端运行时和策略参数未变。用单独云工作流补验
+  WebSocket 断开/恢复、进程重启、Mock 超时、无效输出、服务错误和预算耗尽，保留不同提交的证据。
+  不重复已完成的两小时采样，也不将两次日志拼成同一次成功运行。补验未核实前继续保持草稿。
