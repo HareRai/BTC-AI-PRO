@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import resource
 import secrets
 import socket
@@ -198,8 +199,9 @@ def verify_drill_file(path, commit):
     assert rows[0]["commit"] == commit and rows[0]["sha"] == hashes()
     assert rows[0]["scope"] == "drills_only" and rows[0]["ai"] == "mock-only"
     assert rows[0]["market"] == "BingX public BTC-USDT"
+    assert rows[0]["history"] is None and rows[-1]["replay_jobs"] == 0
     assert rows[-1]["real"] == 0
-    assert not any(r["event"] in {"minute", "continuous"} for r in rows)
+    assert not any(r["event"] in {"minute", "continuous", "isolated_jobs"} for r in rows)
     assert all(a["utc"] <= b["utc"] for a, b in zip(rows, rows[1:]))
     print(
         json.dumps(
@@ -209,6 +211,7 @@ def verify_drill_file(path, commit):
                 "ai": "mock-only",
                 "source": rows[0]["market"],
                 "real_usage": rows[-1]["real"],
+                "replay_jobs": rows[-1]["replay_jobs"],
                 "raw_sha256": hashlib.sha256(raw).hexdigest(),
                 "controlled_drills": verified_drills(rows),
             },
@@ -234,10 +237,18 @@ def live(drills_only=False):
             "backtest_run",
         ):
             assert not conn.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone()
-    path, history, commit = source()
-    archive = Snapshot(path, history)
-    end = archive.end
-    archive.check(end - 86_400_000, end)
+    if drills_only:
+        commit = os.getenv("BTC_GIT_SHA", "")
+        if not re.fullmatch("[0-9a-f]{40}", commit):
+            raise ValueError("an exact BTC_GIT_SHA is required for isolated drills")
+        if os.getenv("BTC_HISTORY") or os.getenv("BTC_HISTORY_SHA256"):
+            raise ValueError("isolated drills must run without historical replay input")
+        history, end = None, None
+    else:
+        path, history, commit = source()
+        archive = Snapshot(path, history)
+        end = archive.end
+        archive.check(end - 86_400_000, end)
     token = secrets.token_hex(32)
     os.environ["BTC_PRIVATE_OWNER_SHA256"] = hashlib.sha256(token.encode()).hexdigest()
     version_hashes = hashes()
@@ -385,6 +396,7 @@ def live(drills_only=False):
             return f["stats"], count["cycles"]
 
         def history_job(i, minutes):
+            assert end is not None
             return api(
                 client,
                 "backtests",
@@ -548,7 +560,14 @@ def live(drills_only=False):
         final_usage = api(client, "ai/status")["usage"]
         assert final_usage["real"] == 0
         log("controlled", kind="restart", passed=True, seconds=round(time.monotonic() - stamp, 3))
-    log("passed", real=final_usage["real"], simulated=final_usage["simulated"])
+    fields = {"real": final_usage["real"], "simulated": final_usage["simulated"]}
+    if drills_only:
+        with db() as conn:
+            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+            fields["replay_jobs"] = conn.execute("SELECT count(*) FROM backtest_run").fetchone()[0]
+        assert fields["replay_jobs"] == 0
+    log("passed", **fields)
 
 
 if __name__ == "__main__":

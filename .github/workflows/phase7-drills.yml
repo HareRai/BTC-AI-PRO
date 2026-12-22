@@ -33,14 +33,11 @@ jobs:
       - name: Run separate controlled drills without repeating the 120-minute segment
         run: |
           set -euo pipefail
-          unset OPENAI_API_KEY
+          unset OPENAI_API_KEY BTC_HISTORY BTC_HISTORY_SHA256
           mkdir "$RUNNER_TEMP/phase7-drills"
           export BTC_DB="$RUNNER_TEMP/drills.db"
-          export BTC_HISTORY="$RUNNER_TEMP/drills.gz"
           export BTC_GIT_SHA="$GITHUB_SHA"
           test "$BTC_GIT_SHA" = "$(git rev-parse HEAD)"
-          python -m app.backtest.download "$BTC_HISTORY" 2
-          export BTC_HISTORY_SHA256="$(sha256sum "$BTC_HISTORY" | cut -d' ' -f1)"
           test ! -e "$BTC_DB"
           alembic upgrade head
           PYTHONPATH=. python -u tests/check_phase7.py --drills-only | tee "$RUNNER_TEMP/phase7-drills/drills.jsonl"
