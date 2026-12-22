@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -16,6 +17,7 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from check_phase5 import manifest, profile
@@ -32,7 +34,13 @@ REQUIRED = ("trades", "heartbeat", *STEPS)
 TERMINAL = {"complete", "failed", "cancelled"}
 DRILLS = {"socket", "restart", "timeout", "invalid", "service", "budget"}
 ORIGINAL_COMMIT = "5a73441d840ce201f08567a1c929e35daa8b8576"
-FIXED_CONTRACT = "request-recovery-v1"
+FIXED_CONTRACT = "request-recovery-cohort-v2"
+QUALIFIED_END = 1797465600000  # 2026-12-17 00:00 UTC, independent quality preflight
+COHORT_LABELS = {
+    "train": "训练段（样本内）",
+    "validation": "验证段",
+    "holdout": "留出段（样本外）",
+}
 ORIGINAL_HARNESS = "cfffaa2d4095901363685f1a2cea24c09b2919cca0eb5df7136f23b4b7fbb2a0"
 
 
@@ -80,6 +88,157 @@ def quantiles(data):
     }
 
 
+def amount(trades, rate):
+    assert type(trades) is int and trades >= 0
+    if trades == 0:
+        assert rate is None, "zero trades cannot have a win rate"
+    else:
+        assert type(rate) in (float, int) and math.isfinite(rate) and 0 <= rate <= 1, (
+            "nonzero persisted cohort must supply an actual win rate"
+        )
+    return dict(trades=trades, win_rate=rate)
+
+
+def sample_fields(row):
+    assert "win_rate" in row, "persisted result is missing the cohort win_rate field"
+    start, end = row["start"], row["end"]
+    assert type(start) is type(end) is int and 0 < start < end
+    return dict(start=start, end=end, **amount(row["trades"], row["win_rate"]))
+
+
+def checked_storage(row):
+    value = sample_fields(row)
+    count, wins = value["trades"], row["wins"]
+    assert type(wins) is int and 0 <= wins <= count
+    assert value["win_rate"] == (wins / count if count else None)
+    return value
+
+
+def rolling_fields(row):
+    windows = row["windows"]
+    assert type(windows) is int and windows >= 0
+    value = amount(row["trades"], row["win_rate"])
+    assert windows or value["trades"] == 0
+    return dict(windows=windows, **value)
+
+
+def stored_cohorts(run_id):
+    with db() as conn:
+        persisted = conn.execute(
+            "SELECT state,report FROM backtest_run WHERE id=?", (run_id,)
+        ).fetchone()
+    assert persisted and persisted[0] == "已完成" and persisted[1]
+    raw = json.loads(persisted[1])
+    validation = raw["validation"]
+    table = validation["table"]
+    out = {name: checked_storage(table[name]) for name in COHORT_LABELS}
+    full = checked_storage(raw["config"] | raw["metrics"])
+    walk = validation["walk"]
+    for w in walk:
+        checked_storage(w)
+    total = sum(w["trades"] for w in walk)
+    wins = sum(w["wins"] for w in walk)
+    assert (total, wins) == (validation["walk_trades"], validation["walk_wins"])
+    assert validation["walk_win_rate"] == (wins / total if total else None)
+    rolling = rolling_fields(
+        dict(
+            windows=len(walk),
+            trades=total,
+            win_rate=validation["walk_win_rate"],
+        )
+    )
+    return dict(full=full, **out, rolling=rolling)
+
+
+def reported_cohorts(report):
+    sections = [x["text"] for x in report["sections"] if x["id"] == "backtest"]
+    assert len(sections) == 1
+    lines = sections[0].split("。")
+    # Parse the production display's independent scopes; scanning for labels or
+    # merely comparing Local and Mock strings would miss a shared adapter error.
+    number = r"不可用|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?\d+)?"
+
+    percent = r"(?:（([0-9]+(?:\.[0-9]+)?)%）)?"
+
+    def checked_percent(ratio, shown):
+        if ratio == "不可用":
+            assert shown is None
+        else:
+            assert shown is not None, "published cohort should display the percentage too"
+            want = (Decimal(ratio) * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            assert Decimal(shown) == want
+
+    def unique(pattern, tail=False):
+        matches = [re.match(pattern, x) if tail else re.fullmatch(pattern, x) for x in lines]
+        matches = [m for m in matches if m]
+        assert len(matches) == 1, "report has a missing or duplicated cohort"
+        return matches[0].groups()
+
+    def payload(start, end, count, rate, shown=None, *, needs_percent=False):
+        if needs_percent:
+            checked_percent(rate, shown)
+        return sample_fields(
+            dict(
+                start=int(start),
+                end=int(end),
+                trades=int(count),
+                win_rate=None if rate == "不可用" else float(rate),
+            )
+        )
+
+    span = r"（UTC 毫秒）(\d+)–(\d+)；模拟交易 (\d+)；"
+    start, end, count = unique("全区间" + span, tail=True)
+    (rate,) = unique(f"全区间历史胜率（比例）({number})；不代表未来盈利概率")
+    out = {"full": payload(start, end, count, rate)}
+    for key, label in COHORT_LABELS.items():
+        out[key] = payload(
+            *unique(
+                re.escape(label)
+                + span
+                + rf"收益率（比例）[^；]+；最大回撤（比例）[^；]+；胜率（比例）({number}){percent}"
+            ),
+            needs_percent=True,
+        )
+    assert "样本内历史胜率" not in sections[0]
+    if "滚动测试：未提供可核验窗口数据" in lines:
+        unique(r"滚动测试：未提供可核验窗口数据")
+        out["rolling"] = rolling_fields(dict(windows=0, trades=0, win_rate=None))
+    else:
+        windows, trades, rate, shown = unique(
+            rf"滚动测试窗口 (\d+)；窗口累计模拟交易 (\d+)；窗口平均收益率（比例）[^；]+；"
+            rf"仅合并各测试窗口交易，不等同全区间结果；滚动测试窗口已平仓交易胜率（比例）({number}){percent}"
+        )
+        checked_percent(rate, shown)
+        out["rolling"] = rolling_fields(
+            dict(
+                windows=int(windows),
+                trades=int(trades),
+                win_rate=None if rate == "不可用" else float(rate),
+            )
+        )
+
+    return out
+
+
+def verified_replay_reports(rows):
+    checks = [r for r in rows if r["event"] == "replay_report"]
+    assert [r["i"] for r in checks] == list(range(5, 121, 5))
+    nonzero = Counter()
+    for row in checks:
+        assert row["mock_provider"] == "mock"
+        expected = row["persisted"]
+        assert expected.keys() == {"full", *COHORT_LABELS, "rolling"}
+        for key, sample in expected.items():
+            fields = rolling_fields if key == "rolling" else sample_fields
+            assert sample == fields(sample)
+            for view in ("local", "mock"):
+                actual = row[view][key]
+                assert fields(actual) == sample
+                assert actual == sample
+            nonzero[key] += int(sample["trades"] > 0)
+    return checks, dict(nonzero)
+
+
 def verify(path, expected_commit, continuous_only=False):
     """Ensure this evidence was produced against this exact checkout, not an old run."""
     raw = Path(path).read_bytes()
@@ -94,6 +253,7 @@ def verify(path, expected_commit, continuous_only=False):
     else:
         assert rows[-1]["event"] == "passed"
         assert rows[0].get("contract") == FIXED_CONTRACT
+        assert rows[0].get("history_end") == QUALIFIED_END
     assert rows[0]["commit"] == expected_commit and rows[0]["sha"] == expected_hashes
     assert rows[0]["market"] == "BingX public BTC-USDT" and rows[0]["ai"] == "mock-only"
     assert all(a["utc"] <= b["utc"] for a, b in zip(rows, rows[1:]))
@@ -121,9 +281,7 @@ def verify(path, expected_commit, continuous_only=False):
     drills = {} if continuous_only else verified_drills(rows)
     if not continuous_only:
         assert drills["restart"]["fresh_process"] and drills["restart"]["request_recovered"]
-        research_reports = [r for r in rows if r["event"] == "replay_report"]
-        assert [r["i"] for r in research_reports] == list(range(5, 121, 5))
-        assert all(r["same_scope"] for r in research_reports)
+        research_reports, nonzero_cohorts = verified_replay_reports(rows)
     probes = [r for r in rows if r["event"] == "report_probe"]
     assert sum(r["mode"] == "local" for r in probes) == 60
     assert sum(r["mode"] == "mock" for r in probes) == 60
@@ -206,6 +364,10 @@ def verify(path, expected_commit, continuous_only=False):
     }
     if not continuous_only:
         result["replay_report_probes"] = len(research_reports)
+        result["replay_cohort_checks_per_provider"] = len(research_reports) * (
+            len(COHORT_LABELS) + 1
+        )
+        result["replay_cohort_nonzero_batches"] = nonzero_cohorts
         result["request_recoveries"] = sum(r.get("request_recovered", False) for r in probes)
         result["report_parity_checks"] = sum(r.get("report_parity", False) for r in probes)
         assert result["request_recoveries"] == result["report_parity_checks"] == 60
@@ -321,6 +483,7 @@ def live(drills_only=False):
         path, history, commit = source()
         archive = Snapshot(path, history)
         end = archive.end
+        assert end == QUALIFIED_END, "use the qualified 2026-12-17 UTC cutoff"
         archive.check(end - 86_400_000, end)
     token = secrets.token_hex(32)
     os.environ["BTC_PRIVATE_OWNER_SHA256"] = hashlib.sha256(token.encode()).hexdigest()
@@ -330,6 +493,7 @@ def live(drills_only=False):
         commit=commit,
         sha=version_hashes,
         history=history,
+        history_end=end,
         python=platform.python_version(),
         system=platform.platform(),
         market="BingX public BTC-USDT",
@@ -403,7 +567,7 @@ def live(drills_only=False):
 
     app = create_app()
     mock = MockAIProvider()
-    app.state.ai_mock_limit = 100
+    app.state.ai_mock_limit = 200
 
     with TestClient(app) as client:
         client.headers["Authorization"] = "Bearer " + token
@@ -528,11 +692,29 @@ def live(drills_only=False):
                     expected = "预热" in experiments[-1]["error"]
                     log("isolated_jobs", i=i, states=states, expected_prewarm=expected)
                     assert states == ["已完成", "已完成", "已取消", "已失败"] and expected
-                    research = api(client, "ai/local?backtest_id=" + first)["report"]
-                    text = next(x["text"] for x in research["sections"] if x["id"] == "backtest")
-                    assert "全区间历史胜率（比例）" in text and "样本内历史胜率" not in text
-                    assert all(key in text for key in ("训练段", "验证段", "留出段", "滚动测试"))
-                    log("replay_report", i=i, same_scope=True)
+                    stored = stored_cohorts(first)
+                    app.state.ai_provider = mock
+                    for attempt in range(3):
+                        research = api(client, "ai/local?backtest_id=" + first)["report"]
+                        local_fields = reported_cohorts(research)
+                        assert local_fields == stored
+                        evaluated, *_ = run_mock(client, research, False)
+                        if evaluated["provider"] == "mock":
+                            break
+                        assert evaluated["fallback_reason"] == "snapshot_expired"
+                        time.sleep(attempt + 0.1)
+                    assert evaluated["provider"] == "mock", "no verified Mock cohort report"
+                    mock_fields = reported_cohorts(evaluated)
+                    assert mock_fields == stored
+                    log(
+                        "replay_report",
+                        i=i,
+                        mock_provider=evaluated["provider"],
+                        persisted=stored,
+                        local=local_fields,
+                        mock=mock_fields,
+                    )
+                    app.state.ai_provider = mock if mode == "mock" else None
             elapsed = time.monotonic() - start
             assert elapsed >= 7200 and hashes() == version_hashes
             with db() as conn:

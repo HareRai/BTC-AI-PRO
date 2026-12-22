@@ -2,6 +2,7 @@
 
 import math
 import re
+from decimal import ROUND_HALF_UP, Decimal
 
 COHORTS = (
     ("train", "训练段（样本内）"),
@@ -55,6 +56,8 @@ def partitions(validation):
             trades=_count(data.get("walk_trades")),
             mean_return=_number(data.get("walk_mean")),
         )
+        if "walk_win_rate" in data:
+            rolling["win_rate"] = _number(data["walk_win_rate"])
     else:
         rolling = None
     return scopes, rolling
@@ -64,11 +67,14 @@ def _display(value):
     return str(value) if value is not None else "不可用"
 
 
-def _win_rate(value, count):
+def _win_rate(value, count, *, with_percent=False):
     rate = _number(value)
     if not _count(count) or rate is None or not 0 <= rate <= 1:
         return "不可用"
-    return str(rate)
+    if not with_percent:
+        return str(rate)
+    percent = (Decimal(str(rate)) * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return f"{rate}（{format(percent.normalize(), 'f')}%）"
 
 
 def explanation(h):
@@ -93,14 +99,20 @@ def explanation(h):
             f"{label}（UTC 毫秒）{row['start']}–{row['end']}；"
             f"模拟交易 {_display(row['trades'])}；收益率（比例）{_display(row['return_rate'])}；"
             f"最大回撤（比例）{_display(row['drawdown'])}；"
-            f"胜率（比例）{_win_rate(row['win_rate'], row['trades'])}"
+            f"胜率（比例）{_win_rate(row['win_rate'], row['trades'], with_percent=True)}"
         )
     rolling = h.get("rolling")
     if rolling:
+        rate = (
+            "滚动测试窗口已平仓交易胜率（比例）"
+            + _win_rate(rolling["win_rate"], rolling["trades"], with_percent=True)
+            if "win_rate" in rolling
+            else "滚动胜率未提供"
+        )
         lines.append(
             f"滚动测试窗口 {rolling['windows']}；窗口累计模拟交易 {_display(rolling['trades'])}；"
             f"窗口平均收益率（比例）{_display(rolling['mean_return'])}；"
-            "窗口可能重叠，不等同全区间结果；滚动胜率未提供"
+            f"仅合并各测试窗口交易，不等同全区间结果；{rate}"
         )
     else:
         lines.append("滚动测试：未提供可核验窗口数据")

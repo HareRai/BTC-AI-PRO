@@ -9,7 +9,7 @@ from statistics import correlation
 from ..analysis.config import DEFAULT as ANALYSIS
 from ..strategy.config import DEFAULT, Profile
 from .download import DAY
-from .metrics import avg, performance
+from .metrics import avg, div, performance
 from .replay import Replay, run_many
 
 STRESSES = ("fees", "slippage", "funding", "delay", "failure", "targets_first", "volatility")
@@ -184,6 +184,8 @@ def summarize(books):
             return_rate=m["total_return"],
             drawdown=m["max_drawdown"],
             trades=m["trades"],
+            wins=m["wins"],
+            win_rate=m["win_rate"],
             net=m["net"],
             profit_factor=m["profit_factor"],
             sharpe=m["sharpe"],
@@ -225,6 +227,9 @@ def summarize(books):
                 "end": end,
                 "return": segment["return_rate"],
                 "trades": segment["trades"],
+                "wins": segment["wins"],
+                "win_rate": segment["win_rate"],
+                "drawdown": segment["drawdown"],
                 "reason": None if segment["trades"] else "无交易",
             }
         )
@@ -243,13 +248,17 @@ def summarize(books):
     base_days = performance(books[0])[1]
     # Select extremes only for attribution after the replay, never as a signal input.
     extreme = max(base_days, key=lambda d: abs(d["pnl"]))
+    walk_trades = sum(w["trades"] for w in walk)
+    walk_wins = sum(w["wins"] for w in walk)
     return dict(
         extreme_account_day=extreme,
         table=table,
         correlation=pairs,
         walk=walk,
         walk_mean=avg([w["return"] for w in walk]),
-        walk_trades=sum(w["trades"] for w in walk),
+        walk_trades=walk_trades,
+        walk_wins=walk_wins,
+        walk_win_rate=div(walk_wins, walk_trades),
         holdout=table["holdout"],
         decay=table["train"]["return_rate"] - table["holdout"]["return_rate"],
         stable=stable,

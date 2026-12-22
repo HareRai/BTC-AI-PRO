@@ -170,3 +170,7 @@ research 默认启用独立账户和验证。split 可给两个 UTC 切分点，
 | GET | /reports/{id}?current=true（可选） | `report`；对当前阅读重查保护状态，有变化时标记过期 |
 
 403 凭据无效，404 资源不存在，409 数据不可用，413 请求过大，422 输入不符，429 限流，503 存储或本地生成繁忙。普通用户不获得付费授权，也不执行交易。见[报告契约](AI_REPORT_SCHEMA.md)。
+
+#### 回测验证结果的分段统计
+
+`GET /api/v1/backtests/{key}/validation` 的新研究结果中，`table.{train,validation,holdout}` 在原有起止、收益、交易数及回撤之外提供 `wins`、`win_rate`（0–1，零成交为 null）。`walk` 的测试窗口包含对应的 `wins`、`win_rate` 和 `drawdown`，顶层 `walk_wins` 与 `walk_win_rate` 汇总测试窗口成交。旧结果可没有新增字段；不以其他区间补值。AI 报告接口只解释同一持久化快照，旧结果保持不变。

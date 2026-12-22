@@ -20,7 +20,7 @@ from .provider import PROMPT_VERSION
 
 SCHEMA: Literal["ai-report-1"] = "ai-report-1"
 SNAPSHOT = "ai-snapshot-1"
-TEMPLATE_VERSION = "btc-report-template-2"
+TEMPLATE_VERSION = "btc-report-template-3"
 TTL = 10_000
 ITEMS = {
     "price": ("price",),
