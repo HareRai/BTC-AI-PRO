@@ -237,7 +237,7 @@ APK SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`，
   内 APK `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`、31576979 字节。
   无新增费用，真实 OpenAI 调用 0。开发自测与长测完成，等待新的独立复验；不合并 PR、不启动第八阶段。
 
-## 第三次专项修复（待最终开发核验）
+## 第三次专项修复（开发核验完成，待独立复验）
 
 基线 `d142f82c468e2f59c79d0d16a2e1a57de1abd5b4`，[第三次独立复验](https://github.com/HareRai/BTC-AI-PRO/pull/10#pullrequestreview-6465829562)。原版回测已产出净收益和平均盈亏比，但投影及渲染遗漏；原校验器明文匹配收益率和最大回撤标签而不比数值，双方同时错也会通过。旧行情证据没有因此被证明数值错误，原件不改。
 
@@ -248,3 +248,13 @@ APK SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`，
 - 保留 [第三次复验原失败](evidence/v07/metric-completeness/before.txt)与 [同一旧 ZIP 的 v3 复验](evidence/v07/metric-completeness/legacy-v2-under-v3.txt)。v2 旧原件通过原版本检查，但因没有 v3 所需指标及证据，新校验按预期拒绝；不据此判定原始行情有错。
 - 另保留 [本地与 Mock 实际账本结果](evidence/v07/metric-completeness/local-mock-source-values.txt)、[逐项变异及回归输出](evidence/v07/metric-completeness/mutation-and-economics.txt)。四种人工账本均走实际计算、汇总、SQLite、API 和两个报告模式。全区间三组示例分别为净收益 9.4 USDT／平均盈亏比 1.1932153392330382、−2.6 USDT／2.4722598105548035、0 USDT／1；零交易时净额 0、平均盈亏比不可用。未硬编码入业务代码。
 - 首次候选自动化暴露 SQLite JSON 键顺序导致同一证据段展示顺序不同。修复固定全区间→训练→验证→留出→滚动的顺序，保留原逐区间断言，另验证两个 Provider 生成的完整段相同；[候选日志](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51136296381)不算本版本长测证据。
+
+### 第三次修复正式候选与证据
+
+- 运行版本 `f3a76b63c9c6c2dba0bcb9d24108f91988282df7`，分支 `feat/phase7-ai-analysis`。后续归档提交仅包含文档及证据。未改撮合、指标统计口径、策略或风控参数。
+- 本地同源码 Python 3.12 执行 `ruff check app tests migrations`、`ruff format --check app tests migrations`、`mypy app` 和 `pytest -q --cov=app --cov-fail-under=90`：563 项和 12 子测试全过，无失败、跳过；后端 95.67%、AI 97.11%、指标投影 96.05%、报告 98.02%、预算 100%。103 项专项通过，含 63/63 定向错误变异被拒（100%），正确报告通过。[逐例原始执行输出](evidence/v07/metric-completeness/mutation-and-economics.txt)。
+- 安卓 56 项通过，TypeScript、Expo 导出通过。[核心 CI](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51136579471) 首次安卓安装 NDK 收到非 ZIP；保留失败 job 157921148607，未改源码或依赖，同提交重跑 157932795807 通过 ARM64 构建检查。[AI CI](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51136579457) 通过。
+- 新版完整 [BingX 公共行情长测](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51136567779) 同时跑本地与模拟 AI 共 **7201.602606331 秒**、121 个分钟观测点；六项受控演练通过。实际 3575 次监控任务均成功、0 重复消息、0 策略单；披露 4 次限流状态采样、1 次缺口状态采样、11 个 REST 错误计数及 4 次快照过期降级。24 批隔离回测每批两个完成、一个主动取消、一个预期预热失败；有成交区间的批数为 0，不把这些运行当作非零交易统计证明。24 批每种报告分别核对 1344 项数值/状态及 96 个区间，60 次缓存一致性、60 次请求恢复检查；确定性合成账本覆盖有成交、正负零净额等非零样本情形。
+- [原样遥测 ZIP](evidence/v07/metric-completeness/continuous-v3-original.zip) SHA256 `d8f5be947baa418ed5aa24f53c78a765c3fa6b4d57b219b86c07047032d9025c` 与 GitHub 一致。[历史冻结输入 ZIP](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51136567779/artifacts/17579553062) SHA256 `ad0c5f3a19ad184da172b9f78e289f4cee3411d541cf988b3a99da4bca4f15d2`。两 ZIP CRC 与成员 SHA256SUMS 均通过，历史资格清单逐字节一致。全新同提交检出核对 76 个运行源码摘要均相符；在后端目录执行 `PYTHONPATH=. python tests/check_phase7.py --verify /path/to/soak.jsonl f3a76b63c9c6c2dba0bcb9d24108f91988282df7`，本地 [重新验证结果](evidence/v07/metric-completeness/continuous-v3-reverified.json) 与工件内部结果逐字节相同。未把旧长测证据拼进新运行。
+- 安卓生产源码、依赖与构建配置相对于原构建 `3b01d794f1dae82ce99d55067870de1ece640485` 无变更；只改测试。新指标沿用原 API 类型和通用详情展示，[原 ARM64 预览 APK](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50988210246/artifacts/17517783485) 仍适用，不是本提交重新打包。31,576,979 字节，SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`。临时签名，安卓真机安装、后台通知、正式签名、生产部署及真实 OpenAI 联网未验证。
+- 新增费用 ¥0，真实 OpenAI 请求 0，无实盘。本轮是开发自验，不是第四次独立复验；保持 PR #10 待审，不合并，不启动第八阶段。
