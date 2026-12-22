@@ -258,3 +258,11 @@ APK SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`，
 - [原样遥测 ZIP](evidence/v07/metric-completeness/continuous-v3-original.zip) SHA256 `d8f5be947baa418ed5aa24f53c78a765c3fa6b4d57b219b86c07047032d9025c` 与 GitHub 一致。[历史冻结输入 ZIP](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51136567779/artifacts/17579553062) SHA256 `ad0c5f3a19ad184da172b9f78e289f4cee3411d541cf988b3a99da4bca4f15d2`。两 ZIP CRC 与成员 SHA256SUMS 均通过，历史资格清单逐字节一致。全新同提交检出核对 76 个运行源码摘要均相符；在后端目录执行 `PYTHONPATH=. python tests/check_phase7.py --verify /path/to/soak.jsonl f3a76b63c9c6c2dba0bcb9d24108f91988282df7`，本地 [重新验证结果](evidence/v07/metric-completeness/continuous-v3-reverified.json) 与工件内部结果逐字节相同。未把旧长测证据拼进新运行。
 - 安卓生产源码、依赖与构建配置相对于原构建 `3b01d794f1dae82ce99d55067870de1ece640485` 无变更；只改测试。新指标沿用原 API 类型和通用详情展示，[原 ARM64 预览 APK](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50988210246/artifacts/17517783485) 仍适用，不是本提交重新打包。31,576,979 字节，SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`。临时签名，安卓真机安装、后台通知、正式签名、生产部署及真实 OpenAI 联网未验证。
 - 新增费用 ¥0，真实 OpenAI 请求 0，无实盘。本轮是开发自验，不是第四次独立复验；保持 PR #10 待审，不合并，不启动第八阶段。
+
+### 安卓 Expo 兼容性补丁
+
+归档提交 `1666a620df492b6b09a801b674fa65641d01e916` 的最终 [安卓 CI](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51165934614/job/158023076511) 因 Expo 在线版本矩阵要求更新三个补丁而失败。本轮仅调整安卓 `package.json` 与 `package-lock.json`：`expo` 58.1.4 → 58.1.5、`expo-linking` 58.0.17 → 58.0.18、`expo-router` 58.1.1 → 58.1.2。Expo SDK 仍为 58，React Native 仍为 0.88.2。锁文件中 Expo CLI、config、config-plugins、inline-modules、local-build-cache-provider、metro-config、plist、prebuild-config、babel-preset-expo、modules-autolinking、modules-core 仅发生同系列补丁更新；其他既有包版本保留。锁文件另有 npm 生成的依赖位置变化。不改 CI 工作流、安卓业务源码或后端。
+
+本地 `npm ci`、Expo Doctor 20/20、TypeScript、安卓测试 56/56（0 失败、跳过）、依赖审计（0 漏洞）、Expo 安卓导出和 Android prebuild 已实测通过。Expo 依赖离线检查通过，在线本地调用遇到网络中断，以原样 GitHub CI 在线检查为准，不禁用或绕过。新版独立 ARM64 预览 APK 与最终 CI 状态待归档；先前 APK 不冒充补丁版本。
+
+后端应用和回测/监控/AI 测试工作流未改，`git diff f3a76b6 -- backend` 为空；先前同版本后端的 7201.602606331 秒连续长测与六项故障演练继续适用于后端，不覆盖新安卓原生产物，未重跑。没有付费服务、实盘交易或真实 OpenAI 请求。
