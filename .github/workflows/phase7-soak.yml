@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           unset OPENAI_API_KEY
-          PYTHONPATH=. python -m pytest -v tests/test_ai_backtest_pipeline.py tests/test_ai_backtest_economics.py tests/test_ai_metric_verifier.py | tee "$RUNNER_TEMP/telemetry/synthetic-stat-tests.txt"
+          PYTHONPATH=. python -m pytest -v tests/test_ai_backtest_evidence.py tests/test_ai_backtest_pipeline.py tests/test_ai_backtest_economics.py tests/test_ai_metric_verifier.py | tee "$RUNNER_TEMP/telemetry/synthetic-stat-tests.txt"
       - name: Run 120 continuous minutes plus isolated drills on the qualified input
         run: |
           set -euo pipefail

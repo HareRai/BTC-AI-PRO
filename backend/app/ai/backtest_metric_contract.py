@@ -110,7 +110,11 @@ def scope_metrics(snapshot_backtest):
 
 def detail(snapshot_backtest):
     lines = []
-    for scope, values in scope_metrics(snapshot_backtest).items():
+    metrics = scope_metrics(snapshot_backtest)
+    for scope in ("full", "train", "validation", "holdout", "rolling"):
+        if scope not in metrics:
+            continue
+        values = metrics[scope]
         keys = ROLLING if scope == "rolling" else PERIOD
         cells = []
         for key in keys:

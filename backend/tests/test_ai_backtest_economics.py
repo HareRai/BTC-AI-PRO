@@ -192,6 +192,9 @@ def test_saved_economics_are_displayed_without_recomputing_costs(
     job = post(client, "reports", {"snapshot_id": local["snapshot_id"]})["job"]
     mock = get(client, "reports/" + until(client, job)["report_id"])["report"]
     assert mock["provider"] == "mock"
+    assert next(s for s in local["sections"] if s["id"] == "backtest") == next(
+        s for s in mock["sections"] if s["id"] == "backtest"
+    )
     assert metric_event(key, local, mock)["metrics_contract"] == "closed-backtest-metrics-v3"
     with transaction(storage, False) as sql:
         snap = api.saved_snapshot(sql, local["snapshot_id"])

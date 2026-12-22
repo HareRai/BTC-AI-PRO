@@ -75,7 +75,12 @@ def test_actual_synthetic_report_labels_full_win_rate_outside_train(owner, runne
     assert "最大回撤（比例）0.06" in text
     assert "滚动测试窗口 2；窗口累计模拟交易 6；窗口平均收益率（比例）0.05" in text
     assert text.count("胜率（比例）不可用") == 3
-    assert "滚动胜率未提供" in text and text.count("0.75") == 1
+    assert "滚动胜率未提供" in text
+    narrative, details = text.split("指标明细[full]", 1)
+    assert narrative.count("0.75") == 1
+    scopes = details.split("指标明细[")
+    assert "win_rate 胜率（比例）=0.75；" in scopes[0]
+    assert all("win_rate 胜率（比例）=0.75" not in line for line in scopes[1:])
     assert "secret-fixture" not in text
 
 

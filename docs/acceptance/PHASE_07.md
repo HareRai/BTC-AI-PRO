@@ -244,3 +244,7 @@ APK SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`，
 [指标完整性矩阵](PHASE_07_BACKTEST_MATRIX.md)记录规范分类、生产定义、存储/API/快照/报告和测试。新模板按区间展示已计算的净收益、平均盈亏比、盈利因子、平均 R、胜负场及三项成本；无交易的未定义统计显示不可用，保留有交易的 0%。SQLite 结构、历史快照、报告 API 外层及安卓运行代码不变。
 
 变更涉及长测中的业务报告、快照及审核规则，旧连续段只证明其当时运行的市场采集和系统稳定，不能证明新逻辑通过。需以同运行版本执行完整 120 分钟及故障演练，另做标记清晰的非零账本补测。有限重试仍失败时如实披露；不拼接日志、不放宽预检、不为产生交易调整策略。
+
+- 保留 [第三次复验原失败](evidence/v07/metric-completeness/before.txt)与 [同一旧 ZIP 的 v3 复验](evidence/v07/metric-completeness/legacy-v2-under-v3.txt)。v2 旧原件通过原版本检查，但因没有 v3 所需指标及证据，新校验按预期拒绝；不据此判定原始行情有错。
+- 另保留 [本地与 Mock 实际账本结果](evidence/v07/metric-completeness/local-mock-source-values.txt)、[逐项变异及回归输出](evidence/v07/metric-completeness/mutation-and-economics.txt)。四种人工账本均走实际计算、汇总、SQLite、API 和两个报告模式。全区间三组示例分别为净收益 9.4 USDT／平均盈亏比 1.1932153392330382、−2.6 USDT／2.4722598105548035、0 USDT／1；零交易时净额 0、平均盈亏比不可用。未硬编码入业务代码。
+- 首次候选自动化暴露 SQLite JSON 键顺序导致同一证据段展示顺序不同。修复固定全区间→训练→验证→留出→滚动的顺序，保留原逐区间断言，另验证两个 Provider 生成的完整段相同；[候选日志](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51136296381)不算本版本长测证据。
