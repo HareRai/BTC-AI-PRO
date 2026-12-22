@@ -1,0 +1,220 @@
+{
+  "cutoff_utc": "2026-12-17T00:00:00+00:00",
+  "sha256": "b2650a2c341210b27ae578e200640dde4a51e485566baaa10a2b08c960e38f92",
+  "quality": {
+    "header": {
+      "symbol": "BTC-USDT",
+      "exchange": "BingX",
+      "market": "swap",
+      "end": 1797465600000,
+      "days": 2,
+      "downloaded": 1797922486047
+    },
+    "finished": 1797922664720,
+    "version": "b2650a2c341210b27ae578e200640dde4a51e485566baaa10a2b08c960e38f92",
+    "duplicates": {
+      "1w": 0,
+      "1d": 0,
+      "4h": 0,
+      "1h": 0,
+      "30m": 0,
+      "15m": 0,
+      "5m": 0,
+      "funding": 0,
+      "1m": 30
+    },
+    "unavailable": [],
+    "native": {
+      "1w": 341,
+      "1d": 642,
+      "4h": 652,
+      "1h": 688,
+      "30m": 736,
+      "15m": 1000,
+      "5m": 1000,
+      "funding": 10,
+      "1m": 43230
+    },
+    "periods": {
+      "1m": {
+        "first": 1794873600000,
+        "end": 1797465600000,
+        "count": 43200,
+        "missing": 0,
+        "ratio": 1.0
+      },
+      "5m": {
+        "first": 1794873600000,
+        "end": 1797465600000,
+        "count": 8640,
+        "missing": 0,
+        "ratio": 1.0
+      },
+      "15m": {
+        "first": 1794873600000,
+        "end": 1797465600000,
+        "count": 2880,
+        "missing": 0,
+        "ratio": 1.0
+      },
+      "30m": {
+        "first": 1794873600000,
+        "end": 1797465600000,
+        "count": 1440,
+        "missing": 0,
+        "ratio": 1.0
+      },
+      "1h": {
+        "first": 1794873600000,
+        "end": 1797465600000,
+        "count": 720,
+        "missing": 0,
+        "ratio": 1.0
+      },
+      "4h": {
+        "first": 1788076800000,
+        "end": 1797465600000,
+        "count": 652,
+        "missing": 0,
+        "ratio": 1.0
+      },
+      "1d": {
+        "first": 1741996800000,
+        "end": 1797465600000,
+        "count": 642,
+        "missing": 0,
+        "ratio": 1.0
+      },
+      "1w": {
+        "first": 1590969600000,
+        "end": 1797206400000,
+        "count": 341,
+        "missing": 0,
+        "ratio": 1.0
+      }
+    },
+    "cross": {
+      "5m": {
+        "overlap": 1000,
+        "ohlc_diff": 0,
+        "volume_diff": 5,
+        "derived_extra": 7640
+      },
+      "15m": {
+        "overlap": 1000,
+        "ohlc_diff": 0,
+        "volume_diff": 3,
+        "derived_extra": 1880
+      },
+      "30m": {
+        "overlap": 736,
+        "ohlc_diff": 0,
+        "volume_diff": 5,
+        "derived_extra": 704
+      },
+      "1h": {
+        "overlap": 688,
+        "ohlc_diff": 0,
+        "volume_diff": 5,
+        "derived_extra": 32
+      },
+      "4h": {
+        "overlap": 180,
+        "ohlc_diff": 0,
+        "volume_diff": 3,
+        "derived_extra": 0
+      },
+      "1d": {
+        "overlap": 30,
+        "ohlc_diff": 0,
+        "volume_diff": 2,
+        "derived_extra": 0
+      },
+      "1w": {
+        "overlap": 3,
+        "ohlc_diff": 0,
+        "volume_diff": 1,
+        "derived_extra": 0
+      }
+    },
+    "revisions": "冻结下载版本，此前修订未知",
+    "abnormal": 0,
+    "funding": {
+      "first": 1797206400000,
+      "last": 1797465600000,
+      "count": 10
+    },
+    "targets": {
+      "30": {
+        "missing": {
+          "1m": 200,
+          "5m": 200,
+          "15m": 200,
+          "30m": 200,
+          "1h": 200,
+          "4h": 0,
+          "1d": 0,
+          "1w": 0
+        },
+        "usable": false,
+        "missing_settlements": 80
+      },
+      "90": {
+        "missing": {
+          "1m": 86600,
+          "5m": 17480,
+          "15m": 5960,
+          "30m": 3080,
+          "1h": 1640,
+          "4h": 88,
+          "1d": 0,
+          "1w": 0
+        },
+        "usable": false,
+        "missing_settlements": 260
+      },
+      "180": {
+        "missing": {
+          "1m": 216200,
+          "5m": 43400,
+          "15m": 14600,
+          "30m": 7400,
+          "1h": 3800,
+          "4h": 628,
+          "1d": 0,
+          "1w": 0
+        },
+        "usable": false,
+        "missing_settlements": 530
+      },
+      "365": {
+        "missing": {
+          "1m": 482600,
+          "5m": 96680,
+          "15m": 32360,
+          "30m": 16280,
+          "1h": 8240,
+          "4h": 1738,
+          "1d": 0,
+          "1w": 0
+        },
+        "usable": false,
+        "missing_settlements": 1085
+      },
+      "730": {
+        "missing": {
+          "1m": 1008200,
+          "5m": 201800,
+          "15m": 67400,
+          "30m": 33800,
+          "1h": 17000,
+          "4h": 3928,
+          "1d": 288,
+          "1w": 0
+        },
+        "usable": false,
+        "missing_settlements": 2180
+      }
+    }
+  }
+}

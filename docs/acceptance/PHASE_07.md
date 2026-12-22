@@ -90,7 +90,7 @@
   未购买构建额度。未来真实调用须另获授权、确认模型价格并配置预算。
   不合并 main、不发布正式 APK、不启动第八阶段，等待独立复验。
 
-## PR #10 独立审计修复（待固定提交重验）
+## PR #10 独立审计修复（待独立复验）
 
 [独立复验不通过](https://github.com/HareRai/BTC-AI-PRO/pull/10#pullrequestreview-6453881320)，
 原审计提交为 `1b9599e203255933bafc2c15cca1064ae1321f20`，未合并。范围为：
@@ -103,7 +103,7 @@
    **要在修复版重新执行完整 120 分钟公开 BingX 行情与 Mock AI 集成试验，并重建同版 ARM64 预览 APK**。
    旧原始连续段及独立演练原封保留，不可作为修复后的端到端通过凭证。
 
-最终测试提交、回归数量、覆盖率、长测原件、APK 证据及未验证事项在实测后补记。
+修复前失败证据与修复后实测如下。
 
 ### 修复版长测数据预检
 
@@ -116,3 +116,69 @@
 不修改任何行情数据，不更改严格聚合规则，不根据策略收益选择归档。预检成功后保留原始归档
 与 SHA256，并把同一归档交给实际回测；预检失败不启动计时。仅改测试工作流及文档，不改变
 `3b01d794f1dae82ce99d55067870de1ece640485` 的后端业务、Android、迁移或锁文件。
+
+### 修复版开发验证（2026-12-22 JST）
+
+- 业务修复提交 `3b01d794f1dae82ce99d55067870de1ece640485`；长测及回归候选
+  `bd8f509756db4b7296fdeb8f5fd6f9263dc8248e`。二者仅差长测工作流与本报告，业务、移动端和锁文件一致。
+  本次归档提交仅增加文档与证据，PR 最终 HEAD 见 [PR #10](https://github.com/HareRai/BTC-AI-PRO/pull/10)。
+- [修复前失败和复现说明](evidence/v07/repair/baseline.md)、[修复后原始本地结果](evidence/v07/repair/local-after.txt)。
+  与原审计基线相比新增 22 项后端、6 项安卓测试。实际后端 465 项及 12 个子测试通过，安卓 48 项通过，
+  0 失败、0 跳过。后端覆盖 95.62%，AI 97.17%，报告 98.00%，回测证据与预算 100%，Provider 98.04%，
+  API 文件 94.58%。覆盖快照区间、六类策略、恢复/终态、私有查询、幂等、预算并发与 SQLite 0010 迁移。
+  模拟安卓断网/恢复及 App 生命周期不等于真机测试。
+- 本地与 GitHub Ubuntu runner（Python 3.12.16 / Node 24）使用仓库锁定依赖。后端运行
+  `ruff check app tests migrations`、`ruff format --check app tests migrations`、`mypy app`、
+  `alembic upgrade head`、`pytest -q --cov=app --cov-fail-under=90`。
+  安卓运行 `npm ci`、`npm run check`、`npm test`、`npm run export:android -- --max-workers 2`。
+  [核心回归](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994741460)与
+  [AI 专项](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994741461)通过。核心首次
+  [后端作业](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994741460/job/157433409435)
+  中 `test_analysis.py::test_api` 报 `KeyError: input_hash`；原提交不变，失败作业重跑通过，
+  未确认首次失败原因，保留日志。锁定依赖审计及敏感文件检查通过。
+- 关键业务位置：`backend/app/ai/backtest_evidence.py` 和 `report.py` 绑定实际分段统计及原策略证据；
+  `backend/app/strategy/` 保留六类策略各自的评估及拒因；`backend/app/ai/api.py` 和 0010
+  迁移按认证主体及请求标识恢复任务；`apps/mobile/src/AiPanel.tsx` 分离任务终态与报告加载。
+
+### 修复版完整真实行情长测（仅用公开数据）
+
+[长测和六项演练 Actions](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994736226) 同次运行全部通过。
+两次早期预检失败原封保存为 [尝试一](evidence/v07/repair/preflight-failed-1.zip) 与
+[尝试二](evidence/v07/repair/preflight-failed-2.zip)，未进入计时。严格校验合格的
+[冻结历史归档](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994736226/artifacts/17520536441)
+ZIP SHA256 `9513bd6e61abbb0a37add148b66ccbf142543ec407826a35d86fb990379d868e`；
+内归档 SHA256 `b2650a2c341210b27ae578e200640dde4a51e485566baaa10a2b08c960e38f92`；
+合格记录与长测内历史清单逐字节一致，七个聚合周期 OHLC 冲突均为 0，实际成交量差异有留痕。
+预检原始[日志](evidence/v07/repair/preflight-qualified.txt)和[明细](evidence/v07/repair/preflight-qualified.json)随存。
+
+- [长测原始 ZIP](evidence/v07/repair/soak-original.zip)（含原始 runner 日志及结构化遥测）SHA256
+  `d3112fcdeb554e6e35a46042ec53d26735c8546ec8f4eab208ed7f5192b2ca77`，与
+  [Actions 工件](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994736226/artifacts/17528841964)公布摘要一致。
+  核验 ZIP、清单及锁定提交源码。检出长测提交后执行
+  `cd backend; PYTHONPATH=. python tests/check_phase7.py --verify <soak.jsonl> bd8f509756db4b7296fdeb8f5fd6f9263dc8248e`，
+  输出与原 [结构化结果](evidence/v07/repair/soak-verified.json) 逐字节一致。本报告为开发证据，不是独立验收。
+- 连续 **7201.105 秒**、121 次状态采样均为 live，八周期均有真实公开行情更新，WebSocket 会话未发生意外更换。
+  监控 3581 次成功、0 失败，重复通知 0，采样缺口和未决争议为 0；记录 15 次 REST 限流、15 次 REST 错误
+  （不叠加为 30 次独立故障）与 62 次无效行情事件计数。120 次策略评估无有效策略单，未放宽策略或风险门槛。
+- 96 个隔离回测任务：48 完成、24 主动取消、24 预热不足的预期失败。24 次回测报告区间一致性探测通过。
+  60 次本地及 60 次 Mock 报告探测成功；60 次请求恢复、60 次事实一致性、60/60 缓存重用，
+  重复任务 0。总模拟用量 62、真实 API 0。
+- 六项计时后受控演练：主动断线恢复 40.067 秒并修复八周期；新后端子进程启动及原任务映射恢复
+  35.668 秒（不等于 Android 真机重启）；Mock 超时、非法输出、服务异常、预算耗尽均按预期降级。
+  SQLite 完整性和外键核验通过。P50/P95/最大：本地报告接口 80.876/168.743/396.782 ms；
+  Mock 端到端 333.837/342.661/373.397 ms。峰值 RSS 243708 KiB；SQLite 由 2359296 增至 47718400 字节，
+  结束 WAL 4317792 字节。本地/Mock 计时窗口 CPU 64.143/65.531 秒，监控接口 P95 5.829/5.827 ms；
+  行情采样及隔离任务不同，不作严格性能归因。
+
+### 修复版预览 APK、费用和交付边界
+
+[ARM64 预览 APK](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50988210246/artifacts/17517783485)，
+[构建日志](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50988210246)。实际构建提交
+`3b01d794f1dae82ce99d55067870de1ece640485`，与长测提交的 APK 输入一致。下载并解包确认
+`commit.txt`、ZIP SHA256 `78f4c2df0159f3d32f40280b0de186fc2f9939a2e180f3a5435fcc98fcb14950`，
+APK SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`，31576979 字节。
+工件到期 2026-12-29 15:27 JST。包名 `com.btcaipro.app.preview7`，临时签名，不保证覆盖此前的预览包。
+
+新增费用 ¥0，未购买构建额度，未接实盘或真实 OpenAI。安卓真机安装及升级、正式签名、原生后台通知、
+远程推送、生产部署和真实模型联网未验证；完整报告仍需可达的项目 HTTPS 后端。
+修复和开发验证完成，PR 保持正式待审，不自我批准、不合并、不启动第八阶段。

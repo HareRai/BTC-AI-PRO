@@ -1,0 +1,174 @@
+{
+  "commit": "bd8f509756db4b7296fdeb8f5fd6f9263dc8248e",
+  "source": "BingX public BTC-USDT",
+  "ai": "mock-only",
+  "raw_sha256": "5fc4ee8786a0879c8832b2231a338392345a8ca663a32b10e560a62a03fccd77",
+  "start": 1797922708922,
+  "end": 1797929909911,
+  "seconds": 7201.105261403,
+  "minutes": 120,
+  "market_delta": {
+    "15m": 16787,
+    "1d": 17092,
+    "1h": 17013,
+    "1m": 17011,
+    "1w": 17084,
+    "30m": 16933,
+    "4h": 17065,
+    "5m": 16159,
+    "acks": 0,
+    "heartbeat": 1441,
+    "invalid": 62,
+    "limits": 15,
+    "rechecked": 0,
+    "requests": 955,
+    "rest_errors": 15,
+    "trades": 49414
+  },
+  "monitor_delta": {
+    "runs": 3581,
+    "success": 3581,
+    "failed": 0,
+    "monitor_signal": 120,
+    "strategy_ticket": 0
+  },
+  "task_statuses": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "assessment_delta": 120,
+  "quality_samples": {
+    "live": 121
+  },
+  "quality_pending_samples": 0,
+  "max_disputed": 0,
+  "duplicate_messages": 0,
+  "inbox_delta": 327,
+  "report_probe_outcomes": {
+    "local": 60,
+    "mock": 60
+  },
+  "report_fallbacks": {},
+  "mock_jobs": 60,
+  "mock_successes": 60,
+  "cache_checks": 60,
+  "cache_reuse_rate": 1.0,
+  "mock_fallback_rate": 0.0,
+  "duplicate_jobs": 0,
+  "mock_usage": 62,
+  "real_usage": 0,
+  "scope": "full_run",
+  "latencies": {
+    "local_fetch_ms": {
+      "n": 120,
+      "p50": 80.876,
+      "p95": 168.743,
+      "max": 396.782
+    },
+    "mock_e2e_ms": {
+      "n": 60,
+      "p50": 333.837,
+      "p95": 342.661,
+      "max": 373.397
+    },
+    "monitor_api_ms_by_mode": {
+      "local": {
+        "n": 60,
+        "p50": 4.671,
+        "p95": 5.829,
+        "max": 6.248
+      },
+      "mock": {
+        "n": 60,
+        "p50": 4.591,
+        "p95": 5.827,
+        "max": 7.259
+      }
+    }
+  },
+  "core_workload_by_mode": {
+    "local": {
+      "minute_samples": 60,
+      "trades": 26520,
+      "cycles": 1788,
+      "cpu_s": 64.143,
+      "rest_requests": 478
+    },
+    "mock": {
+      "minute_samples": 60,
+      "trades": 22894,
+      "cycles": 1793,
+      "cpu_s": 65.531,
+      "rest_requests": 477
+    }
+  },
+  "peak_rss_kib": 243708,
+  "database_bytes_start": 2359296,
+  "database_bytes_end": 47718400,
+  "wal_bytes_end": 4317792,
+  "controlled_drills": {
+    "socket": {
+      "utc": 1797929950112,
+      "event": "controlled",
+      "kind": "socket",
+      "passed": true,
+      "seconds": 40.067,
+      "session": 2,
+      "repaired_windows": 8
+    },
+    "timeout": {
+      "utc": 1797929954441,
+      "event": "controlled",
+      "kind": "timeout",
+      "passed": true,
+      "fallback": "timeout",
+      "elapsed_ms": 2155.034,
+      "reacquired_snapshots": 0
+    },
+    "invalid": {
+      "utc": 1797929956852,
+      "event": "controlled",
+      "kind": "invalid",
+      "passed": true,
+      "fallback": "invalid_output",
+      "elapsed_ms": 333.485,
+      "reacquired_snapshots": 0
+    },
+    "service": {
+      "utc": 1797929959255,
+      "event": "controlled",
+      "kind": "service",
+      "passed": true,
+      "fallback": "provider_unavailable",
+      "elapsed_ms": 332.833,
+      "reacquired_snapshots": 0
+    },
+    "budget": {
+      "utc": 1797929961359,
+      "event": "controlled",
+      "kind": "budget",
+      "passed": true,
+      "fallback": "budget_exhausted",
+      "elapsed_ms": 28.56,
+      "reacquired_snapshots": 0
+    },
+    "restart": {
+      "utc": 1797929997196,
+      "event": "controlled",
+      "kind": "restart",
+      "passed": true,
+      "seconds": 35.668,
+      "fresh_process": true,
+      "request_recovered": true
+    }
+  },
+  "limits": [
+    "No real model calls or production server.",
+    "Paired clock intervals measure observed workload; different live market intensity and historical-job timing are confounders.",
+    "No physical Android install or background-device notification evidence."
+  ],
+  "replay_report_probes": 24,
+  "request_recoveries": 60,
+  "report_parity_checks": 60
+}
