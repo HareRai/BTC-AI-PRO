@@ -189,6 +189,50 @@ APK SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`，
 
 修复只传递既有统计，不改策略、分段算法、撮合或底层账本。分段保留 `wins` 与 `win_rate`；滚动窗口增加实际测试账本胜负统计及回撤，合并口径只对测试窗口已平仓交易按交易数加权，不用全区间或滚动训练数据替代。报告继续保留 0–1 的原比例，分段附百分比，十进制按四舍五入保留最多两位，零胜率显示 0%；没有交易或字段缺失时不推断。历史报告、原始数据库和快照不被改写，模板版本避免把旧模型缓存当成新结果。
 
-本修复改变了上一版长测覆盖的生产回测结果和报告数值，因此重新执行 120 分钟真实公开 BingX 行情 + Mock AI 与六项故障演练；上一版 [50994736226](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994736226) 原始证据不改。新长测用同一期间策略参数和风险门槛，回测报表按同次持久化的原统计逐段做实际数值核对；如果真实行情没有交易，非零/零胜率由分开的人工账本回归验证，不作为真实交易。最终时长、用量、实际测试数和原始工件将在运行后补记。
+本修复改变了上一版长测覆盖的生产回测结果和报告数值，因此重新执行 120 分钟真实公开 BingX 行情 + Mock AI 与六项故障演练；上一版 [50994736226](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50994736226) 原始证据不改。新长测用同一期间策略参数和风险门槛，回测报表按同次持久化的原统计逐段做实际数值核对；如果真实行情没有交易，非零/零胜率由分开的人工账本回归验证，不作为真实交易。最终结果和原始工件见下节。
 
 安卓仅新增组件测试，现有预览 [APK](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50988210246/artifacts/17517783485) 原构建仍是 `3b01d79`，Android 运行输入及构建流程不变，需连到修复后的后端才看到新统计。不重建、不称为本提交新产物。真机安装、正式签名与升级、原生后台通知、远程推送、生产部署和真实模型联网仍未验证。无付费模型或实盘操作。
+
+### 第二次专项实测结果（2026-12-22 JST，开发自测）
+
+- 实际测试提交 `682b3cbe2b49352f45a9140302dff999f45c0f71`；最终归档提交只修改文档及证据。
+  关键位置：`backend/app/backtest/validation.py` 发布胜场及胜率；`backend/app/ai/backtest_evidence.py`
+  绑定对应统计和显示精度；`backend/app/ai/report.py` 更新模板缓存键；`backend/tests/check_phase7.py`
+  从实际 SQLite 汇总、Local 和 Mock 分别提取并对照起止、成交数、胜率；负向测试包含双方同错和显示舍入。
+- 确定性人工账本端到端验证：训练 1/2＝50%，独立验证 2/3＝66.67%，锁定参数留出 1/3＝33.33%；
+  另一个夹具全区间 60%、训练 0%、留出 100%。本地与 Mock 一致，缺失与零交易均不虚构胜率。
+  [修复前](evidence/v07/stat-provenance/before.txt)、[修复后专项](evidence/v07/stat-provenance/after.txt)；
+  [含专项原始日志的长测 ZIP](evidence/v07/stat-provenance/attempt2-original.zip)。
+- 本地在隔离的 Python 3.12 环境运行 `ruff check app tests migrations`、
+  `ruff format --check app tests migrations`、`mypy app`、`alembic upgrade head`、
+  `pytest -q --cov=app --cov-fail-under=90`：484 项及 12 个子测试通过、0 失败、0 跳过；
+  整体 95.63%、AI 97.20%，报告 98.00%、分段及预算 100%。24 项相关专项复跑通过（含既有 5 项，
+  新增端到端 9 项及校验器 10 项）。Android 锁定依赖、类型检查、52 项测试及 Expo 导出通过，0 失败/跳过。
+  [核心 CI](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51026149754)、
+  [AI CI](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51026149635)通过；Python 依赖无已知漏洞，
+  对已检查的原始遥测和日志扫描未见常见高置信凭据签名。
+- [完整长测](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51026137049)尝试一在约 58 分钟出现一次
+  非预期 WebSocket 重连，未达连续目标，已知 11 批数值对照正确；故障责任方无法从日志确定。
+  保留[首轮失败 ZIP](evidence/v07/stat-provenance/attempt1-partial.zip)，摘要
+  `27b4c47387e19c575bc9d5336a9b1d64c318485aa80bed7b11ef8f9aaadb7ba0`。
+  同一提交从头重跑成功，不拼接；[第二轮原始工件](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51026137049/artifacts/17548619970)
+  ZIP SHA256 `96b140dc09bc6e64b78190f2e9c1a267cbc4fb3e3f97bfa1640ba8f38b7d1d33`，
+  JSONL SHA256 `a390c75a090d1c9b4d57332b07a5aa905359ee40936ca6605b3eafa406b69e47`。
+  [第二轮冻结行情](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51026137049/artifacts/17538629898) ZIP SHA256
+  `9ccb5d4ec5bf8e185bfc854d9b00025759ece59cd0312aa74f4b570f127649ce`，内层 gzip
+  `9abea3e2d466a920c86985af6eb979fb8aaffb0046f6b0652eb299f0184c8423`。
+  [预检清单](evidence/v07/stat-provenance/attempt2-qualified-history.json)与遥测内清单逐字节匹配。
+  检出实际测试提交并执行 `cd backend; PYTHONPATH=. python tests/check_phase7.py --verify <soak.jsonl> 682b3cbe2b49352f45a9140302dff999f45c0f71`，
+  校验 ZIP、成员和源码摘要，[本地重算摘要](evidence/v07/stat-provenance/attempt2-verified.json)与工件逐字节一致。
+- 第二轮连续 **7201.472 秒**，121 个采样、0 意外 WebSocket 断线、监控 3574 成功、0 失败、0 重复通知；
+  108 个 live、7 个 limited、6 个 gap 状态采样，峰值争议数 1； REST 限流 18、REST 错误 19，
+  两项可能重叠，不以无事件描述。120 次策略评估、0 有效策略单；48 个回测完成，另 24 主动取消和
+  24 预期预热不足。24 批三方数值一致，Local、Mock 各 96 次区间对照，**所有区间均零成交**；
+  这只证明零交易没有生成胜率，非零胜率由单独的人工账本测试证明。普通 Mock 探测 52/60 成功，
+  8 次过期按预期降级，60/60 请求恢复和缓存复用，0 重复任务；共 79 次模拟用量、0 次真实。
+- 六项故障演练全部通过：主动断线恢复 31.096 秒、八周期补齐；Mock 超时、非法输出、服务错误及预算耗尽
+  按预期降级；后端新进程 41.201 秒完成原请求恢复（不是 Android 真机重启）。SQLite 完整性及外键检查通过。
+  峰值 RSS 234292 KiB，SQLite 356352→45490176 字节，结束 WAL 4358992 字节。
+- Android 预览原 ZIP 已重新验明 SHA256 `78f4c2df0159f3d32f40280b0de186fc2f9939a2e180f3a5435fcc98fcb14950`，
+  内 APK `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`、31576979 字节。
+  无新增费用，真实 OpenAI 调用 0。开发自测与长测完成，等待新的独立复验；不合并 PR、不启动第八阶段。
