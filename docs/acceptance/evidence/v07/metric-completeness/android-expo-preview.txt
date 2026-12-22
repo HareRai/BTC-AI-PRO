@@ -1,0 +1,29 @@
+Scope: Expo patch-compatibility and preview verification, not physical-device or independent acceptance.
+
+Build source: 34b58d34ddbd4d50a5368afe8aa672fb3e37b9af
+GitHub core: https://github.com/HareRai/BTC-AI-PRO/actions/runs/51188041406
+GitHub AI: https://github.com/HareRai/BTC-AI-PRO/actions/runs/51188041407
+npm ci succeeded; online Expo check in core Android CI succeeded; Expo Doctor 20/20; TypeScript passed; Android export succeeded.
+ℹ tests 56
+ℹ pass 56
+ℹ fail 0
+ℹ skipped 0
+found 0 vulnerabilities
+
+Build command: gradle :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+BUILD SUCCESSFUL in 11m 11s
+535 actionable tasks: 507 executed, 28 up-to-date
+Verified using v2 scheme (APK Signature Scheme v2): true
+V2 Signer: certificate DN: CN=BTC AI Pro disposable preview
+V2 Signer: certificate SHA-256 digest: 916d551adad67af05786a8717c13db4e1a358f338653eec4f727e276a0d1dd86
+V2 Signer: key algorithm: RSA
+V2 Signer: key size (bits): 3072
+package: name='com.btcaipro.app.preview7' versionCode='7' versionName='0.7.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+native-code: 'arm64-v8a'
+assets/index.android.bundle
+No key files or obvious credential patterns detected by the preview workflow checks.
+APK bytes: 31578283
+fb9c1ba0374efd6c962fc0879b4e888985a298eef6b5c9fd2be5d834ed424ec1  BTC-AI-Pro-0.7.0-arm64.apk
+Previous preview certificate SHA-256: aba06dcc6a2b1a8c53af128a8e0931f35d9f3e8b6eacdb5a222887a7ae11ac9b
+
+Backend/workflow diff vs f3a76b6: empty. New costs: zero. Real OpenAI calls: zero.

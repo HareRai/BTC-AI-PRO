@@ -266,3 +266,11 @@ APK SHA256 `51e1bfbbcfe11d297540bff5e33b3552ec6a2fdbdc703972c52c67d369501510`，
 本地 `npm ci`、Expo Doctor 20/20、TypeScript、安卓测试 56/56（0 失败、跳过）、依赖审计（0 漏洞）、Expo 安卓导出和 Android prebuild 已实测通过。Expo 依赖离线检查通过，在线本地调用遇到网络中断，以原样 GitHub CI 在线检查为准，不禁用或绕过。新版独立 ARM64 预览 APK 与最终 CI 状态待归档；先前 APK 不冒充补丁版本。
 
 后端应用和回测/监控/AI 测试工作流未改，`git diff f3a76b6 -- backend` 为空；先前同版本后端的 7201.602606331 秒连续长测与六项故障演练继续适用于后端，不覆盖新安卓原生产物，未重跑。没有付费服务、实盘交易或真实 OpenAI 请求。
+
+### 安卓补丁复验与新版预览包
+
+- 源码与 APK 构建提交：`34b58d34ddbd4d50a5368afe8aa672fb3e37b9af`。该提交的 [核心 CI（安卓及后端）](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51188041406) 与 [AI CI](https://github.com/HareRai/BTC-AI-PRO/actions/runs/51188041407) 全部通过，原有在线 Expo 兼容性检查通过。核心 CI 的 ARM64 debug 编译不是此处的预览 APK。
+- 在隔离云电脑以同提交、Java 21、Gradle 9.4.1、官方 Android SDK/Build Tools 37.0.0 和 NDK 27.1.12297006 按现有预览流程构建 `assembleRelease`，仅打包 `arm64-v8a`。无 CI 配置修改。首次本地尝试的网络、只读目录和 SDK 安装许可问题在构建环境内解决；未改变项目依赖、业务逻辑或验证步骤。[核验记录](evidence/v07/metric-completeness/android-expo-preview.txt)。
+- 产物 `BTC-AI-Pro-0.7.0-arm64.apk`：包名 `com.btcaipro.app.preview7`，版本 `0.7.0`（versionCode 7），大小 **31,578,283 字节**，文件 SHA-256 `fb9c1ba0374efd6c962fc0879b4e888985a298eef6b5c9fd2be5d834ed424ec1`。临时自签 RSA-3072，已验证 APK Signature Scheme v2；证书 SHA-256 `916d551adad67af05786a8717c13db4e1a358f338653eec4f727e276a0d1dd86`。APK ABI、JS bundle 与敏感文件扫描通过。
+- 旧预览同包名，签名证书不同，已安装旧预览时不能直接覆盖；不建议为测试而卸载。此次为私下交付的预览包，不是正式发布，也未做真机安装及后台通知验证。
+- 后端与工作流相对长测源码无变动；继续沿用原始 7201.602606331 秒与六项演练，只覆盖后端既有范围，不宣称是新 APK 真机证据。此归档仅更改文档和核验证据，不重建 APK，不重跑长测。新增费用 ¥0，真实 OpenAI 调用 0。PR #10 不合并，等待第四次独立复验。
