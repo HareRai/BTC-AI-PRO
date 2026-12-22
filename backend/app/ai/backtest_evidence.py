@@ -4,6 +4,8 @@ import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
+from .backtest_metric_contract import detail
+
 COHORTS = (
     ("train", "训练段（样本内）"),
     ("validation", "验证段"),
@@ -119,4 +121,4 @@ def explanation(h):
     if m["trades"] == 0 and type(m["trades"]) is int:
         lines.append("零交易，不能估计胜率或盈利能力")
     lines.append("历史模拟并非真实交易")
-    return lines
+    return lines + detail(h)

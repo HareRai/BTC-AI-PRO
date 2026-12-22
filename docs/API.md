@@ -174,3 +174,5 @@ research 默认启用独立账户和验证。split 可给两个 UTC 切分点，
 #### 回测验证结果的分段统计
 
 `GET /api/v1/backtests/{key}/validation` 的新研究结果中，`table.{train,validation,holdout}` 在原有起止、收益、交易数及回撤之外提供 `wins`、`win_rate`（0–1，零成交为 null）。`walk` 的测试窗口包含对应的 `wins`、`win_rate` 和 `drawdown`，顶层 `walk_wins` 与 `walk_win_rate` 汇总测试窗口成交。旧结果可没有新增字段；不以其他区间补值。AI 报告接口只解释同一持久化快照，旧结果保持不变。
+
+分析报告的历史模拟段继续按既有 `sections[].text` 返回；已选择完成回测时，附区间和逐项单位（USDT、比例、倍数）。`/backtests/{id}/validation` 的新结果按分段保留已计算的 `losses/payoff/fees/slippage/funding` 等。旧结果缺列为不可用，不回填原件。详见[指标矩阵](acceptance/PHASE_07_BACKTEST_MATRIX.md)。

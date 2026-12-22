@@ -94,3 +94,39 @@ for (const provider of ["local", "mock"]) {
     assert.ok(!html.includes(row(cohorts[2], 3, "0.4")));
   });
 }
+
+
+const moneyLabels = [
+  "net 净收益（USDT）",
+  "payoff 平均盈亏比（倍）",
+  "profit_factor Profit Factor（倍）",
+  "avg_r 平均R倍数（R）",
+];
+const economics = (scope, ...values) =>
+  ["指标明细[" + scope + "]", ...moneyLabels.map((label, i) => label + "=" + (values[i] ?? "不可用"))].join("；");
+
+for (const provider of ["local", "mock"]) {
+  test(`${provider} backtest view preserves signed results and scoped numeric economics`, () => {
+    const full = economics("full", "67.25", "1.2", "1.6", "0.13");
+    const train = economics("train", "125.375", "2.25", "4.5", "0.42");
+    const validation = economics("validation", "-58.125", "0.5", "0.5", "-0.29");
+    const holdout = economics("holdout", "0", "1", "1", "0");
+    const summaryRows = [row(cohorts[0], 3, "0.6666666666666666"), row(cohorts[1], 2, "0.5"), row(cohorts[2], 2, "0.5")];
+    const html = render(provider, [whole + "0.5714285714285714；不代表未来盈利概率", ...summaryRows, full, train, validation, holdout].join("。"));
+    assert.ok(html.includes(ai.aiProviderLabel(provider)));
+    // Even collapsed, the real report must preserve each entire metric row and its scope.
+    for (const line of [full, train, validation, holdout]) assert.ok(html.includes(line), line);
+    for (const label of moneyLabels) assert.ok(!html.includes(label + "=不可用"));
+  });
+
+  test(`${provider} backtest view distinguishes unavailable metrics from genuine zero`, () => {
+    const noTrades = economics("train", null, null, null, null);
+    const lossesOnly = economics("validation", "-25", null, "0", "-0.5");
+    const breakEven = economics("holdout", "0", "1", "1", "0");
+    const summaryRows = [row(cohorts[0], 0, "不可用"), row(cohorts[1], 2, "0.0"), row(cohorts[2], 2, "0.5")];
+    const html = render(provider, [...summaryRows, noTrades, lossesOnly, breakEven].join("。"));
+    for (const line of [noTrades, lossesOnly, breakEven]) assert.ok(html.includes(line), line);
+    assert.ok(!html.includes(economics("train", "0", "0", "0", "0")));
+    assert.ok(!html.includes(economics("validation", "-25", "0", null, "-0.5")));
+  });
+}

@@ -1,0 +1,45 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+______________ test_verifier_must_reject_nonrate_stats_corruption ______________
+
+rendered_and_verified = (({'report_id': '95b9bfa299d99c6f6f8334d5799eb5a234baf3d6168e59953a64ecd753316330', 'snapshot_id': '981cdfca82f693f947...te': 0.75}, 'holdout': {'start': 1796480640000, 'end': 1797724800000, 'trades': 4, 'win_rate': 0.25}, ...}, ...}, ...])
+
+    def test_verifier_must_reject_nonrate_stats_corruption(rendered_and_verified):
+        (local,_,_,_,_,_),rows=rendered_and_verified
+        corrupted=deepcopy(local)
+        section=next(s for s in corrupted["sections"] if s["id"]=="backtest")
+        section["text"]=re.sub("收益率（比例）[^；]+；最大回撤（比例）[^；。]+", "收益率（比例）999；最大回撤（比例）999",section["text"])
+        assert section["text"]!=backtext(local)
+        try:
+            rows[-1]["local"]=reported_cohorts(corrupted)
+            rows[-1]["mock"]=reported_cohorts(corrupted)
+            verified_replay_reports(rows)
+        except AssertionError:
+            return
+>       pytest.fail("Verifier accepted altered realized return and max drawdown in both generated reports.")
+E       Failed: Verifier accepted altered realized return and max drawdown in both generated reports.
+
+../../test_third_audit_baseline.py:161: Failed
+____________________ test_required_backtest_payoff_reported ____________________
+
+rendered_and_verified = (({'report_id': '95b9bfa299d99c6f6f8334d5799eb5a234baf3d6168e59953a64ecd753316330', 'snapshot_id': '981cdfca82f693f947...te': 0.75}, 'holdout': {'start': 1796480640000, 'end': 1797724800000, 'trades': 4, 'win_rate': 0.25}, ...}, ...}, ...])
+
+    def test_required_backtest_payoff_reported(rendered_and_verified):
+        (local,mock,_,_,_,raw),_=rendered_and_verified
+        assert raw["payoff"] is not None and raw["net"] != 0
+>       assert "盈亏比" in backtext(local) and "盈亏比" in backtext(mock), (raw["payoff"], raw["net"],backtext(local))
+E       AssertionError: (0.7142857142857143, Decimal('-4'), '全区间（UTC 毫秒）1791504000000–1797724800000；模拟交易 8；总收益率（比例）-0.0002；最大回撤（比例）0.000549807...5%）。滚动测试窗口 8；窗口累计模拟交易 4；窗口平均收益率（比例）-1.8750000000000002e-05；仅合并各测试窗口交易，不等同全区间结果；滚动测试窗口已平仓交易胜率（比例）0.25（25%）。历史模拟并非真实交易。')
+E       assert ('盈亏比' in '全区间（UTC 毫秒）1791504000000–1797724800000；模拟交易 8；总收益率（比例）-0.0002；最大回撤（比例）0.000549807567351427。全区间历史胜率（比例）0.5；不代表未来盈利概率。手...25%）。滚动测试窗口 8；窗口累计模拟交易 4；窗口平均收益率（比例）-1.8750000000000002e-05；仅合并各测试窗口交易，不等同全区间结果；滚动测试窗口已平仓交易胜率（比例）0.25（25%）。历史模拟并非真实交易。')
+E        +  where '全区间（UTC 毫秒）1791504000000–1797724800000；模拟交易 8；总收益率（比例）-0.0002；最大回撤（比例）0.000549807567351427。全区间历史胜率（比例）0.5；不代表未来盈利概率。手...25%）。滚动测试窗口 8；窗口累计模拟交易 4；窗口平均收益率（比例）-1.8750000000000002e-05；仅合并各测试窗口交易，不等同全区间结果；滚动测试窗口已平仓交易胜率（比例）0.25（25%）。历史模拟并非真实交易。' = backtext({'report_id': '95b9bfa299d99c6f6f8334d5799eb5a234baf3d6168e59953a64ecd753316330', 'snapshot_id': '981cdfca82f693f94763cd9ec6cd9bca8fbb73ce5e1c40f529123b7ac6d987bf', 'provider': 'local', 'model': None, ...})
+
+../../test_third_audit_baseline.py:166: AssertionError
+=============================== warnings summary ===============================
+../../../btc-audit3-1sWXcj/venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <isolated>/venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../test_third_audit_baseline.py::test_verifier_must_reject_nonrate_stats_corruption
+FAILED ../../test_third_audit_baseline.py::test_required_backtest_payoff_reported
+2 failed, 14 deselected, 1 warning in 2.01s

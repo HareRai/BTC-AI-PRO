@@ -1,4 +1,4 @@
-name: Phase 7 cohort-value verified public market and mock-only AI soak
+name: Phase 7 complete-metric verified public market and mock-only AI soak
 on:
   # Change this workflow intentionally once, on the exact runtime candidate.
   # Evidence-only pushes do not start another 120-minute job.
@@ -78,11 +78,11 @@ jobs:
           path: ${{ runner.temp }}/history/
           retention-days: 7
           if-no-files-found: warn
-      - name: Exercise nonzero and zero win rates with explicitly synthetic ledgers
+      - name: Exercise metric provenance and invalid values with explicitly synthetic ledgers
         run: |
           set -euo pipefail
           unset OPENAI_API_KEY
-          PYTHONPATH=. python -m pytest -q tests/test_ai_backtest_pipeline.py | tee "$RUNNER_TEMP/telemetry/synthetic-stat-tests.txt"
+          PYTHONPATH=. python -m pytest -v tests/test_ai_backtest_pipeline.py tests/test_ai_backtest_economics.py tests/test_ai_metric_verifier.py | tee "$RUNNER_TEMP/telemetry/synthetic-stat-tests.txt"
       - name: Run 120 continuous minutes plus isolated drills on the qualified input
         run: |
           set -euo pipefail

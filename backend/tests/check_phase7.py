@@ -22,7 +22,10 @@ from pathlib import Path
 
 from check_phase5 import manifest, profile
 from fastapi.testclient import TestClient
+from phase7_metric_verify import checked_metric_event, digest, oracle_projection
 
+from app.ai.report import TEMPLATE_VERSION
+from app.ai.report import hashes as snapshot_hashes
 from app.archive import now
 from app.backtest.data import Snapshot
 from app.backtest.jobs import db, source
@@ -34,7 +37,7 @@ REQUIRED = ("trades", "heartbeat", *STEPS)
 TERMINAL = {"complete", "failed", "cancelled"}
 DRILLS = {"socket", "restart", "timeout", "invalid", "service", "budget"}
 ORIGINAL_COMMIT = "5a73441d840ce201f08567a1c929e35daa8b8576"
-FIXED_CONTRACT = "request-recovery-cohort-v2"
+FIXED_CONTRACT = "request-recovery-cohort-metrics-v3"
 QUALIFIED_END = 1797465600000  # 2026-12-17 00:00 UTC, independent quality preflight
 COHORT_LABELS = {
     "train": "训练段（样本内）",
@@ -73,7 +76,10 @@ def verified_drills(rows):
 
 def hashes():
     return manifest() | {
-        "tests/check_phase7.py": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        "tests/check_phase7.py": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "tests/phase7_metric_verify.py": hashlib.sha256(
+            Path(__file__).with_name("phase7_metric_verify.py").read_bytes()
+        ).hexdigest(),
     }
 
 
@@ -148,6 +154,48 @@ def stored_cohorts(run_id):
         )
     )
     return dict(full=full, **out, rolling=rolling)
+
+
+def metric_event(run_id, local, mock):
+    with db() as conn:
+        persisted = conn.execute(
+            "SELECT state,report,checksum FROM backtest_run WHERE id=?", (run_id,)
+        ).fetchone()
+        frozen = conn.execute(
+            "SELECT body FROM ai_snapshot WHERE id=?", (local["snapshot_id"],)
+        ).fetchone()
+    assert persisted and persisted[0] == "已完成" and persisted[1] and frozen
+    source = oracle_projection(json.loads(persisted[1]))
+    frozen_body = json.loads(frozen[0])
+    assert frozen_body.pop("snapshot_id") == local["snapshot_id"]
+    assert snapshot_hashes(frozen_body) == local["snapshot_id"], "corrupted frozen snapshot"
+    assert frozen_body["backtest"]["checksum"] == persisted[2], (
+        "report snapshot does not reference the same persisted run"
+    )
+
+    def text(report):
+        snippets = [x["text"] for x in report["sections"] if x["id"] == "backtest"]
+        assert len(snippets) == 1
+        return snippets[0]
+
+    event = dict(
+        metrics_contract="closed-backtest-metrics-v3",
+        metric_source=source,
+        metric_source_sha256=digest(source),
+        persisted_report_sha256=hashlib.sha256(persisted[1].encode()).hexdigest(),
+        backtest_checksum=persisted[2],
+        snapshot_id=local["snapshot_id"],
+        metric_local_snapshot_id=local["snapshot_id"],
+        metric_mock_snapshot_id=mock["snapshot_id"],
+        metric_snapshot_projection=frozen_body["backtest"]["numeric_metrics"],
+        metric_schema_versions=[t["schema_version"] for t in (local, mock)],
+        metric_template_version=TEMPLATE_VERSION,
+        metric_prompt_versions=[t["prompt_version"] for t in (local, mock)],
+        metric_local_text=text(local),
+        metric_mock_text=text(mock),
+    )
+    checked_metric_event(event)
+    return event
 
 
 def reported_cohorts(report):
@@ -250,9 +298,12 @@ def verify(path, expected_commit, continuous_only=False):
         # runtime hash mismatch disappear by borrowing an old manifest hash.
         assert expected_commit == ORIGINAL_COMMIT
         expected_hashes["tests/check_phase7.py"] = ORIGINAL_HARNESS
+        expected_hashes.pop("tests/phase7_metric_verify.py")
     else:
         assert rows[-1]["event"] == "passed"
-        assert rows[0].get("contract") == FIXED_CONTRACT
+        assert rows[0].get("contract") == FIXED_CONTRACT, (
+            "old long-run evidence does not satisfy metric-v3; use its pinned verifier"
+        )
         assert rows[0].get("history_end") == QUALIFIED_END
     assert rows[0]["commit"] == expected_commit and rows[0]["sha"] == expected_hashes
     assert rows[0]["market"] == "BingX public BTC-USDT" and rows[0]["ai"] == "mock-only"
@@ -282,6 +333,7 @@ def verify(path, expected_commit, continuous_only=False):
     if not continuous_only:
         assert drills["restart"]["fresh_process"] and drills["restart"]["request_recovered"]
         research_reports, nonzero_cohorts = verified_replay_reports(rows)
+        checked_metrics = sum(checked_metric_event(r) for r in research_reports)
     probes = [r for r in rows if r["event"] == "report_probe"]
     assert sum(r["mode"] == "local" for r in probes) == 60
     assert sum(r["mode"] == "mock" for r in probes) == 60
@@ -364,6 +416,7 @@ def verify(path, expected_commit, continuous_only=False):
     }
     if not continuous_only:
         result["replay_report_probes"] = len(research_reports)
+        result["replay_numeric_metrics_per_provider"] = checked_metrics
         result["replay_cohort_checks_per_provider"] = len(research_reports) * (
             len(COHORT_LABELS) + 1
         )
@@ -713,6 +766,7 @@ def live(drills_only=False):
                         persisted=stored,
                         local=local_fields,
                         mock=mock_fields,
+                        **metric_event(first, research, evaluated),
                     )
                     app.state.ai_provider = mock if mode == "mock" else None
             elapsed = time.monotonic() - start

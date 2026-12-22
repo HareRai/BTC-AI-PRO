@@ -16,11 +16,12 @@ from ..strategy.config import NAMES, RISK_VERSION, VERSION
 from ..strategy.lifecycle import TERMINAL
 from ..strategy.repository import dump, records
 from .backtest_evidence import LEGACY_LABEL, explanation, partitions
+from .backtest_metric_contract import capture
 from .provider import PROMPT_VERSION
 
 SCHEMA: Literal["ai-report-1"] = "ai-report-1"
 SNAPSHOT = "ai-snapshot-1"
-TEMPLATE_VERSION = "btc-report-template-3"
+TEMPLATE_VERSION = "btc-report-template-4"
 TTL = 10_000
 ITEMS = {
     "price": ("price",),
@@ -106,7 +107,9 @@ def copy_backtest(sql, key):
         for name in ("win_rate", "avg_r", "profit_factor"):
             metrics[name] = None
     source = raw.get("config", {})
-    scopes, rolling = partitions(raw.get("validation"))
+    validation = raw.get("validation")
+    validation = validation if isinstance(validation, dict) else {}
+    scopes, rolling = partitions(validation)
     return dict(
         checksum=row["checksum"],
         dataset=raw.get("dataset"),
@@ -117,6 +120,7 @@ def copy_backtest(sql, key):
         metrics=metrics,
         partitions=scopes,
         rolling=rolling,
+        numeric_metrics=capture(raw, validation, scopes),
         limits=clean(raw.get("limits", [])),
         quality=clean(raw.get("quality")),
     )
@@ -542,7 +546,13 @@ def narrative(v):
         )
     )
     if v["backtest"]:
-        out.append(section("backtest", "历史模拟与样本限制", *explanation(v["backtest"])))
+        out.append(
+            Section(
+                id="backtest",
+                title="历史模拟与样本限制",
+                text="。".join(explanation(v["backtest"])) + "。",
+            )
+        )
     out.extend(
         [
             section(
