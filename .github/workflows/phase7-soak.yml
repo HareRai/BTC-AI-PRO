@@ -32,24 +32,70 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt && python -m pip check
-      - name: Collect public history and run 120 continuous minutes plus isolated drills
+      - name: Fetch and qualify a distinct closed historical archive
+        env:
+          # Earlier same-day attempts used the 12-22 cutoff. The 5m native overlaps
+          # of these UTC windows are disjoint; selection is based only on data quality.
+          BTC_SOAK_CUTOFF: '2026-12-17T00:00:00+00:00'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/telemetry" "$RUNNER_TEMP/history"
+          exec > >(tee "$RUNNER_TEMP/history/preflight.log") 2>&1
+          cd "$RUNNER_TEMP/history"
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          python - <<'PYCODE'
+          import gzip
+          import json
+          import os
+          from datetime import datetime
+          import httpx
+          from app.archive import now
+          from app.backtest.data import Snapshot, digest
+          from app.backtest.download import DAY, collect
+          from app.market import Market
+
+          cutoff = os.environ["BTC_SOAK_CUTOFF"]
+          end = int(datetime.fromisoformat(cutoff).timestamp() * 1000)
+          assert end % DAY == 0 and end < now()
+          print(f"Fetching BingX BTC-USDT closed archive, cutoff={cutoff}", flush=True)
+          with httpx.Client(timeout=25) as client, gzip.open("frozen.gz", "xt", encoding="utf-8") as out:
+              collect(Market(client), out, end, 2)
+          history = digest("frozen.gz")
+          snapshot = Snapshot("frozen.gz", history)
+          assert snapshot.end == end
+          snapshot.check(end - DAY, end)
+          with open("qualified.json", "w", encoding="utf-8") as record:
+              json.dump({"cutoff_utc": cutoff, "sha256": history, "quality": snapshot.quality},
+                        record, ensure_ascii=False, default=str, indent=2)
+          print(f"Qualified closed archive: {history}", flush=True)
+          PYCODE
+          sha256sum frozen.gz qualified.json > SHA256SUMS
+      - name: Retain unmodified accepted or rejected public history
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase7-history-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/history/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Run 120 continuous minutes plus isolated drills on the qualified input
         run: |
           set -euo pipefail
           unset OPENAI_API_KEY
-          mkdir "$RUNNER_TEMP/telemetry"
           exec > >(tee "$RUNNER_TEMP/telemetry/runner.log") 2>&1
           export BTC_DB="$RUNNER_TEMP/phase7.db"
-          export BTC_HISTORY="$RUNNER_TEMP/soak.gz"
+          export BTC_HISTORY="$RUNNER_TEMP/history/frozen.gz"
           export BTC_GIT_SHA="$GITHUB_SHA"
           test "$BTC_GIT_SHA" = "$(git rev-parse HEAD)"
-          python -m app.backtest.download "$BTC_HISTORY" 2
+          (cd "$RUNNER_TEMP/history"; sha256sum -c SHA256SUMS)
           export BTC_HISTORY_SHA256="$(sha256sum "$BTC_HISTORY" | cut -d' ' -f1)"
+          cp "$RUNNER_TEMP/history/qualified.json" "$RUNNER_TEMP/telemetry/history.json"
           test ! -e "$BTC_DB"
           alembic upgrade head
           PYTHONPATH=. python -u tests/check_phase7.py | tee "$RUNNER_TEMP/telemetry/soak.jsonl"
           PYTHONPATH=. python tests/check_phase7.py --verify "$RUNNER_TEMP/telemetry/soak.jsonl" "$GITHUB_SHA" > "$RUNNER_TEMP/telemetry/verified.json"
           cd "$RUNNER_TEMP/telemetry"
-          sha256sum soak.jsonl verified.json > SHA256SUMS
+          sha256sum soak.jsonl verified.json history.json > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
