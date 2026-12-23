@@ -17,4 +17,5 @@ sources["public_fields.py"]=(
     "from app.archive import now\n\n"+check+"\n"
 )
 sources["risk_inputs.py"]=(Path(__file__).parent/"risk_inputs.py").read_text()
+sources["shadow_eval.py"]=(Path(__file__).parent/"shadow_eval.py").read_text()
 output.write_text(json.dumps(sources,ensure_ascii=False))

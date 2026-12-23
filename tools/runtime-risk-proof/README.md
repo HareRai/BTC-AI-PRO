@@ -55,3 +55,11 @@ funding observations and requires an explicitly validated profile.
 parity. `public_inputs_probe.py` independently checks public endpoint shapes
 and business codes (not a live admission proof). See
 [verification notes](../../docs/acceptance/evidence/v08/mobile-risk-inputs.md).
+
+## Shadow evaluation (no publication)
+
+`shadow_eval.py` invokes the original Engine live branch on same-session
+confirmed records, checks the original strategy admission and risk inputs,
+and rechecks observations after computation. No strategy card is returned.
+`shadow_check.py` / `run_shadow.mjs` compare nine simulated chain and race
+scenarios. See [verification notes](../../docs/acceptance/evidence/v08/mobile-shadow-chain.md).
