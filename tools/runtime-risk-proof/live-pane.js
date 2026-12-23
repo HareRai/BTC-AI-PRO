@@ -2,7 +2,14 @@
 // This script is bundled only into the integrated private app-assets page.
 // It consumes native-supplied, bounded captured evidence; cannot fetch network.
 const livePanel=document.querySelector("#live-diagnostic");
-let liveEvidence,riskWorker,riskTimer,handshake;
+let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt;
+// Terminal UI receipt only: no prices, private rehearsal payloads, or new
+// authority. The native header can display this even on a short screen.
+function reportCapture(id,text){
+  livePanel.textContent=text;
+  liveReceipt={id,text:String(text).slice(0,600)};
+}
+window.liveDiagnosticReceipt=id=>liveReceipt?.id===id?liveReceipt.text:null;
 const riskPanel=document.querySelector("#risk-shadow");
 function stopRisk(){
   clearTimeout(riskTimer);
@@ -111,14 +118,16 @@ window.finishNativeRehearsal=(id,state)=>{
   const allowed=new Set(["无候选或已阻断","私有事务回滚演练通过","私有累计风控拒绝","行情或会话已变化","核验超时或失败"]);
   stopRisk();
   riskPanel.textContent+="\n"+(allowed.has(state)?"采集结束："+state:"核验失败")+"。未发布真实策略。";
-  livePanel.textContent+="\n本次同连接核验已结束，连接关闭。";
+  reportCapture(id,livePanel.textContent+"\n本次同连接核验已结束，连接关闭。"+ 
+    (allowed.has(state)?"\n"+state:"\n核验失败")+"。未发布真实策略。");
 };
 const previousBegin=window.beginClosedFeed;
-window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
+window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
 const previousCancel=window.cancelClosedFeed;
 window.cancelClosedFeed=()=>{
   previousCancel();
   liveEvidence=undefined;
+  liveReceipt=undefined;
   resetRisk();
   livePanel.textContent="未进行实时准入核验。";
 };
@@ -127,6 +136,7 @@ window.beginLiveEvidence=(id,profileText="",hold=false)=>{
   if(typeof profileText==="string"&&profileText.length>0&&profileText.length<=4096){
     try{const p=JSON.parse(profileText);if(p&&typeof p==="object"&&!Array.isArray(p))profile=p;}catch{}
   }
+  liveReceipt=undefined;
   liveEvidence={id,chunks:[],size:0,total:null,profile,hold:hold===true&&!!profile};
   if(liveEvidence.hold)startHandshake(id);
   livePanel.textContent="正在核验同一会话的逐笔成交、八周期订阅及收盘数据。";
@@ -134,21 +144,21 @@ window.beginLiveEvidence=(id,profileText="",hold=false)=>{
 window.pushLiveEvidenceChunk=(id,index,total,chunk)=>{
   if(liveEvidence?.id!==id)return;
   if(!chunkInto(liveEvidence,id,index,total,chunk)){
-    liveEvidence=undefined;stopRisk();livePanel.textContent="实时采集证据缺失或越界，已阻断。";
+    liveEvidence=undefined;stopRisk();reportCapture(id,"实时采集证据缺失或越界，已阻断。");
   }
 };
 window.failLiveEvidence=(id,reason)=>{
   if(liveEvidence?.id!==id)return;
   liveEvidence=undefined;
   previousCancel();stopRisk();
-  livePanel.textContent="实时准入未通过： "+String(reason).slice(0,120)+"。不会生成策略单。";
+  reportCapture(id,"实时准入未通过： "+String(reason).slice(0,120)+"。不会生成策略单。");
 };
 window.finishLiveEvidence=id=>{
   const state=liveEvidence;
   if(state?.id!==id)return;
   liveEvidence=undefined;
   if(!pythonRuntime||activeFeed?.id!==id||state.total!==state.chunks.length){
-    livePanel.textContent="实时证据不完整或本地引擎未就绪，已阻断。";return;
+    reportCapture(id,"实时证据不完整或本地引擎未就绪，已阻断。");return;
   }
   try {
     const packet=readChunks(state);
@@ -168,11 +178,11 @@ window.finishLiveEvidence=id=>{
       if(handshake?.id===id)handshake.phase="failed";
     }else if(output.ready&&state.profile)evaluateShadow(id,packet,activeFeed.periods,state.profile);
     else if(state.profile)riskPanel.textContent="行情未通过；不运行影子策略核验。";
-    livePanel.textContent=(output.ready?"采集时准入通过：":"实时准入未通过：")+output.reason+
+    reportCapture(id,(output.ready?"采集时准入通过：":"实时准入未通过：")+output.reason+
       (output.ready?"\n九频道 "+output.subscriptions+"/9 · 八周期 "+output.periods+"/8 · 消息 "+output.frames:"")+
-      "\n仅为本次采集证据；真实策略发布未开放。";
+      "\n仅为本次采集证据；真实策略发布未开放。");
   } catch {
-    livePanel.textContent="采集证据超时或校验失败，已阻断。";
+    reportCapture(id,"采集证据超时或校验失败，已阻断。");
     if(handshake?.id===id)handshake.phase="failed";
   } finally {
     pythonRuntime.globals.delete("_live_native_text");

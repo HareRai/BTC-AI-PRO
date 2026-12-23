@@ -41,6 +41,7 @@ try {
     const id=++count; pending.set(id,resolve);
     ws.send(JSON.stringify({id,method,params}));
   });
+  await call("Emulation.setDeviceMetricsOverride",{width:360,height:440,deviceScaleFactor:2,mobile:true});
   await call("Runtime.enable");
   await call("Log.enable");
   const evaluate=async expression=>(await call("Runtime.evaluate",{expression,returnByValue:true}))?.result?.value;
@@ -96,10 +97,30 @@ try {
       await evaluate("window.finishLiveEvidence(42)");
       return await evaluate('document.querySelector("#live-diagnostic").textContent');
     }
-    assert.match(await loadLive(live),/采集时准入通过/);
+    const pass=await loadLive(live);
+    assert.match(pass,/采集时准入通过/);
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),pass);
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(41)"),null);
+    assert.equal(await evaluate('document.querySelector("#live-diagnostic").getBoundingClientRect().top<200'),true);
+    assert.equal(await evaluate('document.querySelector("#closed-feed").getBoundingClientRect().top>document.querySelector("#live-diagnostic").getBoundingClientRect().top'),true);
+    assert.equal(await evaluate('document.documentElement.scrollHeight>innerHeight'),true);
+    assert.equal(await evaluate('(()=>{scrollTo(0,document.documentElement.scrollHeight);return scrollY>0})()'),true);
+    await evaluate('scrollTo(0,0)');
     const bad=structuredClone(live);bad.packet.frames.pop();
-    assert.match(await loadLive(bad),/实时准入未通过/);
-    assert.match(await loadLive(live,true),/证据不完整/);
+    const fail=await loadLive(bad);
+    assert.match(fail,/实时准入未通过/);
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),fail);
+    const missing=await loadLive(live,true);
+    assert.match(missing,/证据不完整/);
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),missing);
+    await evaluate("window.beginClosedFeed(43);window.beginLiveEvidence(43)");
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),null);
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(43)"),null);
+    await evaluate('window.failLiveEvidence(43,"九频道或心跳未确认")');
+    assert.match(await evaluate("window.liveDiagnosticReceipt(43)"),/九频道或心跳未确认/);
+    await evaluate("window.cancelClosedFeed()");
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(43)"),null);
+    console.log("Small viewport: live diagnostic first, scrollable; same-run terminal pass/fail/missing receipts, stale and cancelled receipts rejected.");
     await loadLive(live,false,live.profile);
     const shadow=await until(()=>evaluate(`(()=>{
       const t=document.querySelector("#risk-shadow").textContent;
@@ -154,6 +175,7 @@ try {
     assert.match(await evaluate('document.querySelector("#risk-shadow").textContent'),/无合格候选或风控拒绝|行情或结构变化/);
     await evaluate('window.finishNativeRehearsal(99,"无候选或已阻断")');
     assert.match(await evaluate('document.querySelector("#risk-shadow").textContent'),/未发布真实策略/);
+    assert.match(await evaluate("window.liveDiagnosticReceipt(99)"),/无候选或已阻断/);
     await firstPhase();
     const wrong=structuredClone(next);wrong.session++;
     await evaluate(`Date.now=()=>${wrong.wall}`);

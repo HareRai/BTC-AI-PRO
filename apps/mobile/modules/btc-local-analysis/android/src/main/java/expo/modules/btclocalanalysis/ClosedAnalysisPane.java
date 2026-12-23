@@ -12,6 +12,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.net.Uri;
+import android.view.MotionEvent;
+import android.view.ViewParent;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -91,7 +93,22 @@ public final class ClosedAnalysisPane extends LinearLayout {
         super.onAttachedToWindow();
         executor=Executors.newSingleThreadExecutor();
         ready=false;enable(false);
-        web=new WebView(getContext());
+        web=new WebView(getContext()) {
+            // The RN page also scrolls. Give gestures within the report to its
+            // WebView, and release the parent on completion/cancellation.
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                ViewParent parent=getParent();
+                int action=event.getActionMasked();
+                if(parent!=null&&(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE))
+                    parent.requestDisallowInterceptTouchEvent(true);
+                boolean handled=super.dispatchTouchEvent(event);
+                if(parent!=null&&(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL))
+                    parent.requestDisallowInterceptTouchEvent(false);
+                return handled;
+            }
+        };
+        web.setVerticalScrollBarEnabled(true);
+        web.setScrollbarFadingEnabled(false);
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);
@@ -187,6 +204,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         if(!OWNER.compareAndSet(false,true)){status.setText("已有核验任务，请完成后再试。");return;}
         final int id=generation;
+        ++job; // Do not let an earlier asynchronous display receipt overwrite this self-test.
         enable(false);
         status.setText("正在运行明确模拟数据的本机独立存储自检…");
         try{
@@ -227,6 +245,26 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 run+","+n+","+count+","+JSONObject.quote(chunk)+")");
         }
         send((second?"window.finishLiveFinalize?.(":"window.finishLiveEvidence?.(")+run+")");
+    }
+    // Display only: never a publication/market admission input. A completed
+    // receipt is shown above the scrollable WebView even after the old
+    // observation expires, and explicitly identified as historical evidence.
+    private void showLiveReceipt(int id,int run,long at){
+        if(id!=generation||run!=job||web==null)return;
+        status.setText("实时核验结束，正在显示本次采集结果（不发布）。");
+        web.evaluateJavascript("window.liveDiagnosticReceipt?.("+run+")",raw->{
+            if(id!=generation||run!=job||web==null||getWindowVisibility()!=VISIBLE)return;
+            String receipt="实时核验结果未能显示，未验证通过。";
+            try{
+                if(raw!=null&&raw.length()<=4096){
+                    Object value=new JSONTokener(raw).nextValue();
+                    if(value instanceof String&&((String)value).length()>0&&((String)value).length()<=600)
+                        receipt=(String)value;
+                }
+            }catch(Exception ignored){}
+            String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date(at));
+            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n"+receipt);
+        });
     }
     private String jsResult(int id,String expression,long until) throws InterruptedException {
         if(id!=generation||SystemClock.elapsedRealtime()>=until)return null;
@@ -404,10 +442,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             else if(captured==null)send("window.failLiveEvidence?.("+run+","+JSONObject.quote(reason)+")");
                             else chunks(run,captured,false);
                         }
+                        // Ask the renderer for this run's bounded terminal receipt.
+                        // Queue before closed-feed rendering expiry can clear the web panel.
+                        if(live)showLiveReceipt(id,run,at);
                         if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
-                            status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
-                        else {if(!live)send("window.cancelClosedFeed?.()");
-                            status.setText(live?"实时核验未通过，未生成策略单。":"读取已中断，请重试。");}
+                            if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
+                        else if(!live){send("window.cancelClosedFeed?.()");
+                            status.setText("读取已中断，请重试。");}
                     });
                 }
             });

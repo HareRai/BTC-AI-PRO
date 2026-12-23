@@ -20,14 +20,15 @@ cat > "$out/index.html" <<'HTML'
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; style-src 'self';">
 <link rel="stylesheet" href="lab.css"><script src="pyodide.js" defer></script><script src="lab.js" defer></script><script src="live-pane.js" defer></script>
 <title>手机本地收盘观察</title></head>
-<body><main><h2>策略条件观察</h2><pre id="strategy-observation" role="status">观望：尚未读取。策略单未开放。</pre>
-<h2>真实收盘 K 线</h2><p>公开行情由手机读取并核对，本页不发布策略单。</p><pre id="closed-feed" role="status">尚未读取</pre>
-<h2>实时准入核验（仅采集）</h2><pre id="live-diagnostic" role="status">未进行实时准入核验。</pre>
+<body><main><h2>实时准入核验（仅采集）</h2><pre id="live-diagnostic" role="status">未进行实时准入核验。</pre>
 <h2>本地参考方案影子校验</h2><pre id="risk-shadow" role="status">未选择参考方案，未运行；不发布真实策略。</pre>
+<h2>策略条件观察</h2><pre id="strategy-observation" role="status">观望：尚未读取。策略单未开放。</pre>
+<h2>真实收盘 K 线</h2><p>公开行情由手机读取并核对，本页不发布策略单。</p><pre id="closed-feed" role="status">尚未读取</pre>
 <h2>本地引擎自检</h2><p>以下自检为明确标记的模拟数据，不是实时行情。</p>
 <button type="button" id="run" disabled>运行自检</button><pre id="status" role="status">正在加载本地引擎…</pre></main></body></html>
 HTML
 cat >> "$out/lab.css" <<'CSS'
+pre { overflow-wrap:anywhere; }
 html[data-theme="dark"] body { background:#111F30;color:#E2EAF6; }
 html[data-theme="dark"] button { background:#172E44;color:#75E9CB; }
 CSS

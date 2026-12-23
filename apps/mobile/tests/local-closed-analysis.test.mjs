@@ -93,3 +93,17 @@ test("native storage self-test uses a pinned synthetic fixture and isolated DB o
   assert.match(pane,/NativeJournalSelfTest\.run\(getContext\(\)\)/);
   assert.doesNotMatch(pane,/synthetic-journal-fixtures\.json/); // never web-exposed
 });
+
+test("native report header is bound to the terminal live run, not generic closed-feed success",()=>{
+  const pane=read("../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/ClosedAnalysisPane.java");
+  const prepare=read("../scripts/prepare-local-analysis.sh");
+  assert.match(pane,/requestDisallowInterceptTouchEvent\(true\)/);
+  assert.match(pane,/requestDisallowInterceptTouchEvent\(false\)/);
+  assert.match(pane,/if\(id!=generation\|\|run!=job\|\|web==null\|\|getWindowVisibility\(\)!=VISIBLE\)return/);
+  assert.match(pane,/window.liveDiagnosticReceipt/);
+  assert.match(pane,/历史采集，不发布/);
+  assert.match(pane,/未验证通过/);
+  assert.match(pane,/if\(live\)showLiveReceipt/);
+  assert.match(pane,/if\(!live\)status.setText\("读取结束/);
+  assert.ok(prepare.indexOf('id="live-diagnostic"')<prepare.indexOf('id="strategy-observation"'));
+});
