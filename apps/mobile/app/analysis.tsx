@@ -6,6 +6,7 @@ import { Feed, direct } from "../src/feed";
 import { intervals, type Interval } from "../src/market";
 import { useReport } from "../src/useAnalysis";
 import { AiPanel } from "../src/AiPanel";
+import { OfflineDemo, type DemoScene } from "../src/OfflineDemo";
 const fmt = (x: number | null | undefined) =>
   typeof x === "number" && Number.isFinite(x) ? x.toFixed(2) : "—";
 export default function Screen() {
@@ -13,11 +14,24 @@ export default function Screen() {
   const { colors } = useTheme();
   const { tick, mode } = useContext(Feed);
   const fallback = mode === "fallback";
-  const { data: r, error } = useReport(!direct && !fallback);
+  const [demo, setDemo] = useState<DemoScene>();
+  const { data: r, error } = useReport(!demo && !direct && !fallback);
   const [key, select] = useState<Interval>("4h");
   const frame = r?.frames[key];
+  if (demo) return (
+    <Page title="离线演示">
+      <OfflineDemo scene={demo} onScene={setDemo} onExit={() => setDemo(undefined)} />
+    </Page>
+  );
   return (
     <Page title="多周期分析">
+      <Pressable
+        accessibilityRole="button"
+        style={[s.card, { minHeight: 48, padding: 12 }]}
+        onPress={() => setDemo("plan")}
+      >
+        <Text style={[s.text, { color: colors.accent }]}>打开离线演示（模拟）</Text>
+      </Pressable>
       <Text style={s.text}>BTC / USDT 永续　{tick?.price ?? "价格不可用"}</Text>
       {direct || fallback ? (
         <Text style={s.alert}>

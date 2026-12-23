@@ -1,4 +1,4 @@
-name: Live ticker standalone ARM64 preview APK
+name: Offline demo standalone ARM64 preview APK
 on:
   push:
     branches: [feat/phase8-production-release]
@@ -43,24 +43,24 @@ jobs:
           secret="$(openssl rand -hex 24)"
           echo "::add-mask::$secret"
           export TEST_STORE_PASS="$secret"
-          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewticker'/" \
+          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewdemo'/" \
                  -e "s/file('debug.keystore')/file('temporary.keystore')/" \
                  -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
-          grep -q 'com.btcaipro.app.previewticker' app/build.gradle
+          grep -q 'com.btcaipro.app.previewdemo' app/build.gradle
           grep -q 'temporary.keystore' app/build.gradle
-          sed -i 's/>BTC AI Pro</>BTC AI Pro 实时行情</' app/src/main/res/values/strings.xml
-          grep -q 'BTC AI Pro 实时行情' app/src/main/res/values/strings.xml
+          sed -i 's/>BTC AI Pro</>BTC AI Pro 离线演示</' app/src/main/res/values/strings.xml
+          grep -q 'BTC AI Pro 离线演示' app/src/main/res/values/strings.xml
           trap 'rm -f app/temporary.keystore' EXIT
           keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
             -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
-            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro live ticker preview'
+            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro offline demo preview'
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/release/app-release.apk
           sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$sdk" verify --print-certs "$apk"
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
-          grep -E "^package: name='com.btcaipro.app.previewticker'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          grep -E "^package: name='com.btcaipro.app.previewdemo'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
           grep -Fxq 'assets/index.android.bundle' "$RUNNER_TEMP/contents" || { echo "::error::APK is missing its JS bundle"; exit 1; }
           grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/contents" || { echo "::error::APK is missing ARM64 libraries"; exit 1; }
@@ -91,7 +91,7 @@ jobs:
           if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
           if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
           mkdir "$RUNNER_TEMP/preview"
-          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-live-ticker-arm64.apk"
+          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-offline-demo-arm64.apk"
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > apk-info.txt
@@ -100,7 +100,7 @@ jobs:
           sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BTC-AI-Pro-live-ticker-${{ github.sha }}
+          name: BTC-AI-Pro-offline-demo-${{ github.sha }}
           path: ${{ runner.temp }}/preview/
           if-no-files-found: error
           retention-days: 7
