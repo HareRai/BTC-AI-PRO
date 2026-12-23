@@ -45,3 +45,13 @@ host/WASM cases. The optional `live_public_probe.py` opens one bounded public
 host connection, stopping on the first failed REST request. Neither the proof
 nor the public probe publishes a strategy. See
 [verification notes](../../docs/acceptance/evidence/v08/mobile-live-admission.md).
+
+## Contract and funding input proof
+
+`prepare_inputs.py` restores the original risk modules and extracts original
+public field checks, `risk_inputs.py` verifies same-session contract and
+funding observations and requires an explicitly validated profile.
+`input_check.py` / `run_inputs.mjs` cover 29 simulated cases with host/WASM
+parity. `public_inputs_probe.py` independently checks public endpoint shapes
+and business codes (not a live admission proof). See
+[verification notes](../../docs/acceptance/evidence/v08/mobile-risk-inputs.md).
