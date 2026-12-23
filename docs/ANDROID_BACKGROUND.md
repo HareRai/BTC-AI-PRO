@@ -5,3 +5,11 @@
 退后台停止轮询。Doze、App Standby、厂商省电、进程终止和重启都会限制运行，不申请常驻或唤醒锁。关闭后无法靠此版本接收新的远程提醒。后端独立运行时保留站内信，后端停机时没有监控。真机需复测权限撤销、锁屏、断网切换、点击跳转、冷启动、重启和电耗。
 
 参考 [Expo Notifications](https://docs.expo.dev/versions/latest/sdk/notifications/) 与 [Android 省电限制](https://developer.android.com/training/monitoring-device-state/doze-standby)。
+
+## 第八阶段远程推送设计（未启用）
+
+- 服务端监控、站内信、系统已调度本地通知和远程通知是四条独立证据链。现有代码能由后端记录站内消息；App 在后台停前台轮询。不能依靠锁屏期间的定时轮询模拟远程推送，也不能承诺系统强制停止后必达。
+- 推荐获得用户授权后，在**用户控制的独立 Firebase 项目**使用原生 FCM token 和 FCM HTTP v1，保留 Expo Notifications 处理权限、频道与跳转。Firebase 官方把 FCM 列为无需付费的产品；不启用 Blaze，不关联 Cloud Billing，云后端和构建仍单独核算。[费用规则](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans) · [FCM 直接发送](https://docs.expo.dev/push-notifications/sending-notifications-custom/) · [系统 Doze](https://developer.android.com/training/monitoring-device-state/doze-standby)。
+- Expo Push 可替代直接 FCM，Android 仍需要用户控制的 Firebase 配置及相应服务端权限；还依赖 Expo 项目与额外中转。预算为零且无额外授权时维持关闭。[Expo 设置指南](https://docs.expo.dev/push-notifications/push-notifications-setup/)。
+- 原生注册和发布必须绑定已确定的候选包名；不得把 Firebase 私密服务账号或本应用认证密钥放进 APK 或公共 CI。设备注册/撤销使用现有后端所有者认证，推送 token 私存，日志和公开证据遮蔽。通知载荷只用中性提示和事件 ID，详情必须经私有 API 重新读取。服务器根据静默、风险分类和消息+设备身份去重；收件回执不等同于设备展示，超时不无限重试。设计未实现或实测的部分不得标记通过。
+- 单独验收：人工发一条明确标记的测试消息，先核服务端事件和站内信，再验证 Android 前台、后台、锁屏、权限拒绝和恢复、静默、点击后详情、断网/重启、失效 token 和注销；没有实际远程传输就记未验证。申请或配置 Firebase 项目、通知凭据以及设备接入均待用户单独授权。
