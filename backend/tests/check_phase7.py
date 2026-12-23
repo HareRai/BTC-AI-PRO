@@ -22,7 +22,11 @@ from pathlib import Path
 
 from check_phase5 import manifest, profile
 from fastapi.testclient import TestClient
+from phase7_body_oracle import normalize_body, verify_backtest_body
 from phase7_metric_verify import checked_metric_event, digest, oracle_projection
+from phase7_report_body import CONTRACT as BODY_CONTRACT
+from phase7_report_body import body_event
+from phase7_report_body import loads as load_report_json
 
 from app.ai.report import TEMPLATE_VERSION
 from app.ai.report import hashes as snapshot_hashes
@@ -74,13 +78,34 @@ def verified_drills(rows):
     return drills
 
 
+HARNESS_FILES = (
+    "tests/check_phase7.py",
+    "tests/phase7_metric_verify.py",
+    "tests/phase7_body_oracle.py",
+    "tests/phase7_report_body.py",
+)
+ARCHIVED_V3_HARNESS = HARNESS_FILES[:2]
+
+
 def hashes():
     return manifest() | {
-        "tests/check_phase7.py": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "tests/phase7_metric_verify.py": hashlib.sha256(
-            Path(__file__).with_name("phase7_metric_verify.py").read_bytes()
-        ).hexdigest(),
+        name: hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in HARNESS_FILES
     }
+
+
+def archived_hashes(commit):
+    """Rebind original harness files using Git, never using the log as the oracle."""
+    assert re.fullmatch(r"[0-9a-f]{40}", commit), "full archived commit SHA required"
+    subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], check=True)
+    current = manifest()
+    historical = {}
+    for name in (*current, *ARCHIVED_V3_HARNESS):
+        body = subprocess.check_output(["git", "show", f"{commit}:backend/{name}"])
+        historical[name] = hashlib.sha256(body).hexdigest()
+    assert all(historical[key] == digest for key, digest in current.items()), (
+        "old long-run evidence does not match current backend runtime, migrations or inputs"
+    )
+    return historical
 
 
 def quantiles(data):
@@ -156,7 +181,7 @@ def stored_cohorts(run_id):
     return dict(full=full, **out, rolling=rolling)
 
 
-def metric_event(run_id, local, mock):
+def metric_event(run_id, local, mock, cohorts=None):
     with db() as conn:
         persisted = conn.execute(
             "SELECT state,report,checksum FROM backtest_run WHERE id=?", (run_id,)
@@ -195,6 +220,11 @@ def metric_event(run_id, local, mock):
         metric_mock_text=text(mock),
     )
     checked_metric_event(event)
+    if cohorts is not None:
+        with db() as conn:
+            event.update(body_event(conn, local, mock))
+        for kind in ("local", "mock"):
+            verify_backtest_body(event[f"metric_{kind}_text"], source, cohorts, kind)
     return event
 
 
@@ -287,18 +317,39 @@ def verified_replay_reports(rows):
     return checks, dict(nonzero)
 
 
-def verify(path, expected_commit, continuous_only=False):
+def verify_body_proof(row):
+    """Bind the public backtest excerpt to the separately verified live envelope."""
+    assert row["report_body_contract"] == BODY_CONTRACT
+    for provider in ("local", "mock"):
+        proof = row[f"report_body_{provider}"]
+        assert proof.keys() == {
+            "report_id",
+            "snapshot_id",
+            "sections",
+            "sha256",
+            "backtest_section_sha256",
+        }
+        assert proof["snapshot_id"] == row["snapshot_id"]
+        assert type(proof["sections"]) is int and proof["sections"] > 1
+        assert all(re.fullmatch(r"[0-9a-f]{64}", proof[k]) for k in ("report_id", "sha256"))
+        text = row[f"metric_{provider}_text"].strip(" \t\r\n")
+        assert proof["backtest_section_sha256"] == hashlib.sha256(text.encode()).hexdigest()
+
+
+def verify(path, expected_commit, continuous_only=False, *, archived=False):
     """Ensure this evidence was produced against this exact checkout, not an old run."""
     raw = Path(path).read_bytes()
-    rows = [json.loads(line) for line in raw.splitlines()]
+    rows = [load_report_json(line.decode("utf-8")) for line in raw.splitlines()]
     assert rows and rows[0]["event"] == "boot"
-    expected_hashes = hashes()
+    assert not (archived and continuous_only)
+    expected_hashes = archived_hashes(expected_commit) if archived else hashes()
     if continuous_only:
         # The old evidence stays bound to the old source manifest. Never make a
         # runtime hash mismatch disappear by borrowing an old manifest hash.
         assert expected_commit == ORIGINAL_COMMIT
         expected_hashes["tests/check_phase7.py"] = ORIGINAL_HARNESS
-        expected_hashes.pop("tests/phase7_metric_verify.py")
+        for name in HARNESS_FILES[1:]:
+            expected_hashes.pop(name, None)
     else:
         assert rows[-1]["event"] == "passed"
         assert rows[0].get("contract") == FIXED_CONTRACT, (
@@ -333,7 +384,18 @@ def verify(path, expected_commit, continuous_only=False):
     if not continuous_only:
         assert drills["restart"]["fresh_process"] and drills["restart"]["request_recovered"]
         research_reports, nonzero_cohorts = verified_replay_reports(rows)
-        checked_metrics = sum(checked_metric_event(r) for r in research_reports)
+        checked_metrics = 0
+        for row in research_reports:
+            if "tests/phase7_report_body.py" in expected_hashes:
+                verify_body_proof(row)
+            for kind in ("local", "mock"):
+                key = f"metric_{kind}_text"
+                row[key] = normalize_body(row[key])
+            checked_metrics += checked_metric_event(row)
+            for kind in ("local", "mock"):
+                verify_backtest_body(
+                    row[f"metric_{kind}_text"], row["metric_source"], row["persisted"], kind
+                )
     probes = [r for r in rows if r["event"] == "report_probe"]
     assert sum(r["mode"] == "local" for r in probes) == 60
     assert sum(r["mode"] == "mock" for r in probes) == 60
@@ -766,7 +828,7 @@ def live(drills_only=False):
                         persisted=stored,
                         local=local_fields,
                         mock=mock_fields,
-                        **metric_event(first, research, evaluated),
+                        **metric_event(first, research, evaluated, stored),
                     )
                     app.state.ai_provider = mock if mode == "mock" else None
             elapsed = time.monotonic() - start
@@ -897,6 +959,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     modes = cli.add_mutually_exclusive_group()
     modes.add_argument("--verify", nargs=2, metavar=("JSONL", "COMMIT"))
+    modes.add_argument("--verify-archived", nargs=2, metavar=("JSONL", "ORIGINAL_COMMIT"))
     modes.add_argument("--verify-continuous", metavar="ORIGINAL_JSONL")
     modes.add_argument("--verify-drills", nargs=2, metavar=("JSONL", "COMMIT"))
     modes.add_argument("--drills-only", action="store_true")
@@ -904,6 +967,8 @@ if __name__ == "__main__":
     args = cli.parse_args()
     if args.verify:
         verify(*args.verify)
+    elif args.verify_archived:
+        verify(*args.verify_archived, archived=True)
     elif args.verify_continuous:
         verify(args.verify_continuous, ORIGINAL_COMMIT, continuous_only=True)
     elif args.verify_drills:

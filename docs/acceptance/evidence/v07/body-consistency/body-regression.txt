@@ -1,0 +1,158 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- <isolated-venv>/bin/python
+cachedir: .pytest_cache
+rootdir: <isolated-checkout>/backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0, cov-7.1.0
+collecting ... collected 131 items
+
+tests/test_phase7_audit4_regression.py::test_full_storage_api_snapshot_two_reports[positive] APP positive {"full": {"trades": "4", "wins": "2", "losses": "1", "return_rate": "0.0009515000000000001", "drawdown": "0.00013887154382196467", "win_rate": "0.5", "net": "19.03", "payoff": "3.9226618705035974", "profit_factor": "7.845323741007195", "avg_r": "1.7098813578727423", "fees": "0.61", "slippage": "0.6", "funding": "-0.04", "missing_funding": "0"}, "train": {"trades": "3", "wins": "2", "losses": "0", "return_rate": "0.0010904999999999999", "drawdown": "0", "win_rate": "0.6666666666666666", "net": "21.81", "payoff": null, "profit_factor": null, "avg_r": "2.468957456755493", "fees": "0.44", "slippage": "0.48", "funding": "-0.12", "missing_funding": "0"}, "validation": {"trades": "2", "wins": "0", "losses": "2", "return_rate": "-0.0005205", "drawdown": "0.0005205", "win_rate": "0", "net": "-10.41", "payoff": null, "profit_factor": "0", "avg_r": "-1.6966364323507181", "fees": "0.38", "slippage": "0.17", "funding": "0.12", "missing_funding": "0"}, "holdout": {"trades": "5", "wins": "1", "losses": "3", "return_rate": "0.0002655", "drawdown": "0.0006588905262632065", "win_rate": "0.2", "net": "5.31", "payoff": "4.20773313115997", "profit_factor": "1.4025777103866566", "avg_r": "0.4014244264013849", "fees": "0.86", "slippage": "0.57", "funding": "0.19", "missing_funding": "1"}, "rolling": {"windows": "10", "trades": "3", "wins": "2", "return_rate": "-0.0000166", "win_rate": "0.6666666666666666"}}
+PASSED
+tests/test_phase7_audit4_regression.py::test_full_storage_api_snapshot_two_reports[negative] APP negative {"full": {"trades": "3", "wins": "1", "losses": "2", "return_rate": "-0.00035499999999999996", "drawdown": "0.0005205", "win_rate": "0.3333333333333333", "net": "-7.1", "payoff": "0.6359269932756965", "profit_factor": "0.31796349663784823", "avg_r": "-0.6513808099729426", "fees": "0.51", "slippage": "0.37", "funding": "0.01", "missing_funding": "0"}, "train": {"trades": "3", "wins": "0", "losses": "2", "return_rate": "-0.0005205", "drawdown": "0.0005205", "win_rate": "0", "net": "-10.41", "payoff": null, "profit_factor": "0", "avg_r": "-1.1310909549004786", "fees": "0.5", "slippage": "0.34", "funding": "0.2", "missing_funding": "0"}, "validation": {"trades": "1", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": "0", "net": "0", "payoff": null, "profit_factor": null, "avg_r": "0", "fees": "0.12", "slippage": "0.17", "funding": "0.08", "missing_funding": "0"}, "holdout": {"trades": "3", "wins": "2", "losses": "1", "return_rate": "0.0009515000000000001", "drawdown": "0.0001388485856173842", "win_rate": "0.6666666666666666", "net": "19.03", "payoff": "3.9226618705035974", "profit_factor": "7.845323741007195", "avg_r": "2.2798418104969898", "fees": "0.49", "slippage": "0.43", "funding": "-0.12", "missing_funding": "1"}, "rolling": {"windows": "10", "trades": "0", "wins": "0", "return_rate": "0", "win_rate": null}}
+PASSED
+tests/test_phase7_audit4_regression.py::test_full_storage_api_snapshot_two_reports[zero-traded] APP zero-traded {"full": {"trades": "2", "wins": "1", "losses": "1", "return_rate": "0", "drawdown": "0.00004999750012499375", "win_rate": "0.5", "net": "0", "payoff": "1", "profit_factor": "1", "avg_r": "-0.25", "fees": "0.75", "slippage": "0.3", "funding": "0.25", "missing_funding": "0"}, "train": {"trades": "1", "wins": "0", "losses": "1", "return_rate": "-0.00005", "drawdown": "0.00005", "win_rate": "0", "net": "-1", "payoff": null, "profit_factor": "0", "avg_r": "-1", "fees": "0.4", "slippage": "0.2", "funding": "0.15", "missing_funding": "0"}, "validation": {"trades": "1", "wins": "1", "losses": "0", "return_rate": "0.00005", "drawdown": "0", "win_rate": "1", "net": "1", "payoff": null, "profit_factor": null, "avg_r": "0.5", "fees": "0.35", "slippage": "0.1", "funding": "0.1", "missing_funding": "0"}, "holdout": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "rolling": {"windows": "10", "trades": "0", "wins": "0", "return_rate": "0", "win_rate": null}}
+PASSED
+tests/test_phase7_audit4_regression.py::test_full_storage_api_snapshot_two_reports[no-trade] APP no-trade {"full": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "train": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "validation": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "holdout": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "rolling": {"windows": "10", "trades": "0", "wins": "0", "return_rate": "0", "win_rate": null}}
+PASSED
+tests/test_phase7_audit4_regression.py::test_mutations_on_actual_reports[positive] MUTATIONS positive 77 77 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "zero to unavailable", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "sample-in/out swapped", "full vs sample swapped", "valid number removed", "report zero or missing made available"] []
+PASSED
+tests/test_phase7_audit4_regression.py::test_mutations_on_actual_reports[negative] MUTATIONS negative 77 77 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "zero to unavailable", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "sample-in/out swapped", "full vs sample swapped", "valid number removed", "report zero or missing made available"] []
+PASSED
+tests/test_phase7_audit4_regression.py::test_mutations_on_actual_reports[zero-traded] MUTATIONS zero-traded 77 77 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "zero to unavailable", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "sample-in/out swapped", "full vs sample swapped", "valid number removed", "report zero or missing made available"] []
+PASSED
+tests/test_phase7_audit4_regression.py::test_mutations_on_actual_reports[no-trade] MUTATIONS no-trade 74 74 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "valid number removed", "report zero or missing made available"] []
+PASSED
+tests/test_phase7_audit4_regression.py::test_visible_body_and_independent_financial_boundaries[all-winners] BOUNDARY all-winners {"trades": "3", "wins": "3", "losses": "0", "return_rate": "0.0011405", "drawdown": "0", "win_rate": "1", "net": "22.81", "payoff": null, "profit_factor": null, "avg_r": "2.63562412342216", "fees": "0.67", "slippage": "0.41", "funding": "-0.1", "missing_funding": "0"}
+PASSED
+tests/test_phase7_audit4_regression.py::test_visible_body_and_independent_financial_boundaries[single-loss] BOUNDARY single-loss {"trades": "1", "wins": "0", "losses": "1", "return_rate": "-0.0005835", "drawdown": "0.0005835", "win_rate": "0", "net": "-11.67", "payoff": null, "profit_factor": "0", "avg_r": "-1.7953846153846154", "fees": "0.41", "slippage": "0.09", "funding": "-0.02", "missing_funding": "0"}
+PASSED
+tests/test_phase7_audit4_regression.py::test_visible_body_and_independent_financial_boundaries[single-win] BOUNDARY single-win {"trades": "1", "wins": "1", "losses": "0", "return_rate": "0.00042750000000000004", "drawdown": "0", "win_rate": "1", "net": "8.55", "payoff": null, "profit_factor": null, "avg_r": "4.071428571428571", "fees": "0.27", "slippage": "0.1", "funding": "0.05", "missing_funding": "0"}
+PASSED
+tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-count] PASSED
+tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-zero-trade-win-rate] PASSED
+tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-time-span] PASSED
+tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-return] PASSED
+tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-drawdown] PASSED
+tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[detail-net] PASSED
+tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[detail-payoff] PASSED
+tests/test_phase7_backtest_body.py::test_strict_original_on_shallow_ci PASSED
+tests/test_phase7_backtest_body.py::test_legal_boundaries_and_equivalent_decimal_precision[local] PASSED
+tests/test_phase7_backtest_body.py::test_legal_boundaries_and_equivalent_decimal_precision[mock] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[extra-at-end] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[extra-at-start] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[extra-inside] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[contradiction-next-sentence] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[missing-risk-sentence] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[risk-negation] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[proof-disclaimer] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[duplicated-count] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[duplicate-extra-details] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[end-time] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[start-time] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[unsupported-time-zone] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[unsupported-iso-date] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[shifted-time-utc] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[lost-rolling-status] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[invented-benchmark] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[nonempty-windows-without-source] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[conflicting-full-count] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[invented-zero-transaction-percent] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[changed-source-unit] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[numeric-precision-change] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[empty-extra-sentence] PASSED
+tests/test_phase7_backtest_body.py::test_closed_body_mutations[layout-confusable] PASSED
+tests/test_phase7_backtest_body.py::test_persisted_display_mismatch[start] PASSED
+tests/test_phase7_backtest_body.py::test_persisted_display_mismatch[end] PASSED
+tests/test_phase7_backtest_body.py::test_persisted_display_mismatch[trades] PASSED
+tests/test_phase7_backtest_body.py::test_persisted_display_mismatch[win_rate] PASSED
+tests/test_phase7_backtest_body.py::test_time_basis_cannot_move_between_cohorts PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[count-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[count-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[zero-rate-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[zero-rate-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[time-span-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[time-span-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[risk-level-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[risk-level-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[risk-title-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[risk-title-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[risk-note-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[risk-note-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[ticket-status-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[ticket-status-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[issuer-source-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[issuer-source-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[time-note-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[time-note-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[stray-section-key-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[stray-section-key-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[extra-section-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[extra-section-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[duplicate-section-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[duplicate-section-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[replace-section-id-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[replace-section-id-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[missing-section-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[missing-section-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[empty-section-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[empty-section-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[source-reference-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[source-reference-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[duplicate-reference-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[duplicate-reference-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[wrong-reference-type-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[wrong-reference-type-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[wrong-section-type-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[wrong-section-type-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[misplaced-risk-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[misplaced-risk-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[unauthorized-frame-ranking-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[unauthorized-frame-ranking-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[illegal-format-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[illegal-format-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[interior-space-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[interior-space-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[report-id-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[report-id-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[snapshot-id-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[snapshot-id-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[data-time-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[data-time-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[expiry-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[expiry-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[served-time-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[served-time-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[bool-as-time-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[bool-as-time-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[nonfinite-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[nonfinite-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[schema-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[schema-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[prompt-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[prompt-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[model-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[model-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[provider-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[provider-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[verdict-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[verdict-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[fallback-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[fallback-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[extra-metadata-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[extra-metadata-mock] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[missing-metadata-local] PASSED
+tests/test_phase7_report_body.py::test_full_body_mutations_rejected[missing-metadata-mock] PASSED
+tests/test_phase7_report_body.py::test_valid_body_all_sections_and_boundary_whitespace PASSED
+tests/test_phase7_report_body.py::test_actual_served_local_mock_reports PASSED
+tests/test_phase7_report_body.py::test_sqlite_integrity_is_independent_of_api_view[report-body] PASSED
+tests/test_phase7_report_body.py::test_sqlite_integrity_is_independent_of_api_view[report-row] PASSED
+tests/test_phase7_report_body.py::test_sqlite_integrity_is_independent_of_api_view[snapshot-body] PASSED
+tests/test_phase7_report_body.py::test_sqlite_integrity_is_independent_of_api_view[duplicate-json] PASSED
+
+=============================== warnings summary ===============================
+../../../audit4-root/venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <isolated-venv>/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 131 passed, 1 warning in 17.20s ========================
