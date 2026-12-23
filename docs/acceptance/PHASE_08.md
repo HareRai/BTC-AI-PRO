@@ -35,3 +35,7 @@
 - [隔离 HTTPS/WSS 结果](evidence/v08/isolated-tls.txt)和[复跑脚本](evidence/v08/run-mobile-tls.sh)：真实本机 FastAPI/Uvicorn TLS 传输，使用合成报价；不信任的证书被拒绝，受信测试 CA 下 HTTPS 与 WSS 比对一致。不代表生产代理配置或真机网络已验证。
 - Android 发布候选配置 `com.btcaipro.app`、`1.0.0-rc.1`、`versionCode=8`；七期预览是 `com.btcaipro.app.preview7`，两者不可承诺覆盖或自动迁移。只有用户选择并安全保管的正式签名才可用作版本升级基线。
 - 修正既有锁文件中 xml2js 的元数据：原写为 0.7.0，实际发布 tarball 和已安装包都是 0.6.0；仅统一声明，未改变解析地址、完整性摘要、依赖图和下载内容。[官方已知通告](https://github.com/advisories/GHSA-776f-qx25-q3cc)的受影响范围不含 0.6.0；候选实测 `npm audit --audit-level=moderate` 为 0。
+
+候选集成在独立开发目录实测：后端 724 项及 12 个子测试通过，整体覆盖率 95.63%、AI 97.23%，Ruff、格式与 mypy 通过；Android 65 项通过，TypeScript 和 Expo 导出通过，依赖检查复跑成功，Doctor 20/20，npm 审计 0。零跳过；保留首次 Expo 在线检查代理超时记录。同版本云端 CI、连续长测、真实目标部署和真机验收分别记录，不能用本地结果代替。没有消耗付费服务或真实模型 API。
+
+使用 [Caddy v2.11.9 官方发布](https://github.com/caddyserver/caddy/releases/tag/v2.11.9)经发布摘要核对后，另以实际候选代理配置运行环回 TLS 联调。可信证书上 HTTPS/WSS 同源报价一致；不可信证书被拒；调试文档入口返回 404，超出 16 KiB 的请求返回 413。全程为合成报价、仅本机，不证明外网端到端、正式证书或真机。此代理配置变化不进入两小时采集器程序；正式目标应另外验证代理与手机网络。

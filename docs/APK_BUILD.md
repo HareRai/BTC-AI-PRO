@@ -13,3 +13,11 @@ CI 编译检查使用临时调试签名和 ARM64 架构，调试应用依赖 Met
 ## 第六阶段独立测试包
 
 [phase6-apk.yml](../.github/workflows/phase6-apk.yml) 使用 GitHub Actions 原生 Gradle assembleRelease，内嵌 Hermes JS，独立包名 com.btcaipro.app.preview，仅 ARM64。签名为一次性测试签名，后续不同签名无法覆盖安装，卸载会清除本地配置。与常规 PR 检查分开。登录 GitHub 下载 [测试压缩包](https://github.com/HareRai/BTC-AI-PRO/actions/runs/50765191696/artifacts/17423197655)，解压核对 SHA256SUMS 和提交，参见[验收记录](acceptance/PHASE_06.md)。限期保存，未做真机安装验证。
+
+## v1.0.0 候选与正式签名门槛
+
+- 候选清单：包名 `com.btcaipro.app`，版本 `1.0.0-rc.1`，versionCode 8；先用实际预构建及 APK 清单核对最低 Android 版本和 ARM64，不根据 Expo 导出推定原生构建已通过。
+- 七期用户已装的侧载预览是 `com.btcaipro.app.preview7` 且使用临时签名。候选包与它共存不代表搬迁设置，也不可覆盖它。先导出可导出的回测文件、人工记录不含秘密的设置；必要时在正式候选手动配置。无需删除七期预览，也不要在没有备份时卸载。
+- **首选**：用户持有正式 app-signing keystore，由用户控制的在线或离线安全环境签名。保留独立加密备份和恢复手册，设唯一证书指纹；项目仅记录允许公开的 SHA256 以及产物校验值。备份恢复使用隔离文件，绝不把密钥、密码或真实 `credentials.json` 贴到聊天或提交。
+- **可选**：采用 EAS Build，但仅在用户明确授权其账户/项目、构建费用和托管方式后启用。核对实际套餐及免费构建余额；超出额度即停止。使用候选 APK 内部分发，不发布到商店，不启用 OTA 或正式发布流程。已存在的 preview 配置不等于正式签名。
+- 有签名后，先做两份同包名、同签名、递增 versionCode 的内部候选，验证 APK SHA256、证书、ARM64、版本、权限及无真实凭据；用户真机执行保留数据的覆盖安装。正式签名、Android 安装、升级、推送和生产部署分别验收。

@@ -1,6 +1,7 @@
 # For a private network only. Never publish the hostname without separate approval.
 # Set all four variables in the proxy's private config. Certificate must be trusted by Android.
 {
+	admin off
 	auto_https disable_redirects
 	servers {
 		timeouts {
@@ -23,7 +24,7 @@ https://{$BTC_TLS_HOST} {
 	@allowed path /health /ready /api/v1/*
 	handle @allowed {
 		request_body {
-			max_size 16KB
+			max_size 16384
 		}
 		reverse_proxy 127.0.0.1:8000 {
 			transport http {

@@ -1,2 +1,3 @@
 Untrusted TLS certificate rejected by mobile public probe
-Actual FastAPI fixture + Uvicorn TLS + app HTTPS probe and WSS decoder returned the same synthetic quote
+FastAPI fixture + verified TLS transport + app HTTPS probe and WSS decoder returned the same synthetic quote
+Caddy config validates; service docs blocked (404); excessive body blocked (413)

@@ -37,6 +37,8 @@ jobs:
       - run: alembic upgrade head
       - name: Backend coverage >= 90%
         run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=90 --cov-precision=2
+      - name: AI analysis coverage >= 95%
+        run: coverage report --include='app/ai/*' --precision=2 --fail-under=95
       - name: Analysis coverage >= 90%
         run: coverage report --include='app/analysis/*' --precision=2 --fail-under=90
       - name: Strategy and risk coverage >= 95%
