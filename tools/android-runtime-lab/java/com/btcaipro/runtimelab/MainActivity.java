@@ -28,14 +28,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "appassets.androidplatform.net";
     private static final String ENTRY = "https://" + ORIGIN + "/index.html";
     private static final String QUOTE = "https://open-api.bingx.com/openApi/swap/v2/quote/price?symbol=BTC-USDT";
+    private static final String KLINES = "https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=BTC-USDT";
+    private static final String[] PERIODS = {"1w","1d","4h","1h","30m","15m","5m","1m"};
+    private static final long[] PERIOD_MS = {604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L,60000L};
     private static final long MAX_AGE = 15000L;
     private static final Set<String> FILES = new HashSet<>(Arrays.asList(
-        "index.html", "lab.css", "lab.js", "lab.py", "source-subset.json", "pyodide.js",
+        "index.html", "lab.css", "lab.js", "lab.py", "closed_feed.py", "source-subset.json", "pyodide.js",
         "pyodide.asm.mjs", "pyodide.asm.js", "pyodide.mjs", "pyodide.asm.wasm", "python_stdlib.zip",
         "pyodide-lock.json"
     ));
@@ -45,7 +49,12 @@ public final class MainActivity extends Activity {
     private TextView market;
     private Button refresh;
     private boolean active;
-    private int generation;
+    private volatile int generation;
+    private Button candleRefresh;
+    private TextView candleStatus;
+    private boolean candleBusy;
+    private long candleLastStart = -60000L;
+    private int candleJob;
     private boolean busy;
     private long lastStart = -5000L;
     private long lastExchangeTime;
@@ -65,6 +74,13 @@ public final class MainActivity extends Activity {
         refresh.setText("检查 BingX 实时报价");
         refresh.setOnClickListener(v -> poll());
         root.addView(refresh);
+        candleRefresh = new Button(this);
+        candleRefresh.setText("读取真实收盘 K 线");
+        candleRefresh.setOnClickListener(v -> pollCandles());
+        root.addView(candleRefresh);
+        candleStatus = new TextView(this);
+        candleStatus.setText("八周期行情：尚未请求。策略发布未开放。");
+        root.addView(candleStatus);
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -116,7 +132,7 @@ public final class MainActivity extends Activity {
         }
     };
     private void poll() {
-        if (!active || busy || SystemClock.elapsedRealtime()-lastStart < 5000L) return;
+        if (!active || busy || candleBusy || SystemClock.elapsedRealtime()-lastStart < 5000L) return;
         busy=true;
         refresh.setEnabled(false);
         lastStart=SystemClock.elapsedRealtime();
@@ -160,6 +176,111 @@ public final class MainActivity extends Activity {
             ui.post(() -> receive(id, started, displayed, stamped));
         });
     }
+    private void sendToLocalPage(String statement) {
+        if (web != null) web.evaluateJavascript(statement, null);
+    }
+
+    private void pollCandles() {
+        if (!active || candleBusy || busy) return;
+        if (SystemClock.elapsedRealtime() - candleLastStart < 60000L) {
+            candleStatus.setText("请间隔 60 秒后再读取。");
+            return;
+        }
+        candleLastStart = SystemClock.elapsedRealtime();
+        candleBusy = true;
+        candleRefresh.setEnabled(false);
+        refresh.setEnabled(false);
+        final int id = generation;
+        final int job = ++candleJob;
+        candleStatus.setText("正在读取八周期，每个周期核对两次（约 40 秒起）。");
+        sendToLocalPage("window.beginClosedFeed?.(" + job + ")");
+        worker.execute(() -> {
+            long last = -2500L;
+            boolean finished = true;
+            for (int i = 0; i < PERIODS.length; i++) {
+                if (id != generation || Thread.currentThread().isInterrupted()
+                    || SystemClock.elapsedRealtime() - candleLastStart > 95000L) {
+                    finished = false;
+                    break;
+                }
+                String period = PERIODS[i];
+                long step = PERIOD_MS[i];
+                long offset = "1w".equals(period) ? 345600000L : 0L;
+                long end = Math.floorDiv(System.currentTimeMillis() - offset, step) * step + offset;
+                JSONArray pair = new JSONArray();
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    if (id != generation) break;
+                    try {
+                        Thread.sleep(Math.max(0L, 2500L - (SystemClock.elapsedRealtime() - last)));
+                        if (id != generation) break;
+                        last = SystemClock.elapsedRealtime();
+                        pair.put(readCandles(period, end));
+                    } catch (InterruptedException stop) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    } catch (Exception unavailable) { break; }
+                }
+                final String packet = pair.toString();
+                final int done = i + 1;
+                ui.post(() -> {
+                    if (!active || generation != id) return;
+                    sendToLocalPage("window.pushClosedFeed?.(" + job + "," +
+                        JSONObject.quote(period) + "," + JSONObject.quote(packet) + ")");
+                    candleStatus.setText("已读取 " + done + "/8 个周期。缺失或不一致会标为不可用。");
+                });
+            }
+            final boolean complete = finished && !Thread.currentThread().isInterrupted();
+            final long at = System.currentTimeMillis();
+            ui.post(() -> {
+                candleBusy = false;
+                if (active) {
+                    candleRefresh.setEnabled(true);
+                    if (!busy) refresh.setEnabled(true);
+                }
+                if (!active || generation != id) return;
+                if (complete) {
+                    sendToLocalPage("window.finishClosedFeed?.(" + job + "," + at + ")");
+                    candleStatus.setText("读取结束，请看下方真实收盘 K 线。策略发布仍未开放。");
+                } else {
+                    sendToLocalPage("window.cancelClosedFeed?.()");
+                    candleStatus.setText("读取中断，未显示不完整快照。");
+                }
+            });
+        });
+    }
+
+    private JSONObject readCandles(String period,long end) throws Exception {
+        final long requested = System.currentTimeMillis();
+        final long started = SystemClock.elapsedRealtime();
+        HttpsURLConnection connection = (HttpsURLConnection)new URL(
+            KLINES + "&interval=" + period + "&limit=500&endTime=" + (end-1)).openConnection();
+        try {
+            connection.setConnectTimeout(4000);
+            connection.setReadTimeout(4000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept","application/json");
+            if (connection.getResponseCode() != 200) throw new IllegalStateException();
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (InputStream in = connection.getInputStream()) {
+                byte[] chunk = new byte[4096];
+                int n;
+                while ((n = in.read(chunk)) != -1) {
+                    if (bytes.size() + n > 262144 || SystemClock.elapsedRealtime() - started > 10000L)
+                        throw new IllegalStateException();
+                    bytes.write(chunk,0,n);
+                }
+            }
+            long received = System.currentTimeMillis();
+            JSONObject o = new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
+            if (!"0".equals(String.valueOf(o.get("code")))) throw new IllegalStateException();
+            JSONArray list = o.getJSONArray("data");
+            if (list.length() == 0 || list.length() > 500) throw new IllegalStateException();
+            return new JSONObject().put("requested",requested).put("received",received)
+                .put("end",end).put("rows",list);
+        } finally { connection.disconnect(); }
+    }
+
     private void receive(int id,long started,String price,long stamp) {
         busy=false;
         if (!active || id!=generation) {
@@ -183,7 +304,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         active=true;
         if (web!=null) web.onResume();
-        if (!busy) refresh.setEnabled(true);
+        if (!busy && !candleBusy) refresh.setEnabled(true);
     }
     @Override protected void onPause() {
         active=false;
@@ -191,6 +312,8 @@ public final class MainActivity extends Activity {
         clearAtElapsed=0;
         ui.removeCallbacks(expired);
         market.setText("实时公开报价：已清除，请重新检查");
+        candleStatus.setText("上一轮结果已清除，请重新读取。");
+        sendToLocalPage("window.cancelClosedFeed?.()");
         if (web!=null) web.onPause();
         super.onPause();
     }

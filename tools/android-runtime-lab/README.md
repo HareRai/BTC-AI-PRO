@@ -25,3 +25,12 @@ preview is framework-only and compatible with ARM64 rather than tied to an
 ABI, uses a different package name and a disposable signing key; it is not a
 release, and successive lab builds with different signatures cannot be
 overlaid. The existing app stays installed.
+
+The closed-feed revision adds a separate "读取真实收盘 K 线" test. Press it once and
+keep the page open for about 40 seconds or longer. It requests two small
+public REST windows per timeframe, paced at one request every 2.5 seconds,
+reuses the production candle verifier and ignores any forming tail. Missing,
+unconfirmed, revised or outdated windows stay unavailable. Results expire
+at the next 1m boundary, never feed a strategy plan and are separate from
+the synthetic self-check. The old quote button is still a one-shot check;
+this APK does not claim that the full app's realtime socket was ported.

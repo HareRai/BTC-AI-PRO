@@ -15,11 +15,20 @@ for module in modules:
     source = (backend / path).read_text()
     if module == "archive":
         # Take the original pure UTC boundary helpers verbatim. No storage/collector.
-        functions = {"boundary", "now"}
+        functions = {"boundary", "now", "candle", "equal"}
         chunks = [ast.get_source_segment(source, n) for n in ast.parse(source).body
                   if isinstance(n, ast.FunctionDef) and n.name in functions]
         assert len(chunks) == len(functions)
-        source = "import time\nfrom .market import STEPS\n\n" + "\n\n".join(chunks) + "\n"
+        archive = next(n for n in ast.parse(source).body
+                       if isinstance(n, ast.ClassDef) and n.name == "Archive")
+        verified = next(n for n in archive.body
+                        if isinstance(n, ast.FunctionDef) and n.name == "verified")
+        verified = "    " + ast.get_source_segment(source, verified)
+        source = (
+            "import time\nfrom decimal import Decimal\nfrom .candle_archive import normalize\n"
+            "from .market import STEPS, SYMBOL, Invalid, bars\n\n"
+            + "\n\n".join(chunks) + "\n\nclass Archive:\n" + verified + "\n"
+        )
     elif module == "market":
         left, marker, _ = source.partition("\nclass Market:")
         assert marker and left.count("import httpx\n") == 1

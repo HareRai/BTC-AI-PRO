@@ -1,0 +1,59 @@
+"""Deterministic negative mutation tests for the same mobile adapter."""
+import copy
+from closed_feed import analyze, confirmed_period
+from app.archive import boundary
+from app.market import Invalid, STEPS
+
+AT = 1796083237000
+
+
+def fresh():
+    periods = {}
+    for interval, step in STEPS.items():
+        end = boundary(interval, AT)
+        rows = []
+        for j in range(240):
+            q = 100 + j / 10 + (j % 17) / 5
+            rows.append({"time":end - (240-j) * step, "open": str(q), "high": str(q+1),
+                         "low":str(q-1), "close":str(q), "volume":100+j%17})
+        periods[interval] = [
+            dict(end=end, requested=AT-8000, received=AT-7000, rows=rows),
+            dict(end=end, requested=AT-4000, received=AT-3000, rows=copy.deepcopy(rows))]
+    return {"at": AT, "periods": periods}
+
+
+def selftest():
+    base=fresh()
+    view=analyze(base)
+    assert len(view["periods"]) == 8 and all(p["ready"] for p in view["periods"].values()), view
+    assert view["publish"] is False and view["strategy"] == "未开放"
+    pair=copy.deepcopy(base["periods"]["1m"])
+    pair[1]["rows"].append(pair[1]["rows"][-1]|{"time":pair[1]["end"]})
+    kept=confirmed_period("1m",pair,AT)
+    assert len(kept)==240  # a forming tail is discarded, not treated as confirmed
+    checks = {
+        "quote changed": lambda d: d[1]["rows"][-1].update(volume=999),
+        "latest missing": lambda d: d[1]["rows"].pop(),
+        "duplicate": lambda d: d[1]["rows"].append(d[1]["rows"][-1]),
+        "future": lambda d: d[1]["rows"].append(d[1]["rows"][-1]|{"time":d[1]["end"]+60000}),
+        "crossed close": lambda d: d[0].update(requested=d[0]["end"]-1),
+        "requests overlap": lambda d: d[1].update(requested=d[0]["received"]),
+        "wrong symbol": lambda d: d[1]["rows"][-1].update(symbol="ETH-USDT"),
+        "absurd OHLC": lambda d: d[1]["rows"][-1].update(high=10000),
+    }
+    for name, mutate in checks.items():
+        p=copy.deepcopy(base["periods"]["1m"])
+        mutate(p)
+        try:
+            confirmed_period("1m",p,AT)
+        except Invalid:
+            pass
+        else:
+            raise AssertionError(name)
+    late=analyze(dict(base,at=AT+60000))
+    assert not late["periods"]["1m"]["ready"] and not late["publish"]
+    print(f"8 periods accepted; {len(checks)+1} invalid cases rejected; strategy publication disabled.")
+
+
+if __name__=="__main__":
+    selftest()
