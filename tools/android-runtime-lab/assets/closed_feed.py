@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 from app.archive import Archive, boundary, equal
 from app.market import Invalid, STEPS
+from app.strategy.config import DEFAULT as STRATEGY, NAMES
+from app.strategy.signals import check_frames, detect
 import app.analysis.service as svc
 
 SOURCE = "BingX REST"
@@ -61,9 +63,30 @@ def analyze(payload):
     previous = svc.capture
     try:
         svc.capture = lambda *_: (at, at, records)
-        view = svc.Engine().run(SimpleNamespace(db=SimpleNamespace(engine=None)), as_of=at)
+        view = svc.Engine().run(SimpleNamespace(db=SimpleNamespace(engine=None)), as_of=at, plot=True)
     finally:
         svc.capture = previous
+    # This is REST-only closed-bar observation, not a live WS collector snapshot.
+    # Do not relabel the original engine's historical mode or call live publication.
+    gate = check_frames(view, at, STRATEGY, "历史观察", "历史", svc.DEFAULT.version)
+    trace = {}
+    found = [] if gate else detect(view, STRATEGY, trace)
+    assessment = []
+    for name in NAMES:
+        sides = []
+        for side in (1,-1):
+            if gate:
+                sides.append({"side":side,"state":"未评估","reason":gate})
+                continue
+            s = next((x for x in found if x["name"]==name and x["side"]==side),None)
+            if s:
+                sides.append({"side":side,"state":"候选" if s["confirmed"] else "未确认",
+                              "reason":"收盘条件候选，未完成实时风控" if s["confirmed"] else s["condition"]})
+                continue
+            refusal=trace.get(name,{}).get(side)
+            sides.append({"side":side,"state":"拒绝" if refusal else "未评估",
+                          "reason":refusal["reason"] if refusal else "没有对应评估证据"})
+        assessment.append({"name":name,"sides":sides})
     result = {}
     for period, frame in view["frames"].items():
         trend = frame.get("trend") or {}
@@ -77,4 +100,5 @@ def analyze(payload):
             "reason": None if ready else reasons.get(period, "指标数据不足"),
         }
     return {"source": SOURCE, "as_of": at, "expires": boundary("1m", at) + STEPS["1m"],
-            "periods": result, "strategy": "未开放", "publish": False}
+            "periods": result, "assessment": assessment, "gate": gate,
+            "strategy": "未开放", "publish": False}

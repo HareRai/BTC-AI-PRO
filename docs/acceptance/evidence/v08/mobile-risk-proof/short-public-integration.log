@@ -1,0 +1,47 @@
+feed connecting acks 0 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed connecting acks 0 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed connecting acks 0 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed connecting acks 0 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed reconnecting acks 0 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed reconnecting acks 0 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1w', '30m', '4h', '5m']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1w', '30m', '4h']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1w', '30m', '4h']
+feed recovering acks 9 missing ['1d', '1h', '1w', '30m', '4h']
+feed recovering acks 9 missing ['1d', '1h', '1w', '4h']
+feed recovering acks 9 missing ['1d', '1w', '4h']
+feed recovering acks 9 missing ['1d', '1w']
+feed recovering acks 9 missing ['1d', '1w']
+feed live acks 9 missing []
+joined 0 candidate(s) admit: 分析来源、版本或有效性异常 market: 分析来源、版本或有效性异常 without profile ['缺少有效结构或市场条件']
+ended elapsed 55.42 seconds
+feed connecting acks 0 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h', '5m']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1m', '1w', '30m', '4h']
+feed recovering acks 9 missing ['15m', '1d', '1h', '1w', '30m', '4h']
+feed recovering acks 9 missing ['1d', '1h', '1w', '30m', '4h']
+feed recovering acks 9 missing ['1d', '1h', '1w', '4h']
+feed recovering acks 9 missing ['1d', '1w', '4h']
+feed recovering acks 9 missing ['1d', '1w', '4h']
+feed recovering acks 9 missing ['1d', '1w']
+feed recovering acks 9 missing ['1w']
+feed live acks 9 missing []
+joined 0 candidate(s) admit: 分析来源、版本或有效性异常 market: 分析来源、版本或有效性异常 without profile ['缺少有效结构或市场条件']
+Original engine held the strategy because the close was not fully confirmed: ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w']
+feed live acks 9 missing []
+joined 0 candidate(s) admit: 1w 极端波动 market: 1w 极端波动 without profile ['缺少有效结构或市场条件']
+ended elapsed 45.95 seconds
+自检通过
+八周期：1m / 5m / 15m / 30m / 1h / 4h / 1d / 1w
+缺失最新 1m 收盘 K 线：已阻断策略。
+观望：未开放策略单。
+收盘观察：1w 极端波动
+趋势跟随：多 · 未评估 / 1w 极端波动；空 · 未评估 / 1w 极端波动
+趋势回调：多 · 未评估 / 1w 极端波动；空 · 未评估 / 1w 极端波动
+结构突破：多 · 未评估 / 1w 极端波动；空 · 未评估 / 1w 极端波动
+震荡区间：多 · 未评估 / 1w 极端波动；空 · 未评估 / 1w 极端波动
+假突破反转：多 · 未评估 / 1w 极端波动；空 · 未评估 / 1w 极端波动
+多周期共振：多 · 未评估 / 1w 极端波动；空 · 未评估 / 1w 极端波动
+Synthetic socket lifecycle: stale rejected, fresh shown, heartbeat answered, close clears quote.

@@ -1,15 +1,18 @@
 "use strict";
 const closed = document.querySelector("#closed-feed");
+const strategy = document.querySelector("#strategy-observation");
 let activeFeed, expiry, pythonRuntime;
 window.beginClosedFeed = id => {
   clearTimeout(expiry);
   activeFeed = {id, periods:Object.create(null)};
   closed.textContent="正在等待两次行情观察…";
+  strategy.textContent="正在评估，不生成策略单。";
 };
 window.cancelClosedFeed = () => {
   clearTimeout(expiry);
   activeFeed=undefined;
   closed.textContent="尚未读取或结果已失效。";
+  strategy.textContent="观望：尚未读取或已失效。";
 };
 window.pushClosedFeed = (id,period,packet) => {
   if (activeFeed?.id!==id || !["1m","5m","15m","30m","1h","4h","1d","1w"].includes(period)) return;
@@ -32,9 +35,15 @@ window.finishClosedFeed = (id,at) => {
     };
     closed.textContent="BingX 公开收盘 K 线 · "+new Date(result.as_of).toLocaleTimeString("zh-CN")+
       "\n"+Object.entries(result.periods).map(line).join("\n")+"\n仅分析，策略发布未开放。";
+    if (!Array.isArray(result.assessment) || result.assessment.length !== 6) throw Error("incomplete assessment");
+    const details = result.assessment.map(x => x.name+"："+
+      x.sides.map(side => (side.side===1?"多":"空")+" · "+side.state+" / "+side.reason).join("；"));
+    strategy.textContent="观望：未开放策略单。"+(result.gate?"\n收盘观察："+result.gate:
+      "\n仅收盘条件评估，未验证实时风控与个人风险配置。")+"\n"+details.join("\n");
     expiry=setTimeout(window.cancelClosedFeed, Math.max(0,result.expires-Date.now()));
   } catch {
     closed.textContent="收盘边界变化或校验失败，未显示结果。";
+    strategy.textContent="观望：行情校验失败。";
   } finally {
     pythonRuntime.globals.delete("_feed_text");
     activeFeed=undefined;

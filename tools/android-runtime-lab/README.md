@@ -34,3 +34,16 @@ unconfirmed, revised or outdated windows stay unavailable. Results expire
 at the next 1m boundary, never feed a strategy plan and are separate from
 the synthetic self-check. The old quote button is still a one-shot check;
 this APK does not claim that the full app's realtime socket was ported.
+
+The strategy-observation revision puts a six-family, two-direction closed-bar
+evaluation before the timeframes. It uses the original detector trace and
+historical observation guard. If an overarching input or volatility gate
+blocks, each family remains explicitly "未评估"; if a candidate exists it is
+only a closed-bar observation. No prices, stops, targets, sizes or real
+strategy tickets are created. Separately, an opt-in foreground WSS quote
+display reuses the main app's public quote parser; the wrapper bounds
+decompression, rejects future/duplicate/stale updates, handles heartbeats
+and closes on background. Displayed WSS quotes do not become trusted
+strategy prices. Synthetic browser tests exercise that state path; phone
+WSS and the full nine-subscription live market/risk publication path remain
+unverified.

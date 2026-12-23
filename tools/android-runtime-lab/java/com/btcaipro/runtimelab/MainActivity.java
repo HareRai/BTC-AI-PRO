@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
     private static final long[] PERIOD_MS = {604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L,60000L};
     private static final long MAX_AGE = 15000L;
     private static final Set<String> FILES = new HashSet<>(Arrays.asList(
-        "index.html", "lab.css", "lab.js", "lab.py", "closed_feed.py", "source-subset.json", "pyodide.js",
+        "index.html", "lab.css", "lab.js", "lab.py", "closed_feed.py", "socket-check.js", "quote.js", "publicMarketSocket.js", "source-subset.json", "pyodide.js",
         "pyodide.asm.mjs", "pyodide.asm.js", "pyodide.mjs", "pyodide.asm.wasm", "python_stdlib.zip",
         "pyodide-lock.json"
     ));
@@ -66,6 +66,12 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = Math.round(12 * getResources().getDisplayMetrics().density);
         root.setPadding(pad,pad,pad,pad);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l = insets.getSystemWindowInsetLeft(), t = insets.getSystemWindowInsetTop();
+            int r = insets.getSystemWindowInsetRight(), b = insets.getSystemWindowInsetBottom();
+            v.setPadding(pad+l,pad+t,pad+r,pad+b);
+            return insets.consumeSystemWindowInsets();
+        });
         market = new TextView(this);
         market.setTextSize(17);
         market.setText("实时公开报价：尚未检查");
@@ -313,7 +319,7 @@ public final class MainActivity extends Activity {
         ui.removeCallbacks(expired);
         market.setText("实时公开报价：已清除，请重新检查");
         candleStatus.setText("上一轮结果已清除，请重新读取。");
-        sendToLocalPage("window.cancelClosedFeed?.()");
+        sendToLocalPage("window.cancelClosedFeed?.(); window.stopPublicTicker?.()");
         if (web!=null) web.onPause();
         super.onPause();
     }

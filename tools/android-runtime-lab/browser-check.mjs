@@ -57,6 +57,29 @@ try {
   assert.match(result,/自检通过/,JSON.stringify(errors));
   assert.match(result,/缺失最新 1m 收盘 K 线：已阻断策略/);
   console.log(result);
+  await evaluate(`window.WebSocket = class {
+    constructor(url){
+      this.url=url;window.testSocket=this; this.sent=[];
+      setTimeout(()=>this.onopen?.(),0);
+    } send(v){this.sent.push(v)} close(){this.closed=true}
+  };
+  document.querySelector("#stream-button").click()`);
+  await until(()=>evaluate('window.testSocket?.sent?.length'));
+  assert.equal(await evaluate('window.testSocket.url'),"wss://open-api-swap.bingx.com/swap-market");
+  await evaluate(`window.testFrame=(at)=>JSON.stringify(
+    {code:0,dataType:"BTC-USDT@lastPrice",data:{s:"BTC-USDT",c:"100.25",E:at}});
+    window.testSocket.onmessage({data:window.testFrame(Date.now()-20000)})`);
+  await pause();
+  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.25/);
+  await evaluate('window.testSocket.onmessage({data:window.testFrame(Date.now()-4)})');
+  await until(()=>evaluate('document.querySelector("#stream-price").textContent.includes("100.25")'));
+  await evaluate('window.testSocket.onmessage({data:"Ping"})');
+  await until(()=>evaluate('window.testSocket.sent.includes("Pong")'));
+  await evaluate('window.stopPublicTicker()');
+  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.25/);
+  assert.equal(await evaluate('window.testSocket.closed'),true);
+  console.log("Synthetic socket lifecycle: stale rejected, fresh shown, heartbeat answered, close clears quote.");
+
 } finally {
   ws?.close();
   browser.kill();

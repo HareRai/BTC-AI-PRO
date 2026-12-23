@@ -27,6 +27,10 @@ def selftest():
     view=analyze(base)
     assert len(view["periods"]) == 8 and all(p["ready"] for p in view["periods"].values()), view
     assert view["publish"] is False and view["strategy"] == "未开放"
+    assert len(view["assessment"]) == 6
+    assert all({x["side"] for x in row["sides"]} == {1,-1} for row in view["assessment"])
+    assert not any(k in side for row in view["assessment"] for side in row["sides"]
+                   for k in ("entry","stop","targets","quantity"))
     pair=copy.deepcopy(base["periods"]["1m"])
     pair[1]["rows"].append(pair[1]["rows"][-1]|{"time":pair[1]["end"]})
     kept=confirmed_period("1m",pair,AT)
@@ -52,6 +56,8 @@ def selftest():
             raise AssertionError(name)
     late=analyze(dict(base,at=AT+60000))
     assert not late["periods"]["1m"]["ready"] and not late["publish"]
+    assert late["gate"] and all(side["state"]=="未评估"
+         for row in late["assessment"] for side in row["sides"])
     print(f"8 periods accepted; {len(checks)+1} invalid cases rejected; strategy publication disabled.")
 
 
