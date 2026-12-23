@@ -1,0 +1,27 @@
+# Android local runtime lab (not the BTC AI Pro release)
+
+This standalone APK can be installed alongside the regular app. It has no
+account, storage, monitoring, notifications, background polling or trading
+features. Java loads only bundled WebView resources under the reserved
+app-assets origin, with file/content access disabled and no native JavaScript
+bridge. WebAssembly runs a synthetic eight-period self-test and verifies that
+a missing confirmed minute candle blocks the detector. Its input and output
+are not connected to the real quote nor to the real strategy engine's
+publication/risk profile path. No result can generate a strategy plan.
+
+The native foreground button separately validates a real public BingX ticker
+response. It never labels it as an eight-period analysis, never follows
+redirects, caps response size and refuses stale, future or out-of-order quotes.
+A shown quote clears at the 15-second age cutoff or when leaving the screen.
+No network access is necessary for the synthetic WebAssembly self-test.
+
+Install the test APK. Run the local self-check, check a public quote, enable
+flight mode and wait more than 15 seconds, then verify that the displayed
+quote disappears but the local self-check still runs. These steps require an
+Android device; building and verifying the APK cannot verify them.
+
+Build with the checked-in workflow (Android build tools plus Java 21). The
+preview is framework-only and compatible with ARM64 rather than tied to an
+ABI, uses a different package name and a disposable signing key; it is not a
+release, and successive lab builds with different signatures cannot be
+overlaid. The existing app stays installed.
