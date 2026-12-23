@@ -49,7 +49,7 @@ if [[ "${LAB_BROWSER_CHECK:-0}" == 1 ]]; then
   kill "$server_pid"
   server_pid=
 fi
-javac --release 8 -cp "$androidJar" -d "$tmp/classes" "$lab/java/com/btcaipro/runtimelab/MainActivity.java"
+javac --release 8 -cp "$androidJar" -d "$tmp/classes" "$lab/java/com/btcaipro/runtimelab/MainActivity.java" "$repo/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/ClosedBarReader.java"
 mapfile -t class_files < <(find "$tmp/classes" -name '*.class' -print)
 "$sdk/d8" --min-api 24 --lib "$androidJar" --output "$tmp/dex" "${class_files[@]}"
 "$sdk/aapt2" link -I "$androidJar" --manifest "$lab/AndroidManifest.xml" -A "$tmp/assets" -o "$tmp/unsigned.apk"

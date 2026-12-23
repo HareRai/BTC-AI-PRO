@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+test("local candidate mounts only while open and foreground, without a second live ticker", () => {
+  const screen=read("../app/analysis.tsx"), component=read("../src/LocalClosedAnalysis.tsx");
+  assert.match(screen,/direct && <LocalClosedAnalysis/);
+  assert.match(component,/opened && focused && active/);
+  assert.match(component,/s !== "active".*setOpened\(false\)/);
+  assert.match(component,/setFocused\(false\); setOpened\(false\)/);
+  assert.match(component,/requireOptionalNativeModule/);
+  assert.doesNotMatch(component,/openPublicPrice|marketSocket|new WebSocket/);
+  assert.match(component,/尚未开放真实策略单/);
+  const prepare=read("../scripts/prepare-local-analysis.sh");
+  assert.match(prepare,/connect-src 'self';/);
+  assert.doesNotMatch(prepare,/socket-check\.js|wss:\/\//);
+});
+test("native observer uses bounded public reader and has no publication or JavaScript bridge", () => {
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), reader=read(base+"ClosedBarReader.java");
+  assert.match(pane,/OWNER.compareAndSet\(false,true\)/);
+  assert.match(pane,/OWNER.set\(false\)/);
+  assert.match(pane,/generation\+\+/);
+  assert.match(pane,/lastStart < 60000/);
+  assert.match(pane,/2500L-/);
+  assert.match(pane,/getWindowVisibility\(\)!=VISIBLE/);
+  assert.match(pane,/setAllowFileAccess\(false\)/);
+  assert.doesNotMatch(pane,/addJavascriptInterface|WebSocket|publishPlan/);
+  assert.match(reader,/quote\/klines\?symbol=BTC-USDT/);
+  assert.match(reader,/setInstanceFollowRedirects\(false\)/);
+});

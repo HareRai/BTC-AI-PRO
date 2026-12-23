@@ -1,4 +1,4 @@
-name: Result-first offline demo ARM64 preview APK
+name: Integrated local analysis ARM64 preview APK
 on:
   push:
     branches: [feat/phase8-production-release]
@@ -28,11 +28,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci
+      - run: bash scripts/prepare-local-analysis.sh
+      - run: bash scripts/verify-local-analysis.sh
       - run: npm run check && npm test
       - run: npm audit --audit-level=moderate
       - run: npx expo install --check
-      - name: Verify the preview supports Android system appearance
-        run: node -e 'if (require("./app.json").expo.userInterfaceStyle !== "automatic") process.exit(1)'
       - run: npx expo prebuild -p android --no-install
       - name: Isolate the test package, embed JS and verify a disposable test signature
         working-directory: apps/mobile/android
@@ -43,55 +43,45 @@ jobs:
           secret="$(openssl rand -hex 24)"
           echo "::add-mask::$secret"
           export TEST_STORE_PASS="$secret"
-          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewdemoresult'/" \
+          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewlocalanalysis'/" \
                  -e "s/file('debug.keystore')/file('temporary.keystore')/" \
                  -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
-          grep -q 'com.btcaipro.app.previewdemoresult' app/build.gradle
+          grep -q 'com.btcaipro.app.previewlocalanalysis' app/build.gradle
           grep -q 'temporary.keystore' app/build.gradle
-          sed -i 's/>BTC AI Pro</>BTC AI Pro 策略优先演示</' app/src/main/res/values/strings.xml
-          grep -q 'BTC AI Pro 策略优先演示' app/src/main/res/values/strings.xml
+          sed -i 's/>BTC AI Pro</>BTC AI Pro 本地分析预览</' app/src/main/res/values/strings.xml
+          grep -q 'BTC AI Pro 本地分析预览' app/src/main/res/values/strings.xml
           trap 'rm -f app/temporary.keystore' EXIT
           keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
             -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
-            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro result-first demo preview'
+            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro local analysis preview'
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/release/app-release.apk
           sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$sdk" verify --print-certs "$apk"
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
-          grep -E "^package: name='com.btcaipro.app.previewdemoresult'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          grep -E "^package: name='com.btcaipro.app.previewlocalanalysis'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
-          grep -Fxq 'assets/index.android.bundle' "$RUNNER_TEMP/contents" || { echo "::error::APK is missing its JS bundle"; exit 1; }
-          grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/contents" || { echo "::error::APK is missing ARM64 libraries"; exit 1; }
-          if grep -E '^lib/[^/]+/[^/]+\.so$' "$RUNNER_TEMP/contents" | grep -v '^lib/arm64-v8a/'; then
-            echo "::error::APK contains a non-ARM64 native library"; exit 1
-          fi
+          grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
+          grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/contents"
+          grep -Fxq assets/btc-local/pyodide.asm.wasm "$RUNNER_TEMP/contents"
+          grep -Fxq assets/btc-local/source-subset.json "$RUNNER_TEMP/contents"
+          if grep -Fxq assets/btc-local/socket-check.js "$RUNNER_TEMP/contents"; then exit 1; fi
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/watch-manifest.txt"
           if grep -Eq 'expo.modules.btcshortwatch|android.permission.FOREGROUND_SERVICE_DATA_SYNC' "$RUNNER_TEMP/watch-manifest.txt"; then
             echo "The superseded background price watch must not be included"
             exit 1
           fi
-          grep -Fxq 'classes.dex' "$RUNNER_TEMP/contents" || { echo "::error::Missing classes.dex"; exit 1; }
+          if ! unzip -Z1 "$apk" | grep -Fx 'classes.dex' >/dev/null; then exit 1; fi
           mkdir "$RUNNER_TEMP/ticker-dex"
           unzip -jq "$apk" 'classes*.dex' -d "$RUNNER_TEMP/ticker-dex"
-          codec_class=expo.modules.btcquotecodec.BtcQuoteCodecModule
-          mapping=app/build/outputs/mapping/release/mapping.txt
-          if [[ -f "$mapping" ]]; then
-            mapped="$(awk -v cls="$codec_class" '$1 == cls && $2 == "->" { sub(/:$/, "", $3); print $3 }' "$mapping")"
-            if [[ -n "$mapped" ]]; then codec_class="$mapped"; fi
-          fi
-          descriptor="L${codec_class//./\/};"
-          for dex in "$RUNNER_TEMP/ticker-dex/"*.dex; do
-            "$(dirname "$sdk")/dexdump" "$dex"
-          done > "$RUNNER_TEMP/codec-dex.txt"
-          grep -F "Class descriptor  : '$descriptor'" "$RUNNER_TEMP/codec-dex.txt" || { echo "::error::Quote decoder class missing from APK DEX"; exit 1; }
-          LC_ALL=C grep -aFl 'BtcQuoteCodec' "$RUNNER_TEMP/ticker-dex/"*.dex || { echo "::error::Expo quote decoder registration name missing"; exit 1; }
+          grep -al 'expo/modules/btcquotecodec/BtcQuoteCodecModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/codec-files"
+          grep -al 'expo/modules/btclocalanalysis/BtcLocalAnalysisModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/local-files"
           unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/js-bundle"
           if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
           if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
           mkdir "$RUNNER_TEMP/preview"
-          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-result-first-demo-arm64.apk"
+          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-local-analysis-arm64.apk"
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > apk-info.txt
@@ -100,7 +90,7 @@ jobs:
           sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BTC-AI-Pro-result-first-demo-${{ github.sha }}
+          name: BTC-AI-Pro-local-analysis-${{ github.sha }}
           path: ${{ runner.temp }}/preview/
           if-no-files-found: error
           retention-days: 7

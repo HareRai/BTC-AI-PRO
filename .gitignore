@@ -32,3 +32,6 @@ apps/mobile/src/chartBundle.ts
 *.jsonl.gz
 *.sqlite3*
 /backend/research-output/
+
+# Generated verified local runtime assets (candidate build only)
+/apps/mobile/modules/btc-local-analysis/android/src/main/assets/

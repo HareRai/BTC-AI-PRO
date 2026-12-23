@@ -1,6 +1,7 @@
 package com.btcaipro.runtimelab;
 
 import android.app.Activity;
+import expo.modules.btclocalanalysis.ClosedBarReader;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -34,7 +35,6 @@ public final class MainActivity extends Activity {
     private static final String ORIGIN = "appassets.androidplatform.net";
     private static final String ENTRY = "https://" + ORIGIN + "/index.html";
     private static final String QUOTE = "https://open-api.bingx.com/openApi/swap/v2/quote/price?symbol=BTC-USDT";
-    private static final String KLINES = "https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=BTC-USDT";
     private static final String[] PERIODS = {"1w","1d","4h","1h","30m","15m","5m","1m"};
     private static final long[] PERIOD_MS = {604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L,60000L};
     private static final long MAX_AGE = 15000L;
@@ -220,7 +220,7 @@ public final class MainActivity extends Activity {
                         Thread.sleep(Math.max(0L, 2500L - (SystemClock.elapsedRealtime() - last)));
                         if (id != generation) break;
                         last = SystemClock.elapsedRealtime();
-                        pair.put(readCandles(period, end));
+                        pair.put(ClosedBarReader.readCandles(period, end));
                     } catch (InterruptedException stop) {
                         Thread.currentThread().interrupt();
                         break;
@@ -255,37 +255,6 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private JSONObject readCandles(String period,long end) throws Exception {
-        final long requested = System.currentTimeMillis();
-        final long started = SystemClock.elapsedRealtime();
-        HttpsURLConnection connection = (HttpsURLConnection)new URL(
-            KLINES + "&interval=" + period + "&limit=500&endTime=" + (end-1)).openConnection();
-        try {
-            connection.setConnectTimeout(4000);
-            connection.setReadTimeout(4000);
-            connection.setInstanceFollowRedirects(false);
-            connection.setUseCaches(false);
-            connection.setRequestProperty("Accept","application/json");
-            if (connection.getResponseCode() != 200) throw new IllegalStateException();
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (InputStream in = connection.getInputStream()) {
-                byte[] chunk = new byte[4096];
-                int n;
-                while ((n = in.read(chunk)) != -1) {
-                    if (bytes.size() + n > 262144 || SystemClock.elapsedRealtime() - started > 10000L)
-                        throw new IllegalStateException();
-                    bytes.write(chunk,0,n);
-                }
-            }
-            long received = System.currentTimeMillis();
-            JSONObject o = new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
-            if (!"0".equals(String.valueOf(o.get("code")))) throw new IllegalStateException();
-            JSONArray list = o.getJSONArray("data");
-            if (list.length() == 0 || list.length() > 500) throw new IllegalStateException();
-            return new JSONObject().put("requested",requested).put("received",received)
-                .put("end",end).put("rows",list);
-        } finally { connection.disconnect(); }
-    }
 
     private void receive(int id,long started,String price,long stamp) {
         busy=false;

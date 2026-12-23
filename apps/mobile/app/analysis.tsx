@@ -6,6 +6,7 @@ import { Feed, direct } from "../src/feed";
 import { intervals, type Interval } from "../src/market";
 import { useReport } from "../src/useAnalysis";
 import { AiPanel } from "../src/AiPanel";
+import { LocalClosedAnalysis } from "../src/LocalClosedAnalysis";
 import { OfflineDemo, type DemoScene } from "../src/OfflineDemo";
 const fmt = (x: number | null | undefined) =>
   typeof x === "number" && Number.isFinite(x) ? x.toFixed(2) : "—";
@@ -37,7 +38,7 @@ export default function Screen() {
         <Text style={s.alert}>
           {fallback
             ? "项目后端暂不可用。当前仅显示 BingX 直连报价，暂停展示当前分析。"
-            : "直连模式仅提供最新价。需配置项目后端才能分析。"}
+            : "直连模式的实时行情独立显示。完整策略单、回测和AI报告仍需项目后端；候选本地收盘观察可在下方打开。"}
         </Text>
       ) : !r || !frame ? (
         <Text style={s.alert}>{error ?? "正在核对已收盘行情…"}</Text>
@@ -195,6 +196,7 @@ export default function Screen() {
           </Text>
         </>
       )}
+      {direct && <LocalClosedAnalysis />}
       {!direct && !fallback && <AiPanel />}
     </Page>
   );

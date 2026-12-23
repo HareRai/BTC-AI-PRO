@@ -70,3 +70,20 @@ cloud capture saw 219 trade records/164 successive price changes and 79
 last-price pushes/58 changes. That motivates this display experiment, not
 a guarantee of faster or continuous phone updates. The quote remains
 separate from the strategy engine, and quote expiry remains 15s.
+
+The diagnostic-only follow-up separates received frames, decoded frames,
+topic frames, heartbeats, valid accepted ticks (including same-price ticks),
+and price paints. Rejection categories are retained after expiry. The age
+and rolling five-second change sampled counter update independently of incoming
+ticks. As these counters have distinct semantics, they must not be interpreted
+as exchange-wide trade counts. No data-quality threshold was relaxed, and no
+strategy inputs or Android production app code were changed. This prepared
+diagnostic revision has only synthetic browser verification so far.
+
+The main-screen integration candidate retains the original React Native
+foreground quote provider, GZIP codec and REST fallback. It mounts an
+independent local closed-bar pane only from the Analysis tab in direct mode.
+The candidate uses the exact paired-read helper shared with this lab and the
+pinned Python subset; the on-device pane has no second quote WebSocket,
+publishes no strategy card, and does not access the full risk profile.
+Existing quote, strategy and backend functionality remains separate.

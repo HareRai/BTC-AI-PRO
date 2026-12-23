@@ -112,9 +112,22 @@ try {
   await evaluate('window.testSocket.onmessage({data:"Ping"})');
   await until(()=>evaluate('window.testSocket.sent.includes("Pong")'));
   assert.equal(await evaluate('window.__watch'),25000);
+  // Verify age and recent-change telemetry advance without another incoming frame.
+  await evaluate('window.__diagNow=Date.now;const diagTime=Date.now();Date.now=()=>diagTime+6000;window.__checkExpiry()');
+  assert.match(await evaluate('document.querySelector("#stream-debug").textContent'),/最近5秒价格变化 0 次/);
+  assert.match(await evaluate('document.querySelector("#stream-debug").textContent'),/最新有效行情年龄 6[0-9]{3}ms/);
+  const diagnosticsBeforeExpiry=await evaluate('document.querySelector("#stream-debug").textContent');
+  assert.match(diagnosticsBeforeExpiry,/心跳 1/);
+  assert.match(diagnosticsBeforeExpiry,/未来 1/);
+  assert.match(diagnosticsBeforeExpiry,/过期 2/);
+  assert.match(diagnosticsBeforeExpiry,/有效接纳 4/);
+  await evaluate('Date.now=window.__diagNow');
   await evaluate('window.__origNow=Date.now; const simNow=Date.now(); Date.now=()=>simNow+16000; window.__checkExpiry()');
   assert.match(await evaluate('document.querySelector("#stream-price").textContent'),/过期，已隐藏/);
   assert.notEqual(await evaluate('window.testSocket.closed'),true); // expiry is not a reconnect
+  assert.match(await evaluate('document.querySelector("#stream-debug").textContent'),/有效接纳 4/);
+  assert.match(await evaluate('document.querySelector("#stream-debug").textContent'),/最新有效行情年龄 暂无/);
+  console.log("Diagnostics: live age and five-second change count, reason counters retained across expiry.");
   await evaluate('Date.now=window.__origNow;window.stopPublicTicker()');
   assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.25|102.25/);
   assert.equal(await evaluate('window.testSocket.closed'),true);
