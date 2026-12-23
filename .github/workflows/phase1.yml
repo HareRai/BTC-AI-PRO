@@ -66,6 +66,9 @@ jobs:
       - name: Native foreground strategy journal and observation guards (synthetic)
         working-directory: .
         run: bash tools/runtime-risk-proof/check-native.sh
+      - name: Twice-checked original strategy and journal rollback rehearsal (synthetic)
+        working-directory: .
+        run: bash tools/runtime-risk-proof/check-two-phase.sh
       - name: Reject sensitive file paths
         working-directory: .
         run: |

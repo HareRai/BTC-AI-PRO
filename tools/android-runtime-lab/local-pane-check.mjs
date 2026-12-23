@@ -117,6 +117,53 @@ try {
     assert.match(await evaluate('document.querySelector("#live-diagnostic").textContent'),/未进行/);
     assert.match(await evaluate('document.querySelector("#risk-shadow").textContent'),/未选择/);
     console.log("Local worker: pinned Pydantic shadow, invalid profile rejected, no private values or strategy exported.");
+    // Two recorded snapshots, same session, fresh new trade after analysis.
+    // All input data in this browser test are synthetic.
+    const dual=structuredClone(live);
+    for(const pair of Object.values(dual.periods)){
+      pair[0].rows.forEach((row,j)=>{
+        const close=100+j/10+(j%17)/5;
+        Object.assign(row,{open:String(close),high:String(close+1),low:String(close-1),close:String(close),volume:100+j%17});
+      });
+      pair[1].rows=structuredClone(pair[0].rows);
+    }
+    async function sendPacket(packet,second){
+      const encoded=Buffer.from(JSON.stringify(packet),"utf8").toString("base64");
+      const chunks=encoded.match(/.{1,32768}/g);
+      if(second)await evaluate("window.beginLiveFinalize(99)");
+      for(let i=0;i<chunks.length;i++)
+        await evaluate(`window.${second?"pushLiveFinalizeChunk":"pushLiveEvidenceChunk"}(99,${i},${chunks.length},${JSON.stringify(chunks[i])})`);
+      await evaluate(`window.${second?"finishLiveFinalize":"finishLiveEvidence"}(99)`);
+    }
+    async function firstPhase(){
+      await evaluate(`Date.now=()=>${dual.packet.wall};window.beginClosedFeed(99);window.beginLiveEvidence(99,${JSON.stringify(JSON.stringify(dual.profile))},true)`);
+      for(const [period,rows] of Object.entries(dual.periods))
+        await evaluate(`window.pushClosedFeed(99,${JSON.stringify(period)},${JSON.stringify(JSON.stringify(rows))},"")`);
+      await sendPacket(dual.packet,false);
+      const phase=await until(()=>evaluate('(["prepared","done","failed"].includes(window.liveHandshakeState(99))?window.liveHandshakeState(99):"")'),35000);
+      assert.equal(phase,"prepared");
+    }
+    const next=structuredClone(dual.packet);
+    next.wall+=100;next.elapsed+=100;
+    next.frames.push({wall:next.wall,elapsed:next.elapsed,raw:JSON.stringify({code:0,dataType:"BTC-USDT@trade",data:[{s:"BTC-USDT",p:"101",q:"1",t:"2",T:next.wall}]})});
+    await firstPhase();
+    await evaluate(`Date.now=()=>${next.wall}`);
+    await sendPacket(next,true);
+    await until(()=>evaluate('window.liveHandshakeState(99)==="done"'));
+    assert.equal(await evaluate('window.takePrivateRehearsal(99)'),null);
+    assert.match(await evaluate('document.querySelector("#risk-shadow").textContent'),/无合格候选或风控拒绝|行情或结构变化/);
+    await evaluate('window.finishNativeRehearsal(99,"无候选或已阻断")');
+    assert.match(await evaluate('document.querySelector("#risk-shadow").textContent'),/未发布真实策略/);
+    await firstPhase();
+    const wrong=structuredClone(next);wrong.session++;
+    await evaluate(`Date.now=()=>${wrong.wall}`);
+    await sendPacket(wrong,true);
+    await until(()=>evaluate('window.liveHandshakeState(99)==="done"'));
+    assert.equal(await evaluate('window.takePrivateRehearsal(99)'),null);
+    assert.match(await evaluate('document.querySelector("#risk-shadow").textContent'),/会话、历史或风险证据变化/);
+    await evaluate('window.cancelClosedFeed()');
+    assert.equal(await evaluate('window.liveHandshakeState(99)'),"failed");
+    console.log("Two-phase module worker: later same-session recording checked; substituted session blocked, one-use private output absent for no-candidate case.");
     console.log("Native-shaped replay in bundled browser: complete recording passes; missing WS period, missing chunk, cancellation blocked. No strategy publication.");
   }
   console.log("Integrated pane: no second ticker, 8 synthetic closed periods, six-family observation only, cancellation clears, dark theme applied.");

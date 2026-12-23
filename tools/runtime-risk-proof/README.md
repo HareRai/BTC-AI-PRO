@@ -80,3 +80,12 @@ Worker uses hash-verified Pyodide wheels and original risk functions. Nothing
 is published; no direction/price/quantity/profile is returned to the display.
 The base closed-bar view is isolated from optional worker startup failures.
 See [verification notes](../../docs/acceptance/evidence/v08/mobile-risk-worker.md).
+
+## Same-connection two-stage private rollback rehearsal
+
+An explicitly selected local profile can keep the foreground native connection
+alive during two-stage original strategy validation. Native accepts only a bounded,
+single-use private result, checks the exact current capture revision, independently
+checks cumulative limits, and exercises the private journal transaction with rollback.
+No actual publication method is called by the pane. See
+[verification notes](../../docs/acceptance/evidence/v08/mobile-two-phase-rehearsal.md).

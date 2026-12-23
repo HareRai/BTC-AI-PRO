@@ -4,6 +4,10 @@ import android.content.Context;
 import android.graphics.Color;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONTokener;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -182,21 +186,103 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(bytes.length>12*1024*1024)throw new IllegalArgumentException("采集证据过大");
         return Base64.encodeToString(bytes,Base64.NO_WRAP);
     }
+    private void chunks(int run,String captured,boolean second){
+        if(second)send("window.beginLiveFinalize?.("+run+")");
+        int count=(captured.length()+32767)/32768;
+        if(count<1||count>512)return;
+        for(int n=0;n<count;n++){
+            String chunk=captured.substring(n*32768,Math.min(captured.length(),(n+1)*32768));
+            send((second?"window.pushLiveFinalizeChunk?.(":"window.pushLiveEvidenceChunk?.(")+
+                run+","+n+","+count+","+JSONObject.quote(chunk)+")");
+        }
+        send((second?"window.finishLiveFinalize?.(":"window.finishLiveEvidence?.(")+run+")");
+    }
+    private String jsResult(int id,String expression,long until) throws InterruptedException {
+        if(id!=generation||SystemClock.elapsedRealtime()>=until)return null;
+        CompletableFuture<String> value=new CompletableFuture<>();
+        ui.post(()->{
+            if(id!=generation||web==null){value.complete(null);return;}
+            web.evaluateJavascript(expression,value::complete);
+        });
+        try{return value.get(Math.min(1000L,Math.max(1L,until-SystemClock.elapsedRealtime())),TimeUnit.MILLISECONDS);}
+        catch(java.util.concurrent.TimeoutException|java.util.concurrent.ExecutionException e){return null;}
+    }
+    private String waitPhase(int id,int run,PublicObservationSocket observer,long until,String expected) throws InterruptedException{
+        while(id==generation&&observer.currentSession()!=0&&SystemClock.elapsedRealtime()<until){
+            String state=jsResult(id,"window.liveHandshakeState?.("+run+")",until);
+            if(JSONObject.quote(expected).equals(state))return expected;
+            if(JSONObject.quote("failed").equals(state)||JSONObject.quote("done").equals(state))return "blocked";
+            Thread.sleep(150);
+        }
+        return "timeout";
+    }
+    private static BigDecimal decimal(JSONObject obj,String name)throws org.json.JSONException{
+        return new BigDecimal(obj.getString(name));
+    }
+    /** Private rollback rehearsal, never a real strategy write or user-visible ticket. */
+    private String rehearse(int id,int run,long start,PublicObservationSocket observer,JSONObject riskInputs,String first,String selectedRisk){
+        try{
+            long deadline=start+95000L;
+            ui.post(()->{if(id==generation&&web!=null)chunks(run,first,false);});
+            String firstState=waitPhase(id,run,observer,Math.min(deadline,SystemClock.elapsedRealtime()+8000),"prepared");
+            if(!"prepared".equals(firstState))return "blocked".equals(firstState)?"无候选或已阻断":"核验超时或失败";
+            LiveFrameBuffer.Snapshot chosen=observer.snapshot(observer.currentSession());
+            if(chosen==null)return "行情或会话已变化";
+            String captured=encode(chosen,riskInputs);
+            ui.post(()->{if(id==generation&&web!=null)chunks(run,captured,true);});
+            String finalState=waitPhase(id,run,observer,Math.min(deadline,SystemClock.elapsedRealtime()+8000),"done");
+            if(!"done".equals(finalState))return "核验超时或失败";
+            String raw=jsResult(id,"window.takePrivateRehearsal?.("+run+")",deadline);
+            if(raw==null)return "核验超时或失败";
+            if("null".equals(raw))return "无候选或已阻断";
+            if(raw.length()>256000)return "核验超时或失败";
+            Object decoded=new JSONTokener(raw).nextValue();
+            if(!(decoded instanceof String)||((String)decoded).length()>120000)return "核验超时或失败";
+            JSONObject out=new JSONObject((String)decoded),ticket=out.getJSONObject("ticket"),quote=out.getJSONObject("quote");
+            long at=out.getLong("at"),marketTime=quote.getLong("time");
+            if(!"BTC-USDT".equals(quote.getString("symbol"))||!"BingX WS".equals(ticket.getString("source"))||
+                ticket.getLong("market_time")!=marketTime||ticket.getLong("created")!=at||
+                decimal(ticket,"price").compareTo(decimal(quote,"price"))!=0)
+                return "核验超时或失败";
+            JSONObject local=new JSONObject(selectedRisk),claimed=out.getJSONObject("limits");
+            BigDecimal capital=decimal(local,"capital");
+            BigDecimal budget=decimal(local,"cap").min(capital.multiply(decimal(local,"risk")).divide(new BigDecimal("100")));
+            BigDecimal notional=decimal(local,"notional").min(capital.multiply(decimal(local,"leverage")));
+            int maxActive=local.getInt("max_active");
+            if(budget.compareTo(decimal(claimed,"budget"))!=0||notional.compareTo(decimal(claimed,"notional"))!=0||maxActive!=claimed.getInt("max_active"))
+                return "核验超时或失败";
+            LocalPublicationGate.Limits limits=new LocalPublicationGate.Limits(budget,notional,maxActive);
+            if(id!=generation||!DecisionSessionGuard.current(chosen,observer.snapshot(observer.currentSession()),marketTime,at))
+                return "行情或会话已变化";
+            LocalStrategyJournal journal=new LocalStrategyJournal(getContext());
+            try{
+                // The real publish method is never called by this pane.
+                String denial=journal.rehearseAfterIndependentValidation(ticket.toString(),limits,at);
+                if(id!=generation||!DecisionSessionGuard.current(chosen,observer.snapshot(observer.currentSession()),marketTime,at))
+                    return "行情或会话已变化";
+                return denial==null?"私有事务回滚演练通过":"私有累计风控拒绝";
+            }finally{journal.close();}
+        }catch(InterruptedException e){Thread.currentThread().interrupt();return "核验超时或失败";}
+        catch(Exception e){return "核验超时或失败";}
+    }
     private void poll(boolean live){
         final ExecutorService pool=executor;
         final long start=SystemClock.elapsedRealtime();
         if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         if(!claim(start)){status.setText("已有读取任务、尚未达到60秒间隔或限流冷却中。");return;}
         final int id=generation, run=++job;
+        final String selectedRisk=riskDraft;
+        final boolean hold=live&&!selectedRisk.isEmpty();
         enable(false);
         status.setText(live?"正在连接策略行情九频道，随后核对八周期。":"正在核对八周期，每个周期读取两次（约40秒起）。");
         send("window.beginClosedFeed?.("+run+")");
-        if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(riskDraft)+")");
+        if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+")");
         try{
             pool.execute(()->{
                 boolean complete=false;
                 PublicObservationSocket observer=null;
                 String livePacket=null;
+                String rehearsalState=null;
                 String liveReason="实时连接或证据未就绪";
                 JSONObject riskInputs=new JSONObject();
                 try {
@@ -262,7 +348,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     complete=id==generation;
                     if(live&&complete){
                         LiveFrameBuffer.Snapshot snapshot=observer.snapshot(observer.currentSession());
-                        if(snapshot!=null)livePacket=encode(snapshot,riskInputs);
+                        if(snapshot!=null){
+                            livePacket=encode(snapshot,riskInputs);
+                            if(hold){
+                                rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
+                            }
+                        }
                         else liveReason="实时会话中断或采集超时";
                     }
                 } catch(InterruptedException e){Thread.currentThread().interrupt();}
@@ -272,21 +363,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     liveSocket=null;
                     OWNER.set(false);
                     final boolean finished=complete;
-                    final String captured=livePacket,reason=liveReason;
+                    final String captured=livePacket,reason=liveReason,held=rehearsalState;
                     final long at=System.currentTimeMillis();
                     ui.post(()->{
                         if(id!=generation||web==null)return;
                         enable(ready);
                         if(live){
-                            if(captured==null)send("window.failLiveEvidence?.("+run+","+JSONObject.quote(reason)+")");
-                            else {
-                                int count=(captured.length()+32767)/32768;
-                                for(int n=0;n<count;n++){
-                                    String chunk=captured.substring(n*32768,Math.min(captured.length(),(n+1)*32768));
-                                    send("window.pushLiveEvidenceChunk?.("+run+","+n+","+count+","+JSONObject.quote(chunk)+")");
-                                }
-                                send("window.finishLiveEvidence?.("+run+")");
-                            }
+                            if(held!=null)send("window.finishNativeRehearsal?.("+run+","+JSONObject.quote(held)+")");
+                            else if(captured==null)send("window.failLiveEvidence?.("+run+","+JSONObject.quote(reason)+")");
+                            else chunks(run,captured,false);
                         }
                         if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
                             status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
@@ -295,6 +380,6 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     });
                 }
             });
-        }catch(RuntimeException e){OWNER.set(false);enable(ready);status.setText("本地读取任务未能启动。");}
+        }catch(RuntimeException e){OWNER.set(false);closeLive();send("window.cancelClosedFeed?.()");enable(ready);status.setText("本地读取任务未能启动。");}
     }
 }

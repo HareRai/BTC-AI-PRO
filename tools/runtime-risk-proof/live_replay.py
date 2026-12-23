@@ -15,7 +15,7 @@ MAX_BYTES=8*1024*1024
 MAX_FRAMES=4096
 
 
-def check_live_recording(packet, periods, profile=None):
+def check_live_recording(packet, periods, profile=None, inspection=None):
     def fail(reason):
         result={"ready":False,"reason":reason,"publish":False}
         if profile is not None:
@@ -105,6 +105,10 @@ def check_live_recording(packet, periods, profile=None):
         output={"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
                 "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,
                 "as_of":end,"publish":False}
+        if inspection is not None:
+            # Trusted local module callback only, never an input-provided callable.
+            output["inspection"]=inspection(o,sid,inputs,clock)
+            return output
         if profile is not None:
             # Imported only in the independent risk runtime, never by the
             # already working base observer. This is a replay at end, not a

@@ -31,3 +31,47 @@ test("native observer uses bounded public reader and has no publication or JavaS
   assert.match(reader,/quote\/klines\?symbol=BTC-USDT/);
   assert.match(reader,/setInstanceFollowRedirects\(false\)/);
 });
+
+test("local two-stage candidate is a single-use private rollback payload, never DOM strategy", async () => {
+  const {runInNewContext}=await import("node:vm");
+  const panel={textContent:""},risk={textContent:""};
+  let worker;
+  class FakeWorker {
+    constructor(){worker=this;}
+    postMessage(data){this.last=data;}
+    terminate(){this.terminated=true;}
+  }
+  const activeFeed={id:7,periods:{}};
+  const window={beginClosedFeed(){},cancelClosedFeed(){}};
+  const ctx={window,document:{querySelector:x=>x==="#live-diagnostic"?panel:risk},
+    Worker:FakeWorker,Date:{now:()=>1796083237000},Uint8Array,atob,TextDecoder,JSON,Number,Set,Math,String,
+    clearTimeout:()=>{},setTimeout:()=>0,activeFeed,
+    pythonRuntime:{globals:{set(){},delete(){}},runPython:()=>JSON.stringify({publish:false,ready:true,
+      reason:"synthetic",subscriptions:9,periods:8,frames:2})}};
+  runInNewContext(read("../../../tools/runtime-risk-proof/live-pane.js"),ctx);
+  window.beginClosedFeed(7);
+  window.beginLiveEvidence(7,JSON.stringify({capital:"simulated"}),true);
+  assert.equal(worker.last.mode,"warm");
+  const packet=Buffer.from(JSON.stringify({wall:1796083237000})).toString("base64");
+  window.pushLiveEvidenceChunk(7,0,1,packet);
+  window.finishLiveEvidence(7);
+  assert.equal(worker.last.mode,"prepare");
+  worker.onmessage({data:{id:7,stage:"prepared",state:"等待第二次实时核验",publish:false}});
+  assert.equal(window.liveHandshakeState(7),"prepared");
+  window.beginLiveFinalize(7);
+  window.pushLiveFinalizeChunk(7,0,1,packet);
+  window.finishLiveFinalize(7);
+  assert.equal(worker.last.mode,"finalize");
+  worker.onmessage({data:{id:7,stage:"done",state:"候选通过二次独立校验",publish:false,
+    rehearsal:{ticket:{marker:"PRIVATE_SYNTHETIC_TEST_ONLY"},limits:{budget:"1"},quote:{},at:1796083237000}}});
+  assert.equal(window.liveHandshakeState(7),"done");
+  assert.doesNotMatch(panel.textContent+risk.textContent,/PRIVATE_SYNTHETIC_TEST_ONLY/);
+  assert.match(window.takePrivateRehearsal(7),/PRIVATE_SYNTHETIC_TEST_ONLY/);
+  assert.equal(window.takePrivateRehearsal(7),null);
+  window.finishNativeRehearsal(7,"私有事务回滚演练通过");
+  assert.match(risk.textContent,/未发布真实策略/);
+  assert.ok(worker.terminated);
+  const pane=read("../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/ClosedAnalysisPane.java");
+  assert.match(pane,/journal\.rehearseAfterIndependentValidation/);
+  assert.doesNotMatch(pane,/journal\.storeAfterIndependentValidation|addJavascriptInterface/);
+});

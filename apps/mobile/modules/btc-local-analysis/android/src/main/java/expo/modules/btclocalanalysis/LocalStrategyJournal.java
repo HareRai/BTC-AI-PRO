@@ -28,7 +28,7 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
         super.onConfigure(db);
         db.setForeignKeyConstraintsEnabled(true);
         // No WAL is necessary for this foreground single-writer proof.
-        try(Cursor c=db.rawQuery("PRAGMA journal_mode",null)){
+        try(Cursor c=db.rawQuery("PRAGMA journal_mode=DELETE",null)){
             if(!c.moveToFirst() || !"delete".equalsIgnoreCase(c.getString(0)))
                 throw new IllegalStateException("unexpected journal mode");
         }
@@ -83,6 +83,13 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
      * cannot be interpreted as successful publication.
      */
     String storeAfterIndependentValidation(String source,LocalPublicationGate.Limits limits,long at) throws JSONException {
+        return write(source,limits,at,true);
+    }
+    /** Same native transaction and cumulative checks, but ALWAYS rolls back both rows. */
+    String rehearseAfterIndependentValidation(String source,LocalPublicationGate.Limits limits,long at) throws JSONException {
+        return write(source,limits,at,false);
+    }
+    private String write(String source,LocalPublicationGate.Limits limits,long at,boolean commit) throws JSONException {
         if(limits==null) return "风险参数未核实";
         JSONObject json=new JSONObject(source);
         if(json.has("published") || !"BTC-USDT".equals(json.optString("symbol")) ||
@@ -109,7 +116,7 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
             db.execSQL("INSERT INTO strategy_ticket VALUES(?,?,?,?)",
                 new Object[]{candidate.id,candidate.signal,candidate.expires,json.toString()});
             event(db,candidate.id,at,"等待入场","发布原始快照，尚未成交");
-            db.setTransactionSuccessful();
+            if(commit)db.setTransactionSuccessful();
             return null;
         } finally {db.endTransaction();}
     }
