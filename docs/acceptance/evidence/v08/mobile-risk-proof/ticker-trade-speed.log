@@ -1,0 +1,9 @@
+elapsed 39.42 ack 2 counts {'BTC-USDT@lastPrice': 79, 'BTC-USDT@trade': 219, 'BTC-USDT@trade price changes': 164, 'BTC-USDT@lastPrice price changes': 58, 'heartbeat': 6} batches {'BTC-USDT@lastPrice': 79, 'BTC-USDT@trade': 212}
+BTC-USDT@lastPrice max frame gap ms 689 age range 94 411
+BTC-USDT@trade max frame gap ms 636 age range 90 308
+自检通过
+八周期：1m / 5m / 15m / 30m / 1h / 4h / 1d / 1w
+缺失最新 1m 收盘 K 线：已阻断策略。
+Captured real public trade frame replay accepted at its recorded time.
+Synthetic trade path: valid BTC print preferred, wrong/stale trades rejected, newest-price fallback works.
+Synthetic socket lifecycle: stale/future rejected, fresh plain/gzip shown, heartbeat answered, expiry hides without reconnect, close clears quote.

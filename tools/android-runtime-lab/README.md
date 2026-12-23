@@ -58,3 +58,15 @@ overarching strategy validity gate blocks all rows, the common explanation is
 shown once, with specific unavailable timeframe causes if present. The
 six families still appear independently. This corrects a known test-wrapper
 limitation; it does not prove the cause of any particular device disconnection.
+
+The trade-quote test revision subscribes to two read-only BTC-USDT channels
+on the same connection. It prefers recent actual trade prints and falls
+back to the verified last-price push if trades go quiet, never showing an
+older or future exchange timestamp. No interpolation or artificial price
+movement; DOM rendering is coalesced once per animation frame. The label
+reports the source, data age, and accepted visible-price-change count
+(not exchange-wide tick count or exact network latency). A genuine 39.42s
+cloud capture saw 219 trade records/164 successive price changes and 79
+last-price pushes/58 changes. That motivates this display experiment, not
+a guarantee of faster or continuous phone updates. The quote remains
+separate from the strategy engine, and quote expiry remains 15s.

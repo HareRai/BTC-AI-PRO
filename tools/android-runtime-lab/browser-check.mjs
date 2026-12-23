@@ -88,6 +88,27 @@ try {
   await evaluate(`window.testSocket.onmessage({data:JSON.stringify({code:0,dataType:"BTC-USDT@lastPrice",data:{s:"BTC-USDT",c:"999",E:Date.now()+1000}})})`);
   await pause();
   assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/999/);
+  await until(()=>evaluate('window.testSocket.sent.length===2'));
+  await evaluate('window.testSocket.onmessage({data:JSON.stringify({id:"btc-trade-display",code:0})})');
+  await evaluate(`window.tradeFrame=(time,symbol,price,id)=>JSON.stringify({code:0,dataType:"BTC-USDT@trade",
+      data:[{s:symbol,T:time,p:price,q:"0.001",t:id}]});
+    window.testSocket.onmessage({data:window.tradeFrame(Date.now(),"ETH-USDT","998","111")})`);
+  await pause();
+  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/998/);
+  await evaluate('window.testSocket.onmessage({data:window.tradeFrame(Date.now(),"BTC-USDT","102.25","112")})');
+  await until(()=>evaluate('document.querySelector("#stream-price").textContent.includes("102.25")'));
+  assert.match(await evaluate('document.querySelector("#stream-price").textContent'),/逐笔成交/);
+  await evaluate('window.testSocket.onmessage({data:window.testFrame(Date.now())})');
+  await pause();
+  assert.match(await evaluate('document.querySelector("#stream-price").textContent'),/102.25/);
+  await evaluate('window.testSocket.onmessage({data:window.tradeFrame(Date.now()-30000,"BTC-USDT","997","113")})');
+  await pause();
+  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/997/);
+  await evaluate('window.__tradeTestNow=Date.now;const testTime=Date.now();Date.now=()=>testTime+2500;window.testSocket.onmessage({data:window.testFrame(Date.now())})');
+  await until(()=>evaluate('document.querySelector("#stream-price").textContent.includes("100.25")'));
+  assert.match(await evaluate('document.querySelector("#stream-price").textContent'),/最新价推送/);
+  // Keep the controlled clock monotonic for the subsequent expiry test.
+  console.log("Synthetic trade path: valid BTC print preferred, wrong/stale trades rejected, newest-price fallback works.");
   await evaluate('window.testSocket.onmessage({data:"Ping"})');
   await until(()=>evaluate('window.testSocket.sent.includes("Pong")'));
   assert.equal(await evaluate('window.__watch'),25000);
@@ -95,7 +116,7 @@ try {
   assert.match(await evaluate('document.querySelector("#stream-price").textContent'),/过期，已隐藏/);
   assert.notEqual(await evaluate('window.testSocket.closed'),true); // expiry is not a reconnect
   await evaluate('Date.now=window.__origNow;window.stopPublicTicker()');
-  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.75/);
+  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.25|102.25/);
   assert.equal(await evaluate('window.testSocket.closed'),true);
   console.log("Synthetic socket lifecycle: stale/future rejected, fresh plain/gzip shown, heartbeat answered, expiry hides without reconnect, close clears quote.");
 

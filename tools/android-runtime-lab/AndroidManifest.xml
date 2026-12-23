@@ -1,7 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.btcaipro.readinesslab" android:versionCode="1" android:versionName="0.4-lab">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.btcaipro.tradequotelab" android:versionCode="1" android:versionName="0.5-lab">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="BTC AI Pro 行情稳定性测试" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="BTC AI Pro 成交跳价测试" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name="com.btcaipro.runtimelab.MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
