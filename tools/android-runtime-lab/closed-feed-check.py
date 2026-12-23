@@ -58,7 +58,15 @@ def selftest():
     assert not late["periods"]["1m"]["ready"] and not late["publish"]
     assert late["gate"] and all(side["state"]=="未评估"
          for row in late["assessment"] for side in row["sides"])
-    print(f"8 periods accepted; {len(checks)+1} invalid cases rejected; strategy publication disabled.")
+    partial=copy.deepcopy(base)
+    partial["periods"]["1m"]=[]
+    partial["failures"]={"1m":"网络异常或超时"}
+    hint=analyze(partial)
+    assert not hint["periods"]["1m"]["ready"] and hint["gate"] and "网络异常或超时" in hint["periods"]["1m"]["reason"]
+    partial["failures"]={"1m":"伪造成功"}
+    hint=analyze(partial)
+    assert not hint["periods"]["1m"]["ready"] and hint["gate"] and "伪造成功" not in hint["periods"]["1m"]["reason"]
+    print(f"8 periods accepted; {len(checks)+1} invalid cases rejected; strategy publication disabled; failure hints remain fail-closed.")
 
 
 if __name__=="__main__":

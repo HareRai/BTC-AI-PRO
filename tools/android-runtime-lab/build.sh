@@ -29,6 +29,7 @@ for name, content in json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")).i
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
 PYTHON
+bash "$lab/verify-closed-pair.sh" | tee "$out/closed-pair-check.txt"
 PYTHONPATH="$tmp/pure:$lab/assets" python3 "$lab/closed-feed-check.py" | tee "$out/closed-feed-check.txt"
 
 npm pack --ignore-scripts --registry=https://registry.npmjs.org --pack-destination "$tmp" pyodide@314.0.8
@@ -49,7 +50,7 @@ if [[ "${LAB_BROWSER_CHECK:-0}" == 1 ]]; then
   kill "$server_pid"
   server_pid=
 fi
-javac --release 8 -cp "$androidJar" -d "$tmp/classes" "$lab/java/com/btcaipro/runtimelab/MainActivity.java" "$repo/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/ClosedBarReader.java"
+javac --release 8 -cp "$androidJar" -d "$tmp/classes" "$lab/java/com/btcaipro/runtimelab/MainActivity.java" "$repo/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/ClosedBarReader.java" "$repo/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/ClosedPairPolicy.java"
 mapfile -t class_files < <(find "$tmp/classes" -name '*.class' -print)
 "$sdk/d8" --min-api 24 --lib "$androidJar" --output "$tmp/dex" "${class_files[@]}"
 "$sdk/aapt2" link -I "$androidJar" --manifest "$lab/AndroidManifest.xml" -A "$tmp/assets" -o "$tmp/unsigned.apk"

@@ -36,8 +36,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
         "pyodide.js","pyodide.asm.mjs","pyodide.asm.wasm","python_stdlib.zip","pyodide-lock.json"));
     private static final AtomicBoolean OWNER = new AtomicBoolean(false);
     private static long lastStart = -60000;
+    private static long rateLimitedUntil;
+    private static synchronized void pauseAfterRateLimit(long now) { rateLimitedUntil=now+120000; }
     private static synchronized boolean claim(long now) {
-        if (now - lastStart < 60000 || !OWNER.compareAndSet(false,true)) return false;
+        if (now < rateLimitedUntil || now - lastStart < 60000 || !OWNER.compareAndSet(false,true)) return false;
         lastStart=now;return true;
     }
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -140,41 +142,49 @@ public final class ClosedAnalysisPane extends LinearLayout {
         final ExecutorService pool=executor;
         final long start=SystemClock.elapsedRealtime();
         if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
-        if(!claim(start)){status.setText("已有读取任务或尚未达到60秒间隔。");return;}
+        if(!claim(start)){status.setText("已有读取任务、尚未达到60秒间隔或限流冷却中。");return;}
         final int id=generation, run=++job;
         refresh.setEnabled(false);
         status.setText("正在核对八周期，每个周期读取两次（约40秒起）。");
         send("window.beginClosedFeed?.("+run+")");
         try{
             pool.execute(()->{
-                long last=-2500;
                 boolean complete=false;
                 try {
+                    ClosedPairPolicy sampler=new ClosedPairPolicy(new ClosedPairPolicy.Clock(){
+                        public long wall(){return System.currentTimeMillis();}
+                        public long elapsed(){return SystemClock.elapsedRealtime();}
+                        public void sleep(long duration) throws InterruptedException {Thread.sleep(duration);}
+                    },start+95000L);
+                    ClosedPairPolicy.Reason stopped=null;
                     for(int i=0;i<PERIODS.length;i++){
-                        if(id!=generation||SystemClock.elapsedRealtime()-start>95000L)return;
+                        if(id!=generation)return;
                         String period=PERIODS[i];long step=PERIOD_MS[i];
                         long offset="1w".equals(period)?345600000L:0L;
-                        long end=Math.floorDiv(System.currentTimeMillis()-offset,step)*step+offset;
                         JSONArray pair=new JSONArray();
-                        for(int attempt=0;attempt<2;attempt++){
-                            if(id!=generation)return;
-                            try {
-                                Thread.sleep(Math.max(0L,2500L-(SystemClock.elapsedRealtime()-last)));
-                                if(id!=generation)return;
-                                last=SystemClock.elapsedRealtime();
-                                pair.put(ClosedBarReader.readCandles(period,end));
-                            } catch(InterruptedException e){Thread.currentThread().interrupt();return;}
-                            catch(Exception unavailable){break;}
+                        ClosedPairPolicy.Reason reason=stopped;
+                        if(reason==null){
+                            ClosedPairPolicy.Result<JSONObject> read=sampler.read(period,step,offset,
+                                ClosedBarReader::readCandles,()->id==generation);
+                            reason=read.reason;
+                            if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
+                            if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
+                                pauseAfterRateLimit(SystemClock.elapsedRealtime());
+                                stopped=reason;
+                            } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
+                            for(JSONObject row:read.pages)pair.put(row);
                         }
                         final int done=i+1;final String packet=pair.toString();
+                        final String failure=reason==null?"":reason.label;
                         ui.post(()->{
                             if(id!=generation||web==null)return;
-                            send("window.pushClosedFeed?.("+run+","+JSONObject.quote(period)+","+JSONObject.quote(packet)+")");
+                            send("window.pushClosedFeed?.("+run+","+JSONObject.quote(period)+","+JSONObject.quote(packet)+","+JSONObject.quote(failure)+")");
                             status.setText("已读取 "+done+"/8 个周期。缺失或不一致会标为不可用。");
                         });
                     }
                     complete=id==generation;
-                } finally {
+                } catch(InterruptedException e){Thread.currentThread().interrupt();}
+                finally {
                     OWNER.set(false);
                     final boolean finished=complete;
                     final long at=System.currentTimeMillis();

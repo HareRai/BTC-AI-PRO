@@ -11,6 +11,8 @@ import app.analysis.service as svc
 SOURCE = "BingX REST"
 MIN_ROWS = 200
 MAX_ROWS = 500
+READ_FAILURES = frozenset({"网络异常或超时", "行情接口限流，已暂停读取", "行情HTTP响应异常",
+                           "行情响应异常", "收盘边界已变化", "读取时间上限", "读取已取消"})
 
 
 def confirmed_period(period, pair, cutoff):
@@ -52,6 +54,9 @@ def analyze(payload):
     at, pairs = payload["at"], payload["periods"]
     if type(at) is not int or at < 1_500_000_000_000 or not isinstance(pairs, dict):
         raise Invalid("时间或行情结构无效")
+    failures = payload.get("failures")
+    if not isinstance(failures, dict):
+        failures = {}
     records = {}
     reasons = {}
     for period in STEPS:
@@ -59,7 +64,11 @@ def analyze(payload):
             records[period] = confirmed_period(period, pairs.get(period), at)
         except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
             records[period] = []
-            reasons[period] = str(exc) if isinstance(exc, Invalid) else "行情结构异常"
+            reason = str(exc) if isinstance(exc, Invalid) else "行情结构异常"
+            hint = failures.get(period)
+            if reason == "缺少双次观察" and isinstance(hint, str) and hint in READ_FAILURES:
+                reason += " · " + hint
+            reasons[period] = reason
     previous = svc.capture
     try:
         svc.capture = lambda *_: (at, at, records)

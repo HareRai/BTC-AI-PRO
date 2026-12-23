@@ -17,12 +17,14 @@ test("local candidate mounts only while open and foreground, without a second li
 });
 test("native observer uses bounded public reader and has no publication or JavaScript bridge", () => {
   const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
-  const pane=read(base+"ClosedAnalysisPane.java"), reader=read(base+"ClosedBarReader.java");
+  const pane=read(base+"ClosedAnalysisPane.java"), reader=read(base+"ClosedBarReader.java"), policy=read(base+"ClosedPairPolicy.java");
   assert.match(pane,/OWNER.compareAndSet\(false,true\)/);
   assert.match(pane,/OWNER.set\(false\)/);
   assert.match(pane,/generation\+\+/);
   assert.match(pane,/lastStart < 60000/);
-  assert.match(pane,/2500L-/);
+  assert.match(policy,/2500L-/);
+  assert.match(policy,/"1m".equals\(period\)\?2:1/);
+  assert.match(pane,/rateLimitedUntil=now\+120000/);
   assert.match(pane,/getWindowVisibility\(\)!=VISIBLE/);
   assert.match(pane,/setAllowFileAccess\(false\)/);
   assert.doesNotMatch(pane,/addJavascriptInterface|WebSocket|publishPlan/);

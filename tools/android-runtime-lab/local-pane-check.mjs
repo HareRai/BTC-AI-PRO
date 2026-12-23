@@ -64,7 +64,7 @@ try {
   async function load(f){
     await evaluate(`Date.now=()=>${f.at};window.beginClosedFeed(1)`);
     for(const [period,rows] of Object.entries(f.periods)){
-      await evaluate(`window.pushClosedFeed(1,${JSON.stringify(period)},${JSON.stringify(JSON.stringify(rows))})`);
+      await evaluate(`window.pushClosedFeed(1,${JSON.stringify(period)},${JSON.stringify(JSON.stringify(rows))},${JSON.stringify(f.failures?.[period]??"")})`);
     }
     await evaluate(`window.finishClosedFeed(1,${f.at})`);
   }
@@ -74,6 +74,11 @@ try {
   for(const period of Object.keys(fixture.periods)) assert.match(closed,new RegExp(period+"：[^\\n]*240 根收盘"));
   assert.match(strategy,/未开放策略单/);
   assert.doesNotMatch(strategy,/建议入场|止损价格|止盈价格/);
+  const partial=structuredClone(fixture);
+  partial.periods['1m']=[];partial.failures={'1m':'网络异常或超时'};
+  await load(partial);
+  assert.match(await evaluate('document.querySelector("#closed-feed").textContent'),/1m：不可用.*网络异常或超时/);
+  assert.match(await evaluate('document.querySelector("#strategy-observation").textContent'),/全局阻断/);
   await evaluate('window.cancelClosedFeed();document.documentElement.dataset.theme="dark"');
   assert.match(await evaluate('document.querySelector("#closed-feed").textContent'),/已失效/);
   assert.equal(await evaluate('getComputedStyle(document.body).backgroundColor'),"rgb(17, 31, 48)");

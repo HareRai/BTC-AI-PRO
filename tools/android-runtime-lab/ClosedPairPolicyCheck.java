@@ -1,0 +1,49 @@
+import expo.modules.btclocalanalysis.ClosedPairPolicy;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ClosedPairPolicyCheck {
+    static final long BASE=1_798_023_840_000L;
+    static final class Fake implements ClosedPairPolicy.Clock {
+        long now;
+        Fake(long offset){now=offset;}
+        public long wall(){return BASE+now;}
+        public long elapsed(){return now;}
+        public void sleep(long ms){now+=ms;}
+    }
+    static void check(boolean value,String label){if(!value)throw new AssertionError(label);}
+    static ClosedPairPolicy.Failure failure(ClosedPairPolicy.Reason r){return new ClosedPairPolicy.Failure(r);}
+    public static void main(String[] args) throws Exception {
+        Fake a=new Fake(1000);
+        List<Long> starts=new ArrayList<>();
+        int[] n={0};
+        var retry=new ClosedPairPolicy(a,95000).read("1m",60000,0,(p,e)->{
+            starts.add(a.elapsed());n[0]++;
+            if(n[0]==2)throw failure(ClosedPairPolicy.Reason.NETWORK);
+            return n[0];
+        },()->true);
+        check(retry.pages.equals(List.of(3,4))&&retry.requests==4&&retry.reason==null,"retry must discard first pair");
+        for(int i=1;i<starts.size();i++)check(starts.get(i)-starts.get(i-1)>=2500,"pace");
+
+        // Pick a clock 2 seconds before a minute boundary; the second request
+        // must not go out for the old minute, and the replacement is wholly new.
+        Fake b=new Fake(60000-Math.floorMod(BASE,60000)-2000);
+        List<Long> ends=new ArrayList<>();
+        var boundary=new ClosedPairPolicy(b,b.elapsed()+95000).read("1m",60000,0,(p,e)->{ends.add(e);return e;},()->true);
+        check(boundary.pages.size()==2&&ends.size()==3&&ends.get(1)>ends.get(0)&&ends.get(1).equals(ends.get(2)),"boundary pair replacement");
+
+        Fake c=new Fake(1000);var limited=new ClosedPairPolicy(c,95000).read("1m",60000,0,(p,e)->{throw failure(ClosedPairPolicy.Reason.RATE_LIMIT);},()->true);
+        check(limited.requests==1&&limited.pages.isEmpty()&&limited.reason==ClosedPairPolicy.Reason.RATE_LIMIT,"429 stops retry");
+        Fake d=new Fake(1000);var longer=new ClosedPairPolicy(d,95000).read("5m",300000,0,(p,e)->{throw failure(ClosedPairPolicy.Reason.NETWORK);},()->true);
+        check(longer.requests==1&&longer.pages.isEmpty(),"no retry other periods");
+        Fake f=new Fake(1000);var malformed=new ClosedPairPolicy(f,95000).read("1m",60000,0,(p,e)->{throw failure(ClosedPairPolicy.Reason.RESPONSE);},()->true);
+        check(malformed.requests==1&&malformed.pages.isEmpty(),"no retry invalid response");
+        Fake g=new Fake(1000);var deadline=new ClosedPairPolicy(g,2000).read("1m",60000,0,(p,e)->1,()->true);
+        check(deadline.requests==1&&deadline.pages.isEmpty()&&deadline.reason==ClosedPairPolicy.Reason.DEADLINE,"deadline blocks partial");
+        Fake h=new Fake(1000);var cancelled=new ClosedPairPolicy(h,95000).read("1m",60000,0,(p,e)->1,()->false);
+        check(cancelled.requests==0&&cancelled.pages.isEmpty()&&cancelled.reason==ClosedPairPolicy.Reason.CANCELLED,"cancel blocks calls");
+        Fake j=new Fake(1000);var failsTwice=new ClosedPairPolicy(j,95000).read("1m",60000,0,(p,e)->{throw failure(ClosedPairPolicy.Reason.NETWORK);},()->true);
+        check(failsTwice.requests==2&&failsTwice.pages.isEmpty()&&failsTwice.reason==ClosedPairPolicy.Reason.NETWORK,"bounded retry");
+        System.out.println("Closed pair policy: 8 deterministic checks passed; two fresh successes required, no partial reuse, paced, 429/invalid/deadline/cancel fail closed.");
+    }
+}

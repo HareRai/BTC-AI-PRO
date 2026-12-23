@@ -4,7 +4,7 @@ const strategy = document.querySelector("#strategy-observation");
 let activeFeed, expiry, pythonRuntime;
 window.beginClosedFeed = id => {
   clearTimeout(expiry);
-  activeFeed = {id, periods:Object.create(null)};
+  activeFeed = {id, periods:Object.create(null),failures:Object.create(null)};
   closed.textContent="正在等待两次行情观察…";
   strategy.textContent="正在评估，不生成策略单。";
 };
@@ -14,15 +14,16 @@ window.cancelClosedFeed = () => {
   closed.textContent="尚未读取或结果已失效。";
   strategy.textContent="观望：尚未读取或已失效。";
 };
-window.pushClosedFeed = (id,period,packet) => {
+window.pushClosedFeed = (id,period,packet,failure) => {
   if (activeFeed?.id!==id || !["1m","5m","15m","30m","1h","4h","1d","1w"].includes(period)) return;
   try { activeFeed.periods[period]=JSON.parse(packet); } catch { activeFeed.periods[period]=[]; }
+  if(typeof failure==="string")activeFeed.failures[period]=failure;
 };
 window.finishClosedFeed = (id,at) => {
   if (activeFeed?.id!==id) return;
   if (!pythonRuntime) { closed.textContent="本地引擎尚未就绪，请稍后重试。"; return; }
   try {
-    pythonRuntime.globals.set("_feed_text",JSON.stringify({at,periods:activeFeed.periods}));
+    pythonRuntime.globals.set("_feed_text",JSON.stringify({at,periods:activeFeed.periods,failures:activeFeed.failures}));
     const result=JSON.parse(pythonRuntime.runPython(
       "json.dumps(analyze(json.loads(_feed_text)),ensure_ascii=False,allow_nan=False)"
     ));

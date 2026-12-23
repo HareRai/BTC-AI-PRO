@@ -14,6 +14,7 @@ for name, source in json.loads(pathlib.Path(sys.argv[1]).read_text()).items():
     p.write_text(source)
 PY
 export PYTHONPATH="$temp/pure:$lab/assets"
+bash "$lab/verify-closed-pair.sh"
 python3 "$lab/closed-feed-check.py"
 python3 - "$lab/closed-feed-check.py" "$temp/fixture.json" <<'PY'
 import json, runpy, sys
