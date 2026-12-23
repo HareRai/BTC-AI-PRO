@@ -1,0 +1,109 @@
+ruff check app tests migrations
+All checks passed!
+ruff format --check app tests migrations
+133 files already formatted
+mypy app
+Success: no issues found in 60 source files
+pytest -q --cov=app --cov-fail-under=90 --cov-precision=2
+........................................................................ [ 10%]
+........................................................................ [ 20%]
+........................................................................ [ 31%]
+........................................................................ [ 41%]
+........................................................................ [ 51%]
+........................................................................ [ 62%]
+............................................................ [ 70%]
+........................................................................ [ 81%]
+........................................................................ [ 91%]
+..........................................................               [100%]
+=============================== warnings summary ===============================
+../../../audit4-root/venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <isolated-venv>/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+
+Name                                 Stmts   Miss   Cover
+---------------------------------------------------------
+app/__init__.py                          0      0 100.00%
+app/ai/__init__.py                       0      0 100.00%
+app/ai/api.py                          277     15  94.58%
+app/ai/backtest_evidence.py             64      0 100.00%
+app/ai/backtest_metric_contract.py      76      3  96.05%
+app/ai/cost.py                          78      0 100.00%
+app/ai/provider.py                     153      3  98.04%
+app/ai/report.py                       253      5  98.02%
+app/analysis/__init__.py                 0      0 100.00%
+app/analysis/alignment.py               54      0 100.00%
+app/analysis/api.py                     32      0 100.00%
+app/analysis/config.py                  53      0 100.00%
+app/analysis/history.py                 55      1  98.18%
+app/analysis/indicators.py             155      0 100.00%
+app/analysis/references.py              31      1  96.77%
+app/analysis/regime.py                  90      0 100.00%
+app/analysis/service.py                125      5  96.00%
+app/analysis/structure.py              144      0 100.00%
+app/archive.py                         204     15  92.65%
+app/audit.py                           127     35  72.44%
+app/backtest/__init__.py                 0      0 100.00%
+app/backtest/api.py                    160      3  98.12%
+app/backtest/clock.py                   91      5  94.51%
+app/backtest/config.py                  49      0 100.00%
+app/backtest/data.py                   119     11  90.76%
+app/backtest/download.py                76     16  78.95%
+app/backtest/jobs.py                   141      8  94.33%
+app/backtest/ledger.py                 276      6  97.83%
+app/backtest/metrics.py                112      0 100.00%
+app/backtest/replay.py                 210      9  95.71%
+app/backtest/report.py                  83      0 100.00%
+app/backtest/validation.py             163     13  92.02%
+app/backtest/worker.py                  17      1  94.12%
+app/candle_archive.py                   48      3  93.75%
+app/candle_coverage.py                  24      2  91.67%
+app/collector.py                       287     42  85.37%
+app/data_version.py                      6      0 100.00%
+app/main.py                            111      3  97.30%
+app/market.py                          106      1  99.06%
+app/monitor/__init__.py                  0      0 100.00%
+app/monitor/alerts.py                  171      2  98.83%
+app/monitor/api.py                     171      3  98.25%
+app/monitor/delivery.py                 61      2  96.72%
+app/monitor/journal.py                  66      0 100.00%
+app/monitor/service.py                 167      7  95.81%
+app/monitor/store.py                    61      0 100.00%
+app/routes.py                           53      1  98.11%
+app/storage.py                           8      0 100.00%
+app/strategy/__init__.py                 0      0 100.00%
+app/strategy/api.py                     89      1  98.88%
+app/strategy/config.py                  85      0 100.00%
+app/strategy/continuity.py              44      0 100.00%
+app/strategy/engine.py                  96      1  98.96%
+app/strategy/lifecycle.py               36      0 100.00%
+app/strategy/repository.py              38      0 100.00%
+app/strategy/risk.py                    51      0 100.00%
+app/strategy/service.py                250     15  94.00%
+app/strategy/signals.py                119      0 100.00%
+app/strategy/validation.py             123      6  95.12%
+app/stream.py                           79      8  89.87%
+---------------------------------------------------------
+TOTAL                                 5818    252  95.67%
+Required test coverage of 90% reached. Total coverage: 95.67%
+694 passed, 1 warning, 12 subtests passed in 122.08s (0:02:02)
+coverage report --include=app/ai/* --precision=2 --fail-under=95
+Name                                 Stmts   Miss   Cover
+---------------------------------------------------------
+app/ai/__init__.py                       0      0 100.00%
+app/ai/api.py                          277     15  94.58%
+app/ai/backtest_evidence.py             64      0 100.00%
+app/ai/backtest_metric_contract.py      76      3  96.05%
+app/ai/cost.py                          78      0 100.00%
+app/ai/provider.py                     153      3  98.04%
+app/ai/report.py                       253      5  98.02%
+---------------------------------------------------------
+TOTAL                                  901     26  97.11%
+Dependency / integrity checks (locked inputs identical to dcd9eb4; pip-check run against this venv):
+No broken requirements found.
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+No known vulnerabilities found

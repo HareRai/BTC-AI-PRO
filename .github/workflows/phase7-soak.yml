@@ -1,0 +1,110 @@
+name: Phase 7 complete-metric verified public market and mock-only AI soak
+on:
+  # Change this workflow intentionally once, on the exact runtime candidate.
+  # Evidence-only pushes do not start another 120-minute job.
+  push:
+    branches: [feat/phase7-ai-analysis]
+    paths: [.github/workflows/phase7-soak.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase7-public-soak
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase7-ai-analysis'
+    runs-on: ubuntu-latest
+    timeout-minutes: 166
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AI_ENABLED: 'false'
+      AI_PROVIDER: local
+      AI_DAILY_BUDGET: '0'
+      AI_MONTHLY_BUDGET: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt && python -m pip check
+      - name: Fetch and qualify a distinct closed historical archive
+        env:
+          # Earlier same-day attempts used the 12-22 cutoff. The 5m native overlaps
+          # of these UTC windows are disjoint; selection is based only on data quality.
+          BTC_SOAK_CUTOFF: '2026-12-17T00:00:00+00:00'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/telemetry" "$RUNNER_TEMP/history"
+          exec > >(tee "$RUNNER_TEMP/history/preflight.log") 2>&1
+          cd "$RUNNER_TEMP/history"
+          export PYTHONPATH="$GITHUB_WORKSPACE/backend"
+          python - <<'PYCODE'
+          import gzip
+          import json
+          import os
+          from datetime import datetime
+          import httpx
+          from app.archive import now
+          from app.backtest.data import Snapshot, digest
+          from app.backtest.download import DAY, collect
+          from app.market import Market
+
+          cutoff = os.environ["BTC_SOAK_CUTOFF"]
+          end = int(datetime.fromisoformat(cutoff).timestamp() * 1000)
+          assert end % DAY == 0 and end < now()
+          print(f"Fetching BingX BTC-USDT closed archive, cutoff={cutoff}", flush=True)
+          with httpx.Client(timeout=25) as client, gzip.open("frozen.gz", "xt", encoding="utf-8") as out:
+              collect(Market(client), out, end, 2)
+          history = digest("frozen.gz")
+          snapshot = Snapshot("frozen.gz", history)
+          assert snapshot.end == end
+          snapshot.check(end - DAY, end)
+          with open("qualified.json", "w", encoding="utf-8") as record:
+              json.dump({"cutoff_utc": cutoff, "sha256": history, "quality": snapshot.quality},
+                        record, ensure_ascii=False, default=str, indent=2)
+          print(f"Qualified closed archive: {history}", flush=True)
+          PYCODE
+          sha256sum frozen.gz qualified.json > SHA256SUMS
+      - name: Retain unmodified accepted or rejected public history
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase7-history-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/history/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Exercise metric provenance and invalid values with explicitly synthetic ledgers
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          PYTHONPATH=. python -m pytest -v tests/test_ai_backtest_evidence.py tests/test_ai_backtest_pipeline.py tests/test_ai_backtest_economics.py tests/test_ai_metric_verifier.py | tee "$RUNNER_TEMP/telemetry/synthetic-stat-tests.txt"
+      - name: Run 120 continuous minutes plus isolated drills on the qualified input
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          exec > >(tee "$RUNNER_TEMP/telemetry/runner.log") 2>&1
+          export BTC_DB="$RUNNER_TEMP/phase7.db"
+          export BTC_HISTORY="$RUNNER_TEMP/history/frozen.gz"
+          export BTC_GIT_SHA="$GITHUB_SHA"
+          test "$BTC_GIT_SHA" = "$(git rev-parse HEAD)"
+          (cd "$RUNNER_TEMP/history"; sha256sum -c SHA256SUMS)
+          export BTC_HISTORY_SHA256="$(sha256sum "$BTC_HISTORY" | cut -d' ' -f1)"
+          cp "$RUNNER_TEMP/history/qualified.json" "$RUNNER_TEMP/telemetry/history.json"
+          test ! -e "$BTC_DB"
+          alembic upgrade head
+          PYTHONPATH=. python -u tests/check_phase7.py | tee "$RUNNER_TEMP/telemetry/soak.jsonl"
+          PYTHONPATH=. python tests/check_phase7.py --verify "$RUNNER_TEMP/telemetry/soak.jsonl" "$GITHUB_SHA" > "$RUNNER_TEMP/telemetry/verified.json"
+          cd "$RUNNER_TEMP/telemetry"
+          sha256sum soak.jsonl verified.json history.json synthetic-stat-tests.txt > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase7-telemetry-${{ github.sha }}
+          path: ${{ runner.temp }}/telemetry/
+          retention-days: 7
+          if-no-files-found: warn

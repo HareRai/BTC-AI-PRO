@@ -1,0 +1,63 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ test_calculated_values_survive_storage_api_and_both_reports[audit-50-versus-33] _
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-7/test_calculated_values_survive0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fba145b22a0>
+owner = (<starlette.testclient.TestClient object at 0x7fba145b0fe0>, <fastapi.applications.FastAPI object at 0x7fba1481ae10>, {'symbol': 'BTC-USDT', 'exchange': 'BingX', 'algorithm_version': '0.3.0', 'config_version': 'f56124a0ace77e87', ...})
+runner = <app.strategy.service.Scheduler object at 0x7fba14859760>
+train = [9, -1], validation = [4, 2, -3], holdout = [-5, -2, 3]
+
+    @pytest.mark.parametrize(
+        "train,validation,holdout",
+        [
+            ([9, -1], [4, 2, -3], [-5, -2, 3]),
+            ([-2, -1], [5], [8, 1]),
+            ([1, 9], [3], [-1, -4]),
+            ([], [1], [-5, -2, 3]),
+            ([3, -2], [2], []),
+            ([], [], []),
+        ],
+        ids=["audit-50-versus-33", "train-zero", "holdout-zero", "train-empty", "holdout-empty", "all-empty"],
+    )
+    def test_calculated_values_survive_storage_api_and_both_reports(
+        tmp_path, monkeypatch, owner, runner, train, validation, holdout,
+    ):
+        client, app, _ = owner
+        cohorts = dict(train=train, validation=validation, holdout=holdout)
+        trades = train + validation + holdout
+        amounts = {**cohorts, "portfolio": trades}
+        key, capital = store_study(tmp_path, monkeypatch, amounts)
+        stored = jobs.fetch(key)["report"]
+        backtest_response = client.get(f"/api/v1/backtests/{key}/validation")
+        assert backtest_response.status_code == 200
+        local = get(client, "local?backtest_id=" + key)["report"]
+        app.state.ai_provider = MockAIProvider()
+        job = post(client, "reports", {"snapshot_id": local["snapshot_id"]})["job"]
+        mock = get(client, "reports/" + until(client, job)["report_id"])["report"]
+        assert mock["provider"] == "mock"
+        assert section(mock) == section(local)
+        assert "backtest" in local["source_references"] and "backtest" in mock["source_references"]
+        with transaction(runner.db, False) as sql:
+            snapshot = api.saved_snapshot(sql, local["snapshot_id"])
+        parsed = {key_: values(section(local), label) for key_, label in LABELS.items()}
+        expected = {key_: independently_expected(ns, capital) for key_, ns in cohorts.items()}
+>       assert parsed == expected
+E       AssertionError: assert {'train': {'t..._rate': None}} == {'train': {'t...333333333333}}
+E         
+E         Differing items:
+E         {'train': {'trades': 2.0, 'return_rate': 0.0004, 'drawdown': 0.0, 'win_rate': None}} != {'train': {'trades': 2, 'return_rate': 0.0004, 'drawdown': 0.0, 'win_rate': 0.5}}
+E         {'validation': {'trades': 3.0, 'return_rate': 0.00015, 'drawdown': 0.0, 'win_rate': None}} != {'validation': {'trades': 3, 'return_rate': 0.00015, 'drawdown': 0.0, 'win_rate': 0.6666666666666666}}
+E         {'holdout': {'trades': 3.0, 'return_rate': -0.0002, 'drawdown': 0.0002, 'win_rate': None}} != {'holdout': {'trades': 3, 'return_rate': -0.0002, 'drawdown': 0.0002, 'win_rate': 0.3333333333333333}}
+E         Use -v to get more diff
+
+tests/test_ai_backtest_pipeline.py:122: AssertionError
+=============================== warnings summary ===============================
+../../venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <isolated-checkout>/venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_ai_backtest_pipeline.py::test_calculated_values_survive_storage_api_and_both_reports[audit-50-versus-33]
+1 failed, 6 deselected, 1 warning in 1.91s

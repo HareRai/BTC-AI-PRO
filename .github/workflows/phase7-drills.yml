@@ -1,0 +1,54 @@
+name: Phase 7 isolated recovery and Mock drills
+on:
+  push:
+    branches: [feat/phase7-ai-analysis]
+    paths: [.github/workflows/phase7-drills.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase7-controlled-drills
+  cancel-in-progress: false
+jobs:
+  drills:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase7-ai-analysis'
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AI_ENABLED: '0'
+      AI_PROVIDER: local
+      AI_DAILY_BUDGET: '0'
+      AI_MONTHLY_BUDGET: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt && python -m pip check
+      - name: Run separate controlled drills without repeating the 120-minute segment
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY BTC_HISTORY BTC_HISTORY_SHA256
+          mkdir "$RUNNER_TEMP/phase7-drills"
+          export BTC_DB="$RUNNER_TEMP/drills.db"
+          export BTC_GIT_SHA="$GITHUB_SHA"
+          test "$BTC_GIT_SHA" = "$(git rev-parse HEAD)"
+          test ! -e "$BTC_DB"
+          alembic upgrade head
+          PYTHONPATH=. python -u tests/check_phase7.py --drills-only | tee "$RUNNER_TEMP/phase7-drills/drills.jsonl"
+          PYTHONPATH=. python tests/check_phase7.py --verify-drills "$RUNNER_TEMP/phase7-drills/drills.jsonl" "$GITHUB_SHA" > "$RUNNER_TEMP/phase7-drills/verified.json"
+          cd "$RUNNER_TEMP/phase7-drills"
+          sha256sum drills.jsonl verified.json > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase7-controlled-drills-${{ github.sha }}
+          path: ${{ runner.temp }}/phase7-drills/
+          retention-days: 7
+          if-no-files-found: warn
+

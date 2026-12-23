@@ -1,0 +1,15 @@
+Fetching BingX BTC-USDT closed archive, cutoff=2026-12-17T00:00:00+00:00
+1w raw 341
+1d raw 642
+4h raw 652
+1h raw 688
+30m raw 736
+15m raw 1000
+5m raw 1000
+funding raw 10
+1m cursor 1797379200000
+1m cursor 1796515800000
+1m cursor 1795652400000
+1m cursor 1794873600000
+1m raw 43230
+Qualified closed archive: 9abea3e2d466a920c86985af6eb979fb8aaffb0046f6b0652eb299f0184c8423

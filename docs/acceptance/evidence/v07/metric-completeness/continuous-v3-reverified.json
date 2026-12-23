@@ -1,0 +1,187 @@
+{
+  "commit": "f3a76b63c9c6c2dba0bcb9d24108f91988282df7",
+  "source": "BingX public BTC-USDT",
+  "ai": "mock-only",
+  "raw_sha256": "2dab51140f539b4cc8311ccbf7d9c409b59a13eb201cdecf8d8d1de5cc1b6a9c",
+  "start": 1797964575478,
+  "end": 1797971776462,
+  "seconds": 7201.602606331,
+  "minutes": 120,
+  "market_delta": {
+    "15m": 16304,
+    "1d": 16590,
+    "1h": 16539,
+    "1m": 16477,
+    "1w": 16610,
+    "30m": 16439,
+    "4h": 16569,
+    "5m": 15716,
+    "acks": 0,
+    "heartbeat": 1441,
+    "invalid": 29,
+    "limits": 11,
+    "rechecked": 0,
+    "requests": 955,
+    "rest_errors": 11,
+    "trades": 58553
+  },
+  "monitor_delta": {
+    "runs": 3575,
+    "success": 3575,
+    "failed": 0,
+    "monitor_signal": 120,
+    "strategy_ticket": 0
+  },
+  "task_statuses": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "assessment_delta": 120,
+  "quality_samples": {
+    "live": 116,
+    "limited": 4,
+    "gap": 1
+  },
+  "quality_pending_samples": 0,
+  "max_disputed": 0,
+  "duplicate_messages": 0,
+  "inbox_delta": 253,
+  "report_probe_outcomes": {
+    "local": 64,
+    "mock": 56
+  },
+  "report_fallbacks": {
+    "snapshot_expired": 4
+  },
+  "mock_jobs": 60,
+  "mock_successes": 56,
+  "cache_checks": 60,
+  "cache_reuse_rate": 1.0,
+  "mock_fallback_rate": 0.06666666666666667,
+  "duplicate_jobs": 0,
+  "mock_usage": 82,
+  "real_usage": 0,
+  "scope": "full_run",
+  "latencies": {
+    "local_fetch_ms": {
+      "n": 120,
+      "p50": 125.916,
+      "p95": 222.547,
+      "max": 629.492
+    },
+    "mock_e2e_ms": {
+      "n": 56,
+      "p50": 348.036,
+      "p95": 362.553,
+      "max": 366.694
+    },
+    "monitor_api_ms_by_mode": {
+      "local": {
+        "n": 60,
+        "p50": 5.428,
+        "p95": 6.445,
+        "max": 7.178
+      },
+      "mock": {
+        "n": 60,
+        "p50": 5.664,
+        "p95": 7.084,
+        "max": 169.256
+      }
+    }
+  },
+  "core_workload_by_mode": {
+    "local": {
+      "minute_samples": 60,
+      "trades": 36531,
+      "cycles": 1787,
+      "cpu_s": 84.866,
+      "rest_requests": 477
+    },
+    "mock": {
+      "minute_samples": 60,
+      "trades": 22022,
+      "cycles": 1788,
+      "cpu_s": 87.284,
+      "rest_requests": 478
+    }
+  },
+  "peak_rss_kib": 245576,
+  "database_bytes_start": 356352,
+  "database_bytes_end": 46559232,
+  "wal_bytes_end": 4367232,
+  "controlled_drills": {
+    "socket": {
+      "utc": 1797971809170,
+      "event": "controlled",
+      "kind": "socket",
+      "passed": true,
+      "seconds": 32.064,
+      "session": 2,
+      "repaired_windows": 8
+    },
+    "timeout": {
+      "utc": 1797971813523,
+      "event": "controlled",
+      "kind": "timeout",
+      "passed": true,
+      "fallback": "timeout",
+      "elapsed_ms": 2175.45,
+      "reacquired_snapshots": 0
+    },
+    "invalid": {
+      "utc": 1797971815989,
+      "event": "controlled",
+      "kind": "invalid",
+      "passed": true,
+      "fallback": "invalid_output",
+      "elapsed_ms": 350.987,
+      "reacquired_snapshots": 0
+    },
+    "service": {
+      "utc": 1797971818443,
+      "event": "controlled",
+      "kind": "service",
+      "passed": true,
+      "fallback": "provider_unavailable",
+      "elapsed_ms": 347.525,
+      "reacquired_snapshots": 0
+    },
+    "budget": {
+      "utc": 1797971820555,
+      "event": "controlled",
+      "kind": "budget",
+      "passed": true,
+      "fallback": "budget_exhausted",
+      "elapsed_ms": 24.774,
+      "reacquired_snapshots": 0
+    },
+    "restart": {
+      "utc": 1797971857452,
+      "event": "controlled",
+      "kind": "restart",
+      "passed": true,
+      "seconds": 35.96,
+      "fresh_process": true,
+      "request_recovered": true
+    }
+  },
+  "limits": [
+    "No real model calls or production server.",
+    "Paired clock intervals measure observed workload; different live market intensity and historical-job timing are confounders.",
+    "No physical Android install or background-device notification evidence."
+  ],
+  "replay_report_probes": 24,
+  "replay_numeric_metrics_per_provider": 1344,
+  "replay_cohort_checks_per_provider": 96,
+  "replay_cohort_nonzero_batches": {
+    "full": 0,
+    "train": 0,
+    "validation": 0,
+    "holdout": 0,
+    "rolling": 0
+  },
+  "request_recoveries": 60,
+  "report_parity_checks": 60
+}

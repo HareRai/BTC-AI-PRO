@@ -4,6 +4,7 @@ import { Page } from "../src/view";
 import { Feed, direct } from "../src/feed";
 import { intervals, type Interval } from "../src/market";
 import { useReport } from "../src/useAnalysis";
+import { AiPanel } from "../src/AiPanel";
 const fmt = (x: number | null | undefined) =>
   typeof x === "number" && Number.isFinite(x) ? x.toFixed(2) : "—";
 export default function Screen() {
@@ -174,6 +175,7 @@ export default function Screen() {
           </Text>
         </>
       )}
+      {!direct && <AiPanel />}
     </Page>
   );
 }

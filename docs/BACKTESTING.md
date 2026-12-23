@@ -68,3 +68,5 @@ uvicorn app.main:app --host 127.0.0.1 --workers 1
 同一版本、同一文件 SHA256、同配置和随机种子，在相同运行环境重新执行。canonical 对加入代码 SHA 的报告及按明细类型排序、类型内逐条排列的记录计算 SHA256。JSON 按键排序、UTF-8、无额外空白，Decimal 为字符串。墙钟、任务 id 和执行环境在摘要外另存。测试脚本运行示例为 `PYTHONPATH=. python tests/check_history5.py "$BTC_HISTORY" 30 5m "$BTC_GIT_SHA" research-output`。复核指定证据应检出对应运行提交并使用原始快照，新下载的元数据和历史版本会改变校验值。
 
 [引擎](BACKTEST_ENGINE.md) · [数据质量](DATA_QUALITY.md) · [成交与成本](EXECUTION_MODEL.md) · [绩效](PERFORMANCE_METRICS.md) · [验证](STRATEGY_VALIDATION.md) · [数据库](BACKTEST_DATABASE.md) · [限制](BACKTEST_LIMITATIONS.md) · [阶段证据](acceptance/PHASE_05.md)
+
+第七阶段 AI 回测解释仅投影既有已完成结果，不替代本回测详情。区间／单位／规范归属见[指标对照矩阵](acceptance/PHASE_07_BACKTEST_MATRIX.md)。平均盈亏比、盈利因子、R 和净收益金额是不同指标；零交易不推断胜率。

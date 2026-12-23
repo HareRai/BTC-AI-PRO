@@ -2,6 +2,7 @@ import { origin, fixed, storeOrigin } from "./origin";
 import { Plans } from "./plans";
 import { Pressable, TextInput } from "react-native";
 import { MonitorCard } from "./Monitor";
+import { AiSettings } from "./AiPanel";
 import { Brief, RiskForm } from "./StrategyPanel";
 import { Chart } from "./Chart";
 import { request, labels } from "./market";
@@ -32,7 +33,7 @@ export function Page({
           <Text style={s.brand}>
             BTC <Text style={{ color: mint }}>AI PRO</Text>
           </Text>
-          <Text style={s.note}>v0.6.0</Text>
+          <Text style={s.note}>v0.7.0</Text>
         </View>
         <Text style={s.title}>{title}</Text>
         {children}
@@ -158,7 +159,6 @@ export function Settings() {
           value={Intl.DateTimeFormat().resolvedOptions().timeZone}
         />
         <Row label="交易权限" value="无" />
-        <Row label="付费 AI" value="未启用" />
         <Text style={s.note}>当前服务 · {origin || "直连 BingX"}</Text>
         {!fixed && (
           <>
@@ -196,6 +196,7 @@ export function Settings() {
           </>
         )}
       </View>
+      <AiSettings />
       {direct ? (
         <Text style={s.note}>风险设置需连接专用 HTTPS 后端。</Text>
       ) : (

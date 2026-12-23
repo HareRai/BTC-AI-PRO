@@ -1,8 +1,8 @@
 # BTC AI Pro 开发路线图
 
-2026-12-21 · 前五阶段已合并 · v0.6.0 等待独立审查
+2026-12-22 · 前六阶段已合并 · v0.7.0 开发候选
 
-范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。各阶段记录见 docs/acceptance；当前为第六阶段，见[验收记录](docs/acceptance/PHASE_06.md)。以下版本为目标里程碑，不表示已发布。
+范围以 [项目需求](PROJECT_SPEC.md) 为准，流程遵守 [长期开发规范](AGENTS.md)。各阶段记录见 docs/acceptance；当前为第七阶段，见[验收记录](docs/acceptance/PHASE_07.md)。以下版本为目标里程碑，不表示已发布。
 
 ## 1. 结论与证据边界
 

@@ -11,6 +11,7 @@ import {
 import { StorageAccessFramework } from "expo-file-system/legacy";
 import { useFocusEffect } from "expo-router";
 import { Page } from "../src/view";
+import { AiPanel } from "../src/AiPanel";
 import { Plans } from "../src/plans";
 import { endpoint } from "../src/quote";
 import { names, fields, profile } from "../src/strategy";
@@ -180,6 +181,7 @@ function series(r: Row, k: number, trades: Row[]): Point[] {
 
 export default function Backtest() {
   const { device } = useContext(Plans);
+  const [explained, setExplained] = useState<string>();
   const [token, setToken] = useState(""),
     [form, setForm] = useState({ ...defaults });
   const [enabled, enable] = useState([...names]),
@@ -767,6 +769,15 @@ export default function Backtest() {
           <Text style={style.title}>
             {report.credibility.status} · 历史模拟
           </Text>
+          {id && device && (
+            <>
+              {button(
+                explained === id ? "关闭回测解释" : "查看本地量化解释",
+                () => setExplained(explained === id ? undefined : id),
+              )}
+              {explained === id && <AiPanel backtestId={id} />}
+            </>
+          )}
           <Text style={{ color: amber }}>
             历史缺失结算 {report.quality.missing_settlements} 次 · 样本外收益{" "}
             {metric(report.validation.holdout?.return_rate, true)} · —

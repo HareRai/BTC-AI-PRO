@@ -1,0 +1,13 @@
+d8f5be947baa418ed5aa24f53c78a765c3fa6b4d57b219b86c07047032d9025c  ../docs/acceptance/evidence/v07/metric-completeness/continuous-v3-original.zip
+No errors detected in compressed data of ../docs/acceptance/evidence/v07/metric-completeness/continuous-v3-original.zip.
+soak.jsonl: OK
+verified.json: OK
+history.json: OK
+synthetic-stat-tests.txt: OK
+original: accepted
+count: rejected
+AssertionError: local: unexpected/missing backtest sentence: 全区间（UTC 毫秒）1797422400000–1797465600000；模拟交易 0；总收益率（比例）
+win: rejected
+AssertionError: local: unexpected/missing backtest sentence: 训练段（样本内）（UTC 毫秒）1797422400000–1797448320000；模拟交易 0；收益率（比例）
+Original summary is byte-identical.
+span: rejected — AssertionError: local: unexpected/missing backtest sentence: 全区间（UTC 毫秒）1797422400000–1797465600000；模拟交易 0；总收益率（比例）

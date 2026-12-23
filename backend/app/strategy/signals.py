@@ -257,7 +257,22 @@ def resonance(f, d, p):
 DETECTORS = (trend, pullback, breakout, ranging, reversal, resonance)
 
 
-def detect(a, p=DEFAULT):
+DETECTOR_REQUIREMENTS = (
+    "4h/1h 同向趋势、1h BOS、动量与量能的组合条件未同时满足",
+    "15m 回撤区、均线距离、动量与量能恢复的组合条件未同时满足",
+    "15m 确认突破、量能及收盘越界或回踩保持的组合条件未同时满足",
+    "15m 区间两侧验证、区间宽度、低趋势强度与布林边界的组合条件未同时满足",
+    "15m 假突破收回、已确认背离及随后 5m CHoCH 的组合条件未同时满足",
+    "周期同向权重、1h 结构、15m 动量与 5m 量能的组合条件未同时满足",
+)
+
+
+def explain_gate(trace, name, side, state, reason):
+    if trace is not None and name in NAMES and type(side) is int and side in (1, -1):
+        trace.setdefault(name, {})[side] = dict(side=side, state=state, reason=reason)
+
+
+def detect(a, p=DEFAULT, trace=None):
     f = a["frames"]
     m = f["15m"]
     short = f["5m"]
@@ -270,10 +285,18 @@ def detect(a, p=DEFAULT):
         for d in (1, -1):
             evidence = algorithm(f, d, p)
             if not evidence:
+                explain_gate(trace, NAMES[j], d, "strategy", DETECTOR_REQUIREMENTS[j])
                 continue
             z = near(m, d, x, a["as_of"])
             other = near(m, -d, x, a["as_of"])
             if not z or not other or d * (x - z["center"]) > p.max_stop * atr:
+                explain_gate(
+                    trace,
+                    NAMES[j],
+                    d,
+                    "strategy",
+                    "缺少已确认的两侧结构区" if not z or not other else "同侧结构参照距离超限",
+                )
                 continue
             edge = z["low" if d > 0 else "high"]
             if j == 2:

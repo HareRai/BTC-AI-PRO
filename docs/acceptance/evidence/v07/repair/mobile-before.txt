@@ -1,0 +1,49 @@
+(node:13) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of [隔离检出]/repo/apps/mobile/src/aiAnalysis.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to [隔离检出]/repo/apps/mobile/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✖ completed job with failed detail fetch releases the manual-request UI after ordinary refresh (12.867391ms)
+✖ recover accepted request when phone backgrounds before response is delivered (6.1228ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 887.729494
+
+✖ failing tests:
+
+test at ../../..[隔离检出]/independent-mobile-functional.mjs:204:1
+✖ completed job with failed detail fetch releases the manual-request UI after ordinary refresh (12.867391ms)
+  AssertionError [ERR_ASSERTION]: backend-complete job still blocks fresh manual requests
+      at TestContext.<anonymous> ([隔离检出]/independent-mobile-functional.mjs:227:12)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'running',
+    expected: 'running',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../..[隔离检出]/independent-mobile-functional.mjs:231:1
+✖ recover accepted request when phone backgrounds before response is delivered (6.1228ms)
+  AssertionError [ERR_ASSERTION]: cannot view or cancel an accepted job after resuming
+  + actual - expected
+
+  + undefined
+  - 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
+
+      at TestContext.<anonymous> ([隔离检出]/independent-mobile-functional.mjs:253:12)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

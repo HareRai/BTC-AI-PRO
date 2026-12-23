@@ -1,0 +1,9 @@
+=========================== short test summary info ============================
+FAILED tests/test_ai_backtest_evidence.py::test_actual_synthetic_report_labels_full_win_rate_outside_train
+FAILED tests/test_ai_backtest_pipeline.py::test_calculated_values_survive_storage_api_and_both_reports[audit-50-versus-33]
+FAILED tests/test_ai_backtest_pipeline.py::test_calculated_values_survive_storage_api_and_both_reports[train-zero]
+FAILED tests/test_ai_backtest_pipeline.py::test_calculated_values_survive_storage_api_and_both_reports[holdout-zero]
+FAILED tests/test_ai_backtest_pipeline.py::test_calculated_values_survive_storage_api_and_both_reports[train-empty]
+FAILED tests/test_ai_backtest_pipeline.py::test_calculated_values_survive_storage_api_and_both_reports[holdout-empty]
+FAILED tests/test_ai_backtest_pipeline.py::test_calculated_values_survive_storage_api_and_both_reports[all-empty]
+7 failed, 7 passed, 1 warning in 7.22s

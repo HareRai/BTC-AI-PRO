@@ -1,0 +1,651 @@
+APP positive {"full": {"trades": "4", "wins": "2", "losses": "1", "return_rate": "0.0009515000000000001", "drawdown": "0.00013887154382196467", "win_rate": "0.5", "net": "19.03", "payoff": "3.9226618705035974", "profit_factor": "7.845323741007195", "avg_r": "1.7098813578727423", "fees": "0.61", "slippage": "0.6", "funding": "-0.04", "missing_funding": "0"}, "train": {"trades": "3", "wins": "2", "losses": "0", "return_rate": "0.0010904999999999999", "drawdown": "0", "win_rate": "0.6666666666666666", "net": "21.81", "payoff": null, "profit_factor": null, "avg_r": "2.468957456755493", "fees": "0.44", "slippage": "0.48", "funding": "-0.12", "missing_funding": "0"}, "validation": {"trades": "2", "wins": "0", "losses": "2", "return_rate": "-0.0005205", "drawdown": "0.0005205", "win_rate": "0", "net": "-10.41", "payoff": null, "profit_factor": "0", "avg_r": "-1.6966364323507181", "fees": "0.38", "slippage": "0.17", "funding": "0.12", "missing_funding": "0"}, "holdout": {"trades": "5", "wins": "1", "losses": "3", "return_rate": "0.0002655", "drawdown": "0.0006588905262632065", "win_rate": "0.2", "net": "5.31", "payoff": "4.20773313115997", "profit_factor": "1.4025777103866566", "avg_r": "0.4014244264013849", "fees": "0.86", "slippage": "0.57", "funding": "0.19", "missing_funding": "1"}, "rolling": {"windows": "10", "trades": "3", "wins": "2", "return_rate": "-0.0000166", "win_rate": "0.6666666666666666"}}
+.APP negative {"full": {"trades": "3", "wins": "1", "losses": "2", "return_rate": "-0.00035499999999999996", "drawdown": "0.0005205", "win_rate": "0.3333333333333333", "net": "-7.1", "payoff": "0.6359269932756965", "profit_factor": "0.31796349663784823", "avg_r": "-0.6513808099729426", "fees": "0.51", "slippage": "0.37", "funding": "0.01", "missing_funding": "0"}, "train": {"trades": "3", "wins": "0", "losses": "2", "return_rate": "-0.0005205", "drawdown": "0.0005205", "win_rate": "0", "net": "-10.41", "payoff": null, "profit_factor": "0", "avg_r": "-1.1310909549004786", "fees": "0.5", "slippage": "0.34", "funding": "0.2", "missing_funding": "0"}, "validation": {"trades": "1", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": "0", "net": "0", "payoff": null, "profit_factor": null, "avg_r": "0", "fees": "0.12", "slippage": "0.17", "funding": "0.08", "missing_funding": "0"}, "holdout": {"trades": "3", "wins": "2", "losses": "1", "return_rate": "0.0009515000000000001", "drawdown": "0.0001388485856173842", "win_rate": "0.6666666666666666", "net": "19.03", "payoff": "3.9226618705035974", "profit_factor": "7.845323741007195", "avg_r": "2.2798418104969898", "fees": "0.49", "slippage": "0.43", "funding": "-0.12", "missing_funding": "1"}, "rolling": {"windows": "10", "trades": "0", "wins": "0", "return_rate": "0", "win_rate": null}}
+.APP zero-traded {"full": {"trades": "2", "wins": "1", "losses": "1", "return_rate": "0", "drawdown": "0.00004999750012499375", "win_rate": "0.5", "net": "0", "payoff": "1", "profit_factor": "1", "avg_r": "-0.25", "fees": "0.75", "slippage": "0.3", "funding": "0.25", "missing_funding": "0"}, "train": {"trades": "1", "wins": "0", "losses": "1", "return_rate": "-0.00005", "drawdown": "0.00005", "win_rate": "0", "net": "-1", "payoff": null, "profit_factor": "0", "avg_r": "-1", "fees": "0.4", "slippage": "0.2", "funding": "0.15", "missing_funding": "0"}, "validation": {"trades": "1", "wins": "1", "losses": "0", "return_rate": "0.00005", "drawdown": "0", "win_rate": "1", "net": "1", "payoff": null, "profit_factor": null, "avg_r": "0.5", "fees": "0.35", "slippage": "0.1", "funding": "0.1", "missing_funding": "0"}, "holdout": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "rolling": {"windows": "10", "trades": "0", "wins": "0", "return_rate": "0", "win_rate": null}}
+.APP no-trade {"full": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "train": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "validation": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "holdout": {"trades": "0", "wins": "0", "losses": "0", "return_rate": "0", "drawdown": "0", "win_rate": null, "net": "0", "payoff": null, "profit_factor": null, "avg_r": null, "fees": "0", "slippage": "0", "funding": "0", "missing_funding": "0"}, "rolling": {"windows": "10", "trades": "0", "wins": "0", "return_rate": "0", "win_rate": null}}
+.MUTATIONS positive 77 77 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "zero to unavailable", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "sample-in/out swapped", "full vs sample swapped", "valid number removed", "report zero or missing made available"] []
+.MUTATIONS negative 77 77 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "zero to unavailable", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "sample-in/out swapped", "full vs sample swapped", "valid number removed", "report zero or missing made available"] []
+.MUTATIONS zero-traded 77 77 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "zero to unavailable", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "sample-in/out swapped", "full vs sample swapped", "valid number removed", "report zero or missing made available"] []
+.MUTATIONS no-trade 74 74 0 ["full.trades", "full.wins", "full.losses", "full.return_rate", "full.drawdown", "full.win_rate", "full.net", "full.payoff", "full.profit_factor", "full.avg_r", "full.fees", "full.slippage", "full.funding", "full.missing_funding", "train.trades", "train.wins", "train.losses", "train.return_rate", "train.drawdown", "train.win_rate", "train.net", "train.payoff", "train.profit_factor", "train.avg_r", "train.fees", "train.slippage", "train.funding", "train.missing_funding", "validation.trades", "validation.wins", "validation.losses", "validation.return_rate", "validation.drawdown", "validation.win_rate", "validation.net", "validation.payoff", "validation.profit_factor", "validation.avg_r", "validation.fees", "validation.slippage", "validation.funding", "validation.missing_funding", "holdout.trades", "holdout.wins", "holdout.losses", "holdout.return_rate", "holdout.drawdown", "holdout.win_rate", "holdout.net", "holdout.payoff", "holdout.profit_factor", "holdout.avg_r", "holdout.fees", "holdout.slippage", "holdout.funding", "holdout.missing_funding", "rolling.windows", "rolling.wins", "rolling.trades", "rolling.return_rate", "rolling.win_rate", "missing required", "positive change sign", "NaN", "Infinity", "rounding", "fraction percent scaled", "unit changed", "snapshot mismatch", "report version", "both reports changed", "both reports and evidence changed", "valid number removed", "report zero or missing made available"] []
+.{
+  "commit": "f3a76b63c9c6c2dba0bcb9d24108f91988282df7",
+  "source": "BingX public BTC-USDT",
+  "ai": "mock-only",
+  "raw_sha256": "d98e0b9e68499ca51b07e4f6ef4195bacf22cc7ff1ed1eb0615e03a3b26bd291",
+  "start": 1797964575478,
+  "end": 1797971776462,
+  "seconds": 7201.602606331,
+  "minutes": 120,
+  "market_delta": {
+    "15m": 16304,
+    "1d": 16590,
+    "1h": 16539,
+    "1m": 16477,
+    "1w": 16610,
+    "30m": 16439,
+    "4h": 16569,
+    "5m": 15716,
+    "acks": 0,
+    "heartbeat": 1441,
+    "invalid": 29,
+    "limits": 11,
+    "rechecked": 0,
+    "requests": 955,
+    "rest_errors": 11,
+    "trades": 58553
+  },
+  "monitor_delta": {
+    "runs": 3575,
+    "success": 3575,
+    "failed": 0,
+    "monitor_signal": 120,
+    "strategy_ticket": 0
+  },
+  "task_statuses": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "assessment_delta": 120,
+  "quality_samples": {
+    "live": 116,
+    "limited": 4,
+    "gap": 1
+  },
+  "quality_pending_samples": 0,
+  "max_disputed": 0,
+  "duplicate_messages": 0,
+  "inbox_delta": 253,
+  "report_probe_outcomes": {
+    "local": 64,
+    "mock": 56
+  },
+  "report_fallbacks": {
+    "snapshot_expired": 4
+  },
+  "mock_jobs": 60,
+  "mock_successes": 56,
+  "cache_checks": 60,
+  "cache_reuse_rate": 1.0,
+  "mock_fallback_rate": 0.06666666666666667,
+  "duplicate_jobs": 0,
+  "mock_usage": 82,
+  "real_usage": 0,
+  "scope": "full_run",
+  "latencies": {
+    "local_fetch_ms": {
+      "n": 120,
+      "p50": 125.916,
+      "p95": 222.547,
+      "max": 629.492
+    },
+    "mock_e2e_ms": {
+      "n": 56,
+      "p50": 348.036,
+      "p95": 362.553,
+      "max": 366.694
+    },
+    "monitor_api_ms_by_mode": {
+      "local": {
+        "n": 60,
+        "p50": 5.428,
+        "p95": 6.445,
+        "max": 7.178
+      },
+      "mock": {
+        "n": 60,
+        "p50": 5.664,
+        "p95": 7.084,
+        "max": 169.256
+      }
+    }
+  },
+  "core_workload_by_mode": {
+    "local": {
+      "minute_samples": 60,
+      "trades": 36531,
+      "cycles": 1787,
+      "cpu_s": 84.866,
+      "rest_requests": 477
+    },
+    "mock": {
+      "minute_samples": 60,
+      "trades": 22022,
+      "cycles": 1788,
+      "cpu_s": 87.284,
+      "rest_requests": 478
+    }
+  },
+  "peak_rss_kib": 245576,
+  "database_bytes_start": 356352,
+  "database_bytes_end": 46559232,
+  "wal_bytes_end": 4367232,
+  "controlled_drills": {
+    "socket": {
+      "utc": 1797971809170,
+      "event": "controlled",
+      "kind": "socket",
+      "passed": true,
+      "seconds": 32.064,
+      "session": 2,
+      "repaired_windows": 8
+    },
+    "timeout": {
+      "utc": 1797971813523,
+      "event": "controlled",
+      "kind": "timeout",
+      "passed": true,
+      "fallback": "timeout",
+      "elapsed_ms": 2175.45,
+      "reacquired_snapshots": 0
+    },
+    "invalid": {
+      "utc": 1797971815989,
+      "event": "controlled",
+      "kind": "invalid",
+      "passed": true,
+      "fallback": "invalid_output",
+      "elapsed_ms": 350.987,
+      "reacquired_snapshots": 0
+    },
+    "service": {
+      "utc": 1797971818443,
+      "event": "controlled",
+      "kind": "service",
+      "passed": true,
+      "fallback": "provider_unavailable",
+      "elapsed_ms": 347.525,
+      "reacquired_snapshots": 0
+    },
+    "budget": {
+      "utc": 1797971820555,
+      "event": "controlled",
+      "kind": "budget",
+      "passed": true,
+      "fallback": "budget_exhausted",
+      "elapsed_ms": 24.774,
+      "reacquired_snapshots": 0
+    },
+    "restart": {
+      "utc": 1797971857452,
+      "event": "controlled",
+      "kind": "restart",
+      "passed": true,
+      "seconds": 35.96,
+      "fresh_process": true,
+      "request_recovered": true
+    }
+  },
+  "limits": [
+    "No real model calls or production server.",
+    "Paired clock intervals measure observed workload; different live market intensity and historical-job timing are confounders.",
+    "No physical Android install or background-device notification evidence."
+  ],
+  "replay_report_probes": 24,
+  "replay_numeric_metrics_per_provider": 1344,
+  "replay_cohort_checks_per_provider": 96,
+  "replay_cohort_nonzero_batches": {
+    "full": 0,
+    "train": 0,
+    "validation": 0,
+    "holdout": 0,
+    "rolling": 0
+  },
+  "request_recoveries": 60,
+  "report_parity_checks": 60
+}
+F{
+  "commit": "f3a76b63c9c6c2dba0bcb9d24108f91988282df7",
+  "source": "BingX public BTC-USDT",
+  "ai": "mock-only",
+  "raw_sha256": "e5c1bb2f4208bbd8f15dd8deabc3c4f12ed4c45dce41a138f69d36208f7764d3",
+  "start": 1797964575478,
+  "end": 1797971776462,
+  "seconds": 7201.602606331,
+  "minutes": 120,
+  "market_delta": {
+    "15m": 16304,
+    "1d": 16590,
+    "1h": 16539,
+    "1m": 16477,
+    "1w": 16610,
+    "30m": 16439,
+    "4h": 16569,
+    "5m": 15716,
+    "acks": 0,
+    "heartbeat": 1441,
+    "invalid": 29,
+    "limits": 11,
+    "rechecked": 0,
+    "requests": 955,
+    "rest_errors": 11,
+    "trades": 58553
+  },
+  "monitor_delta": {
+    "runs": 3575,
+    "success": 3575,
+    "failed": 0,
+    "monitor_signal": 120,
+    "strategy_ticket": 0
+  },
+  "task_statuses": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "assessment_delta": 120,
+  "quality_samples": {
+    "live": 116,
+    "limited": 4,
+    "gap": 1
+  },
+  "quality_pending_samples": 0,
+  "max_disputed": 0,
+  "duplicate_messages": 0,
+  "inbox_delta": 253,
+  "report_probe_outcomes": {
+    "local": 64,
+    "mock": 56
+  },
+  "report_fallbacks": {
+    "snapshot_expired": 4
+  },
+  "mock_jobs": 60,
+  "mock_successes": 56,
+  "cache_checks": 60,
+  "cache_reuse_rate": 1.0,
+  "mock_fallback_rate": 0.06666666666666667,
+  "duplicate_jobs": 0,
+  "mock_usage": 82,
+  "real_usage": 0,
+  "scope": "full_run",
+  "latencies": {
+    "local_fetch_ms": {
+      "n": 120,
+      "p50": 125.916,
+      "p95": 222.547,
+      "max": 629.492
+    },
+    "mock_e2e_ms": {
+      "n": 56,
+      "p50": 348.036,
+      "p95": 362.553,
+      "max": 366.694
+    },
+    "monitor_api_ms_by_mode": {
+      "local": {
+        "n": 60,
+        "p50": 5.428,
+        "p95": 6.445,
+        "max": 7.178
+      },
+      "mock": {
+        "n": 60,
+        "p50": 5.664,
+        "p95": 7.084,
+        "max": 169.256
+      }
+    }
+  },
+  "core_workload_by_mode": {
+    "local": {
+      "minute_samples": 60,
+      "trades": 36531,
+      "cycles": 1787,
+      "cpu_s": 84.866,
+      "rest_requests": 477
+    },
+    "mock": {
+      "minute_samples": 60,
+      "trades": 22022,
+      "cycles": 1788,
+      "cpu_s": 87.284,
+      "rest_requests": 478
+    }
+  },
+  "peak_rss_kib": 245576,
+  "database_bytes_start": 356352,
+  "database_bytes_end": 46559232,
+  "wal_bytes_end": 4367232,
+  "controlled_drills": {
+    "socket": {
+      "utc": 1797971809170,
+      "event": "controlled",
+      "kind": "socket",
+      "passed": true,
+      "seconds": 32.064,
+      "session": 2,
+      "repaired_windows": 8
+    },
+    "timeout": {
+      "utc": 1797971813523,
+      "event": "controlled",
+      "kind": "timeout",
+      "passed": true,
+      "fallback": "timeout",
+      "elapsed_ms": 2175.45,
+      "reacquired_snapshots": 0
+    },
+    "invalid": {
+      "utc": 1797971815989,
+      "event": "controlled",
+      "kind": "invalid",
+      "passed": true,
+      "fallback": "invalid_output",
+      "elapsed_ms": 350.987,
+      "reacquired_snapshots": 0
+    },
+    "service": {
+      "utc": 1797971818443,
+      "event": "controlled",
+      "kind": "service",
+      "passed": true,
+      "fallback": "provider_unavailable",
+      "elapsed_ms": 347.525,
+      "reacquired_snapshots": 0
+    },
+    "budget": {
+      "utc": 1797971820555,
+      "event": "controlled",
+      "kind": "budget",
+      "passed": true,
+      "fallback": "budget_exhausted",
+      "elapsed_ms": 24.774,
+      "reacquired_snapshots": 0
+    },
+    "restart": {
+      "utc": 1797971857452,
+      "event": "controlled",
+      "kind": "restart",
+      "passed": true,
+      "seconds": 35.96,
+      "fresh_process": true,
+      "request_recovered": true
+    }
+  },
+  "limits": [
+    "No real model calls or production server.",
+    "Paired clock intervals measure observed workload; different live market intensity and historical-job timing are confounders.",
+    "No physical Android install or background-device notification evidence."
+  ],
+  "replay_report_probes": 24,
+  "replay_numeric_metrics_per_provider": 1344,
+  "replay_cohort_checks_per_provider": 96,
+  "replay_cohort_nonzero_batches": {
+    "full": 0,
+    "train": 0,
+    "validation": 0,
+    "holdout": 0,
+    "rolling": 0
+  },
+  "request_recoveries": 60,
+  "report_parity_checks": 60
+}
+F{
+  "commit": "f3a76b63c9c6c2dba0bcb9d24108f91988282df7",
+  "source": "BingX public BTC-USDT",
+  "ai": "mock-only",
+  "raw_sha256": "e7104a20616baea656693fa6dc76889435c487368a7f899af7d0f3c2fb2b9daf",
+  "start": 1797964575478,
+  "end": 1797971776462,
+  "seconds": 7201.602606331,
+  "minutes": 120,
+  "market_delta": {
+    "15m": 16304,
+    "1d": 16590,
+    "1h": 16539,
+    "1m": 16477,
+    "1w": 16610,
+    "30m": 16439,
+    "4h": 16569,
+    "5m": 15716,
+    "acks": 0,
+    "heartbeat": 1441,
+    "invalid": 29,
+    "limits": 11,
+    "rechecked": 0,
+    "requests": 955,
+    "rest_errors": 11,
+    "trades": 58553
+  },
+  "monitor_delta": {
+    "runs": 3575,
+    "success": 3575,
+    "failed": 0,
+    "monitor_signal": 120,
+    "strategy_ticket": 0
+  },
+  "task_statuses": {
+    "已取消": 24,
+    "已失败": 24,
+    "已完成": 48
+  },
+  "assessment_delta": 120,
+  "quality_samples": {
+    "live": 116,
+    "limited": 4,
+    "gap": 1
+  },
+  "quality_pending_samples": 0,
+  "max_disputed": 0,
+  "duplicate_messages": 0,
+  "inbox_delta": 253,
+  "report_probe_outcomes": {
+    "local": 64,
+    "mock": 56
+  },
+  "report_fallbacks": {
+    "snapshot_expired": 4
+  },
+  "mock_jobs": 60,
+  "mock_successes": 56,
+  "cache_checks": 60,
+  "cache_reuse_rate": 1.0,
+  "mock_fallback_rate": 0.06666666666666667,
+  "duplicate_jobs": 0,
+  "mock_usage": 82,
+  "real_usage": 0,
+  "scope": "full_run",
+  "latencies": {
+    "local_fetch_ms": {
+      "n": 120,
+      "p50": 125.916,
+      "p95": 222.547,
+      "max": 629.492
+    },
+    "mock_e2e_ms": {
+      "n": 56,
+      "p50": 348.036,
+      "p95": 362.553,
+      "max": 366.694
+    },
+    "monitor_api_ms_by_mode": {
+      "local": {
+        "n": 60,
+        "p50": 5.428,
+        "p95": 6.445,
+        "max": 7.178
+      },
+      "mock": {
+        "n": 60,
+        "p50": 5.664,
+        "p95": 7.084,
+        "max": 169.256
+      }
+    }
+  },
+  "core_workload_by_mode": {
+    "local": {
+      "minute_samples": 60,
+      "trades": 36531,
+      "cycles": 1787,
+      "cpu_s": 84.866,
+      "rest_requests": 477
+    },
+    "mock": {
+      "minute_samples": 60,
+      "trades": 22022,
+      "cycles": 1788,
+      "cpu_s": 87.284,
+      "rest_requests": 478
+    }
+  },
+  "peak_rss_kib": 245576,
+  "database_bytes_start": 356352,
+  "database_bytes_end": 46559232,
+  "wal_bytes_end": 4367232,
+  "controlled_drills": {
+    "socket": {
+      "utc": 1797971809170,
+      "event": "controlled",
+      "kind": "socket",
+      "passed": true,
+      "seconds": 32.064,
+      "session": 2,
+      "repaired_windows": 8
+    },
+    "timeout": {
+      "utc": 1797971813523,
+      "event": "controlled",
+      "kind": "timeout",
+      "passed": true,
+      "fallback": "timeout",
+      "elapsed_ms": 2175.45,
+      "reacquired_snapshots": 0
+    },
+    "invalid": {
+      "utc": 1797971815989,
+      "event": "controlled",
+      "kind": "invalid",
+      "passed": true,
+      "fallback": "invalid_output",
+      "elapsed_ms": 350.987,
+      "reacquired_snapshots": 0
+    },
+    "service": {
+      "utc": 1797971818443,
+      "event": "controlled",
+      "kind": "service",
+      "passed": true,
+      "fallback": "provider_unavailable",
+      "elapsed_ms": 347.525,
+      "reacquired_snapshots": 0
+    },
+    "budget": {
+      "utc": 1797971820555,
+      "event": "controlled",
+      "kind": "budget",
+      "passed": true,
+      "fallback": "budget_exhausted",
+      "elapsed_ms": 24.774,
+      "reacquired_snapshots": 0
+    },
+    "restart": {
+      "utc": 1797971857452,
+      "event": "controlled",
+      "kind": "restart",
+      "passed": true,
+      "seconds": 35.96,
+      "fresh_process": true,
+      "request_recovered": true
+    }
+  },
+  "limits": [
+    "No real model calls or production server.",
+    "Paired clock intervals measure observed workload; different live market intensity and historical-job timing are confounders.",
+    "No physical Android install or background-device notification evidence."
+  ],
+  "replay_report_probes": 24,
+  "replay_numeric_metrics_per_provider": 1344,
+  "replay_cohort_checks_per_provider": 96,
+  "replay_cohort_nonzero_batches": {
+    "full": 0,
+    "train": 0,
+    "validation": 0,
+    "holdout": 0,
+    "rolling": 0
+  },
+  "request_recoveries": 60,
+  "report_parity_checks": 60
+}
+F....
+=================================== FAILURES ===================================
+__ test_complete_soak_verifier_rejects_actual_report_mutations[summary-count] __
+
+replay_copy = ([{'utc': 1797964535348, 'event': 'boot', 'commit': 'f3a76b63c9c6c2dba0bcb9d24108f91988282df7', 'sha': {'app/__init__....de': 'local', ...}, ...], PosixPath('<test-data>'))
+case = 'summary-count'
+
+    @pytest.mark.parametrize("case", AUDIT_FOUR_CORRUPTIONS)
+    def test_complete_soak_verifier_rejects_actual_report_mutations(replay_copy, case):
+        rows, file = replay_copy
+        report = next(row for row in rows if row["event"] == "replay_report")
+        pattern, replacement = AUDIT_FOUR_CORRUPTIONS[case]
+        for provider in ("local", "mock"):
+            column = f"metric_{provider}_text"
+            original = report[column]
+            report[column], changed = re.subn(pattern, replacement, original, count=1)
+            assert changed == 1 and original != report[column], case
+        # The pre-parsed summaries and detailed data stay as-is for summary cases:
+        # replacing visible text must not pass by checking only duplicate fields.
+        file.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+>       with pytest.raises(AssertionError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE AssertionError
+
+tests/test_phase7_audit4_regression.py:428: Failed
+_ test_complete_soak_verifier_rejects_actual_report_mutations[summary-zero-trade-win-rate] _
+
+replay_copy = ([{'utc': 1797964535348, 'event': 'boot', 'commit': 'f3a76b63c9c6c2dba0bcb9d24108f91988282df7', 'sha': {'app/__init__....de': 'local', ...}, ...], PosixPath('<test-data>'))
+case = 'summary-zero-trade-win-rate'
+
+    @pytest.mark.parametrize("case", AUDIT_FOUR_CORRUPTIONS)
+    def test_complete_soak_verifier_rejects_actual_report_mutations(replay_copy, case):
+        rows, file = replay_copy
+        report = next(row for row in rows if row["event"] == "replay_report")
+        pattern, replacement = AUDIT_FOUR_CORRUPTIONS[case]
+        for provider in ("local", "mock"):
+            column = f"metric_{provider}_text"
+            original = report[column]
+            report[column], changed = re.subn(pattern, replacement, original, count=1)
+            assert changed == 1 and original != report[column], case
+        # The pre-parsed summaries and detailed data stay as-is for summary cases:
+        # replacing visible text must not pass by checking only duplicate fields.
+        file.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+>       with pytest.raises(AssertionError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE AssertionError
+
+tests/test_phase7_audit4_regression.py:428: Failed
+_ test_complete_soak_verifier_rejects_actual_report_mutations[summary-time-span] _
+
+replay_copy = ([{'utc': 1797964535348, 'event': 'boot', 'commit': 'f3a76b63c9c6c2dba0bcb9d24108f91988282df7', 'sha': {'app/__init__....de': 'local', ...}, ...], PosixPath('<test-data>'))
+case = 'summary-time-span'
+
+    @pytest.mark.parametrize("case", AUDIT_FOUR_CORRUPTIONS)
+    def test_complete_soak_verifier_rejects_actual_report_mutations(replay_copy, case):
+        rows, file = replay_copy
+        report = next(row for row in rows if row["event"] == "replay_report")
+        pattern, replacement = AUDIT_FOUR_CORRUPTIONS[case]
+        for provider in ("local", "mock"):
+            column = f"metric_{provider}_text"
+            original = report[column]
+            report[column], changed = re.subn(pattern, replacement, original, count=1)
+            assert changed == 1 and original != report[column], case
+        # The pre-parsed summaries and detailed data stay as-is for summary cases:
+        # replacing visible text must not pass by checking only duplicate fields.
+        file.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+>       with pytest.raises(AssertionError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE AssertionError
+
+tests/test_phase7_audit4_regression.py:428: Failed
+=============================== warnings summary ===============================
+../../venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /tmp/p7audit4-metrics.bG2erW/venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-count]
+FAILED tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-zero-trade-win-rate]
+FAILED tests/test_phase7_audit4_regression.py::test_complete_soak_verifier_rejects_actual_report_mutations[summary-time-span]
+3 failed, 12 passed, 1 warning in 2.96s

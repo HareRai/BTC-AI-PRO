@@ -1,0 +1,63 @@
+{
+  "commit": "e72111637e59064c1aa74ee37010f8c10b501000",
+  "scope": "drills_only",
+  "ai": "mock-only",
+  "source": "BingX public BTC-USDT",
+  "real_usage": 0,
+  "replay_jobs": 0,
+  "raw_sha256": "a0c8f69a0164c81f125380d34a018d64342db248483895b7363853b4bd18dab0",
+  "controlled_drills": {
+    "socket": {
+      "utc": 1797900839053,
+      "event": "controlled",
+      "kind": "socket",
+      "passed": true,
+      "seconds": 30.064,
+      "session": 2,
+      "repaired_windows": 8
+    },
+    "timeout": {
+      "utc": 1797900843302,
+      "event": "controlled",
+      "kind": "timeout",
+      "passed": true,
+      "fallback": "timeout",
+      "elapsed_ms": 2155.019,
+      "reacquired_snapshots": 0
+    },
+    "invalid": {
+      "utc": 1797900846249,
+      "event": "controlled",
+      "kind": "invalid",
+      "passed": true,
+      "fallback": "invalid_output",
+      "elapsed_ms": 322.254,
+      "reacquired_snapshots": 0
+    },
+    "service": {
+      "utc": 1797900848680,
+      "event": "controlled",
+      "kind": "service",
+      "passed": true,
+      "fallback": "provider_unavailable",
+      "elapsed_ms": 321.337,
+      "reacquired_snapshots": 0
+    },
+    "budget": {
+      "utc": 1797900850807,
+      "event": "controlled",
+      "kind": "budget",
+      "passed": true,
+      "fallback": "budget_exhausted",
+      "elapsed_ms": 16.947,
+      "reacquired_snapshots": 0
+    },
+    "restart": {
+      "utc": 1797900885064,
+      "event": "controlled",
+      "kind": "restart",
+      "passed": true,
+      "seconds": 34.076
+    }
+  }
+}

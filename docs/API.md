@@ -151,3 +151,28 @@ research 默认启用独立账户和验证。split 可给两个 UTC 切分点，
 ```
 
 设备推送注册、注销及向外部地址发送均未开放。使用者更换设备时轮换专用凭据，不可多人共用。
+
+## 第七阶段只读分析与可选解释
+
+前缀 `/api/v1/ai`。与策略等私有接口共用设备 Bearer 和限流；POST ≤4096 字节。响应带 `version=0.7.0` 与 UTC 毫秒 `time`。不接受客户端 API Key、模型、URL、正文或风险/策略参数。
+
+安卓发送 `POST /reports` 时可附 `request_id`（64 位小写十六进制、设备生成的不透明标识），发送前先在对应配对设备的安全存储保存。使用相同的请求标识和快照只返回既有任务；请求标识若已绑定另一快照返回 409。配对凭据有效时可调用 `GET /jobs/by-request/{request_id}`，返回 `{job: null}`（尚未接受或绑定不可用）或普通任务对象。该查询始终只读，不触发模型，不会重提任务，也不使已过期的报告重新有效。映射与配对凭据绑定，随任务留存清理。取消、详情与历史仍按现有私有接口访问。旧客户端可以不发 `request_id`，适用原有行为。
+
+| 方法 | 路径 | 响应 |
+| --- | --- | --- |
+| GET | /status | Provider、模型/可用性、关闭/预算原因、缓存有效期、真实与模拟用量 |
+| GET | /local?backtest_id=（可选） | 基于现有行情和可选已完成历史研究的 `report` |
+| POST | /reports | `snapshot_id` 与可选 `request_id`，返回 `job`；预算/安全门槛失败返回本地降级结果 |
+| GET | /jobs/by-request/{request_id} | 查询受理映射，不调度任何模型 |
+| GET | /jobs/{id} | 作业状态、报告 ID（如有）、原因 |
+| POST | /jobs/{id}/cancel | 对在途作业取消本地展示；可能已计费的请求不声称免单 |
+| GET | /reports | `limit` 1–30；可选排他游标 `before`；返回 `items`、`next` |
+| GET | /reports/{id}?current=true（可选） | `report`；对当前阅读重查保护状态，有变化时标记过期 |
+
+403 凭据无效，404 资源不存在，409 数据不可用，413 请求过大，422 输入不符，429 限流，503 存储或本地生成繁忙。普通用户不获得付费授权，也不执行交易。见[报告契约](AI_REPORT_SCHEMA.md)。
+
+#### 回测验证结果的分段统计
+
+`GET /api/v1/backtests/{key}/validation` 的新研究结果中，`table.{train,validation,holdout}` 在原有起止、收益、交易数及回撤之外提供 `wins`、`win_rate`（0–1，零成交为 null）。`walk` 的测试窗口包含对应的 `wins`、`win_rate` 和 `drawdown`，顶层 `walk_wins` 与 `walk_win_rate` 汇总测试窗口成交。旧结果可没有新增字段；不以其他区间补值。AI 报告接口只解释同一持久化快照，旧结果保持不变。
+
+分析报告的历史模拟段继续按既有 `sections[].text` 返回；已选择完成回测时，附区间和逐项单位（USDT、比例、倍数）。`/backtests/{id}/validation` 的新结果按分段保留已计算的 `losses/payoff/fees/slippage/funding` 等。旧结果缺列为不可用，不回填原件。详见[指标矩阵](acceptance/PHASE_07_BACKTEST_MATRIX.md)。
