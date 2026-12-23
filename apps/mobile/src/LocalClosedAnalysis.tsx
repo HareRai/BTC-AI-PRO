@@ -33,7 +33,7 @@ export function LocalClosedAnalysis() {
       <Text style={{ color: colors.accent }}>{opened ? "关闭本地收盘观察" : "手机本地分析（真实收盘行情）"}</Text>
     </Pressable>
     {opened && focused && active && <>
-      <Text style={{ color: colors.warning, lineHeight: 24 }}>仅本地收盘条件观察；尚未开放真实策略单。实时价格由原主界面行情通道独立提供。</Text>
+      <Text style={{ color: colors.warning, lineHeight: 24 }}>本地收盘观察及前台实时准入核验；尚未开放真实策略单。实时价格由原主界面行情通道独立提供。</Text>
       <NativePane dark={colorScheme === "dark"} style={{ height: 680, width: "100%" }} />
     </>}
   </>;

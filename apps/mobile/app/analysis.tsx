@@ -38,7 +38,7 @@ export default function Screen() {
         <Text style={s.alert}>
           {fallback
             ? "项目后端暂不可用。当前仅显示 BingX 直连报价，暂停展示当前分析。"
-            : "直连模式的实时行情独立显示。完整策略单、回测和AI报告仍需项目后端；候选本地收盘观察可在下方打开。"}
+            : "直连模式的实时行情独立显示。完整策略单、回测和AI报告仍需项目后端；本地收盘观察及实时准入核验可在下方打开。"}
         </Text>
       ) : !r || !frame ? (
         <Text style={s.alert}>{error ?? "正在核对已收盘行情…"}</Text>
