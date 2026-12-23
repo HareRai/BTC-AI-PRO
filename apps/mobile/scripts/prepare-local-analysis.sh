@@ -7,15 +7,17 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$out"
 for file in lab.css lab.js lab.py closed_feed.py; do cp "$lab/assets/$file" "$out/$file"; done
+cp "$repo/tools/runtime-risk-proof/live-pane.js" "$out/live-pane.js"
 # No live quote JavaScript, network capability, or JS bridge in the local analysis pane.
 cat > "$out/index.html" <<'HTML'
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self';">
-<link rel="stylesheet" href="lab.css"><script src="pyodide.js" defer></script><script src="lab.js" defer></script>
+<link rel="stylesheet" href="lab.css"><script src="pyodide.js" defer></script><script src="lab.js" defer></script><script src="live-pane.js" defer></script>
 <title>手机本地收盘观察</title></head>
 <body><main><h2>策略条件观察</h2><pre id="strategy-observation" role="status">观望：尚未读取。策略单未开放。</pre>
 <h2>真实收盘 K 线</h2><p>公开行情由手机读取并核对，本页不发布策略单。</p><pre id="closed-feed" role="status">尚未读取</pre>
+<h2>实时准入核验（仅采集）</h2><pre id="live-diagnostic" role="status">未进行实时准入核验。</pre>
 <h2>本地引擎自检</h2><p>以下自检为明确标记的模拟数据，不是实时行情。</p>
 <button type="button" id="run" disabled>运行自检</button><pre id="status" role="status">正在加载本地引擎…</pre></main></body></html>
 HTML
@@ -23,7 +25,21 @@ cat >> "$out/lab.css" <<'CSS'
 html[data-theme="dark"] body { background:#111F30;color:#E2EAF6; }
 html[data-theme="dark"] button { background:#172E44;color:#75E9CB; }
 CSS
-python3 "$lab/pack.py" "$repo/backend" "$out/source-subset.json"
+python3 "$lab/pack.py" "$repo/backend" "$tmp/base-source.json"
+python3 "$repo/tools/runtime-risk-proof/prepare_live.py" "$repo/backend" "$tmp/base-source.json" "$out/source-subset.json"
+# Allow only the four exact bundled top-level modules added by the local proof.
+# Standalone lab is left unchanged.
+python3 - "$out/lab.js" <<'PY2'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+s=p.read_text()
+a='if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path)) throw Error("invalid module path");'
+b='if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path) && !["closed_feed.py","live_core.py","live_observation.py","live_replay.py"].includes(path)) throw Error("invalid module path");'
+assert s.count(a)==1
+s=s.replace(a,b).replace('python.FS.mkdirTree(path.slice(0,path.lastIndexOf("/")));','if (path.includes("/")) python.FS.mkdirTree(path.slice(0,path.lastIndexOf("/")));')
+p.write_text(s)
+PY2
 npm pack --cache "$tmp/npm-cache" --ignore-scripts --registry=https://registry.npmjs.org --pack-destination "$tmp" pyodide@314.0.8
 blob="$tmp/pyodide-314.0.8.tgz"
 actual="$(openssl dgst -sha512 -binary "$blob" | openssl base64 -A)"

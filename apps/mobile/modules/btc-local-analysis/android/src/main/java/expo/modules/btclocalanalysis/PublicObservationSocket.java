@@ -7,6 +7,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.CodingErrorAction;
 import java.nio.ByteBuffer;
+import java.util.HashSet;
+import java.util.Arrays;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -37,7 +40,9 @@ final class PublicObservationSocket implements AutoCloseable {
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
     private final LiveFrameBuffer buffer=new LiveFrameBuffer();
     private volatile long session;
-    private volatile boolean opened,closed;
+    private volatile boolean opened,closed,readyForReads;
+    private final Set<String> acknowledgements=new HashSet<>();
+    private boolean ping;
     private WebSocket socket;
     synchronized void start() {
         if(socket!=null || session!=0 || closed)throw new IllegalStateException("same-session only");
@@ -68,14 +73,30 @@ final class PublicObservationSocket implements AutoCloseable {
         // Callers wait for currentSession() rather than inventing an opened session.
     }
     long currentSession(){return opened&&!closed?session:0;}
-    private void record(WebSocket ws,String raw) {
+    boolean isClosed(){return closed;}
+    boolean readyForReads(){return currentSession()!=0&&readyForReads;}
+    private synchronized void record(WebSocket ws,String raw) {
         long id=currentSession();
         if(id==0 || !buffer.append(id,System.currentTimeMillis(),SystemClock.elapsedRealtime(),raw)){
             close();return;
         }
         // Native reply is recorded in the raw trace for later Python replay;
         // no incoming market field is trusted here.
-        if("Ping".equals(raw) && !ws.send("Pong"))close();
+        if("Ping".equals(raw)){
+            if(!ws.send("Pong")){close();return;}
+            ping=true;
+        } else {
+            try {
+                JSONObject obj=new JSONObject(raw);
+                Object code=obj.opt("code"),value=obj.opt("id"),data=obj.opt("data");
+                if(Integer.valueOf(0).equals(code)&&value instanceof String&&
+                    Arrays.asList(TOPICS).contains(value)&&(data==null||data==JSONObject.NULL||
+                    (data instanceof org.json.JSONArray&&((org.json.JSONArray)data).length()==0))){
+                    if(!acknowledgements.add((String)value)){close();return;}
+                }
+            } catch(Exception ignored){ /* original parser will reject invalid evidence */ }
+        }
+        readyForReads=ping&&acknowledgements.size()==TOPICS.length;
     }
     LiveFrameBuffer.Snapshot snapshot(long expected) {
         if(expected==0 || expected!=currentSession())return null;

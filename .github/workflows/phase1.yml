@@ -99,6 +99,10 @@ jobs:
       - run: npm test
       - run: npm audit --audit-level=moderate
       - run: npx expo install --check
+      - name: Bundled local analysis and captured live evidence (synthetic)
+        run: |
+          bash scripts/prepare-local-analysis.sh
+          bash scripts/verify-local-analysis.sh
       - run: npx expo prebuild -p android --no-install
       - run: npm run export:android -- --max-workers 2
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5

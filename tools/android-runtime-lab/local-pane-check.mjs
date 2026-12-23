@@ -82,6 +82,28 @@ try {
   await evaluate('window.cancelClosedFeed();document.documentElement.dataset.theme="dark"');
   assert.match(await evaluate('document.querySelector("#closed-feed").textContent'),/已失效/);
   assert.equal(await evaluate('getComputedStyle(document.body).backgroundColor'),"rgb(17, 31, 48)");
+  if(process.argv[4]){
+    const live=JSON.parse(await (await import("node:fs/promises")).readFile(process.argv[4],"utf8"));
+    async function loadLive(f,omit=false){
+      await evaluate(`Date.now=()=>${f.packet.wall};window.beginClosedFeed(42);window.beginLiveEvidence(42)`);
+      for(const [period,rows] of Object.entries(f.periods))
+        await evaluate(`window.pushClosedFeed(42,${JSON.stringify(period)},${JSON.stringify(JSON.stringify(rows))},"")`);
+      const encoded=Buffer.from(JSON.stringify(f.packet),"utf8").toString("base64");
+      // Deliberately exercise multiple chunks like the Android adapter.
+      const chunks=encoded.match(/.{1,128}/g);
+      for(let i=0;i<chunks.length-(omit?1:0);i++)
+        await evaluate(`window.pushLiveEvidenceChunk(42,${i},${chunks.length},${JSON.stringify(chunks[i])})`);
+      await evaluate("window.finishLiveEvidence(42)");
+      return await evaluate('document.querySelector("#live-diagnostic").textContent');
+    }
+    assert.match(await loadLive(live),/采集时准入通过/);
+    const bad=structuredClone(live);bad.packet.frames.pop();
+    assert.match(await loadLive(bad),/实时准入未通过/);
+    assert.match(await loadLive(live,true),/证据不完整/);
+    await evaluate('window.cancelClosedFeed()');
+    assert.match(await evaluate('document.querySelector("#live-diagnostic").textContent'),/未进行/);
+    console.log("Native-shaped replay in bundled browser: complete recording passes; missing WS period, missing chunk, cancellation blocked. No strategy publication.");
+  }
   console.log("Integrated pane: no second ticker, 8 synthetic closed periods, six-family observation only, cancellation clears, dark theme applied.");
 } finally {
   ws?.close();

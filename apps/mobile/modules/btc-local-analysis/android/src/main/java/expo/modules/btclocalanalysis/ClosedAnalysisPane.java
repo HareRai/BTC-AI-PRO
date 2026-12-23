@@ -2,6 +2,8 @@ package expo.modules.btclocalanalysis;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -32,7 +34,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private static final String[] PERIODS = {"1w","1d","4h","1h","30m","15m","5m","1m"};
     private static final long[] PERIOD_MS = {604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L,60000L};
     private static final Set<String> FILES = new HashSet<>(Arrays.asList(
-        "index.html","lab.css","lab.js","lab.py","closed_feed.py","source-subset.json",
+        "index.html","lab.css","lab.js","live-pane.js","lab.py","closed_feed.py","source-subset.json",
         "pyodide.js","pyodide.asm.mjs","pyodide.asm.wasm","python_stdlib.zip","pyodide-lock.json"));
     private static final AtomicBoolean OWNER = new AtomicBoolean(false);
     private static long lastStart = -60000;
@@ -45,7 +47,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
-    private final Button refresh;
+    private final Button refresh, liveRefresh;
+    private volatile PublicObservationSocket liveSocket;
     private final TextView status;
     private boolean dark, ready;
     private volatile int generation;
@@ -59,15 +62,20 @@ public final class ClosedAnalysisPane extends LinearLayout {
         refresh = new Button(context);
         refresh.setText("读取真实收盘 K 线");
         refresh.setEnabled(false);
-        refresh.setOnClickListener(v -> poll());
+        refresh.setOnClickListener(v -> poll(false));
+        liveRefresh=new Button(context);
+        liveRefresh.setText("实时行情准入核验（不发布）");
+        liveRefresh.setEnabled(false);
+        liveRefresh.setOnClickListener(v -> poll(true));
         addView(refresh,new LayoutParams(-1,-2));
+        addView(liveRefresh,new LayoutParams(-1,-2));
         addView(status,new LayoutParams(-1,-2));
     }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         executor=Executors.newSingleThreadExecutor();
-        ready=false;refresh.setEnabled(false);
+        ready=false;enable(false);
         web=new WebView(getContext());
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -79,7 +87,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             @Override public void onPageFinished(WebView v,String url) {
                 if(web!=v || !ENTRY.equals(url))return;
                 applyTheme();
-                ready=true;refresh.setEnabled(true);
+                ready=true;enable(true);
                 status.setText("本地观察，需等待行情核对。不会生成真实策略单。");
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request) {
@@ -99,7 +107,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
-        generation++;ready=false;refresh.setEnabled(false);
+        generation++;closeLive();ready=false;enable(false);
         // shutdown (not shutdownNow): a claimed job which has not started yet
         // must still run its finally and release the process-wide owner.
         if(executor!=null){executor.shutdown();executor=null;}
@@ -111,11 +119,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if(visibility!=VISIBLE) {
-            generation++;
+            generation++;closeLive();
             send("window.cancelClosedFeed?.()");
-            if(refresh!=null)refresh.setEnabled(false);
+            if(refresh!=null&&liveRefresh!=null)enable(false);
             if(status!=null)status.setText("页面不可见，已清除分析结果。");
-        } else if(refresh!=null) refresh.setEnabled(ready);
+        } else if(refresh!=null&&liveRefresh!=null) enable(ready);
     }
     public void setDark(boolean value) {
         dark=value;
@@ -138,19 +146,50 @@ public final class ClosedAnalysisPane extends LinearLayout {
         return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
     }
 
-    private void poll(){
+    private void enable(boolean value){refresh.setEnabled(value);liveRefresh.setEnabled(value);}
+    private void closeLive(){PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
+    private static String encode(LiveFrameBuffer.Snapshot snapshot) throws org.json.JSONException {
+        JSONArray frames=new JSONArray();
+        for(LiveFrameBuffer.Frame f:snapshot.frames)
+            frames.put(new JSONObject().put("wall",f.wall).put("elapsed",f.elapsed).put("raw",f.raw));
+        JSONObject packet=new JSONObject().put("session",snapshot.session).put("startWall",snapshot.startWall)
+            .put("startElapsed",snapshot.startElapsed).put("wall",snapshot.wall).put("elapsed",snapshot.elapsed)
+            .put("frames",frames);
+        byte[] bytes=packet.toString().getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>12*1024*1024)throw new IllegalArgumentException("采集证据过大");
+        return Base64.encodeToString(bytes,Base64.NO_WRAP);
+    }
+    private void poll(boolean live){
         final ExecutorService pool=executor;
         final long start=SystemClock.elapsedRealtime();
         if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         if(!claim(start)){status.setText("已有读取任务、尚未达到60秒间隔或限流冷却中。");return;}
         final int id=generation, run=++job;
-        refresh.setEnabled(false);
-        status.setText("正在核对八周期，每个周期读取两次（约40秒起）。");
+        enable(false);
+        status.setText(live?"正在连接策略行情九频道，随后核对八周期。":"正在核对八周期，每个周期读取两次（约40秒起）。");
         send("window.beginClosedFeed?.("+run+")");
+        if(live)send("window.beginLiveEvidence?.("+run+")");
         try{
             pool.execute(()->{
                 boolean complete=false;
+                PublicObservationSocket observer=null;
+                String livePacket=null;
+                String liveReason="实时连接或证据未就绪";
                 try {
+                    if(live){
+                        observer=new PublicObservationSocket();
+                        liveSocket=observer;
+                        if(id!=generation)return;
+                        observer.start();
+                        while(id==generation&&!observer.readyForReads()&&SystemClock.elapsedRealtime()-start<25000){
+                            if(observer.isClosed())break;
+                            Thread.sleep(100);
+                        }
+                        if(!observer.readyForReads()||id!=generation){
+                            liveReason="九频道或心跳未确认";return;
+                        }
+                    }
+                    final PublicObservationSocket transport=observer;
                     ClosedPairPolicy sampler=new ClosedPairPolicy(new ClosedPairPolicy.Clock(){
                         public long wall(){return System.currentTimeMillis();}
                         public long elapsed(){return SystemClock.elapsedRealtime();}
@@ -158,20 +197,22 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     },start+95000L);
                     ClosedPairPolicy.Reason stopped=null;
                     for(int i=0;i<PERIODS.length;i++){
-                        if(id!=generation)return;
+                        if(id!=generation||(live&&transport.currentSession()==0))return;
                         String period=PERIODS[i];long step=PERIOD_MS[i];
                         long offset="1w".equals(period)?345600000L:0L;
                         JSONArray pair=new JSONArray();
                         ClosedPairPolicy.Reason reason=stopped;
                         if(reason==null){
                             ClosedPairPolicy.Result<JSONObject> read=sampler.read(period,step,offset,
-                                ClosedBarReader::readCandles,()->id==generation);
+                                ClosedBarReader::readCandles,()->id==generation&&(!live||transport.currentSession()!=0));
                             reason=read.reason;
                             if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
                             if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
                                 pauseAfterRateLimit(SystemClock.elapsedRealtime());
                                 stopped=reason;
+                                if(live){liveReason=reason.label;return;}
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
+                            if(live&&reason!=null){liveReason=reason.label;return;}
                             for(JSONObject row:read.pages)pair.put(row);
                         }
                         final int done=i+1;final String packet=pair.toString();
@@ -183,21 +224,41 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         });
                     }
                     complete=id==generation;
+                    if(live&&complete){
+                        LiveFrameBuffer.Snapshot snapshot=observer.snapshot(observer.currentSession());
+                        if(snapshot!=null)livePacket=encode(snapshot);
+                        else liveReason="实时会话中断或采集超时";
+                    }
                 } catch(InterruptedException e){Thread.currentThread().interrupt();}
+                catch(Exception e){liveReason="实时证据读取异常";}
                 finally {
+                    if(observer!=null)observer.close();
+                    liveSocket=null;
                     OWNER.set(false);
                     final boolean finished=complete;
+                    final String captured=livePacket,reason=liveReason;
                     final long at=System.currentTimeMillis();
                     ui.post(()->{
                         if(id!=generation||web==null)return;
-                        refresh.setEnabled(ready);
+                        enable(ready);
+                        if(live){
+                            if(captured==null)send("window.failLiveEvidence?.("+run+","+JSONObject.quote(reason)+")");
+                            else {
+                                int count=(captured.length()+32767)/32768;
+                                for(int n=0;n<count;n++){
+                                    String chunk=captured.substring(n*32768,Math.min(captured.length(),(n+1)*32768));
+                                    send("window.pushLiveEvidenceChunk?.("+run+","+n+","+count+","+JSONObject.quote(chunk)+")");
+                                }
+                                send("window.finishLiveEvidence?.("+run+")");
+                            }
+                        }
                         if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
                             status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
-                        else {send("window.cancelClosedFeed?.()");
-                            status.setText("读取已中断，请重试。");}
+                        else {if(!live)send("window.cancelClosedFeed?.()");
+                            status.setText(live?"实时核验未通过，未生成策略单。":"读取已中断，请重试。");}
                     });
                 }
             });
-        }catch(RuntimeException e){OWNER.set(false);refresh.setEnabled(ready);status.setText("本地读取任务未能启动。");}
+        }catch(RuntimeException e){OWNER.set(false);enable(ready);status.setText("本地读取任务未能启动。");}
     }
 }

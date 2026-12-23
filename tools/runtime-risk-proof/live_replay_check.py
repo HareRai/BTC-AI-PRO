@@ -1,0 +1,56 @@
+"""Native-shaped recording mutations. All frames and candles simulated."""
+import copy
+import json
+from app.market import STEPS
+import live_core as core
+from live_check import AT,clock,fresh_pair,kline,trade
+from live_replay import check_live_recording
+
+def fixture():
+    clock[0]=AT
+    start=AT-9000
+    mono=100000
+    frames=[]
+    def frame(wall,raw):
+        frames.append(dict(wall=wall,elapsed=mono+wall-start,raw=raw))
+    for topic in core.TOPICS:
+        frame(AT-8500,json.dumps(dict(code=0,id=topic)))
+    frame(AT-8000,"Ping")
+    frame(AT,trade())
+    for period in STEPS:
+        frame(AT,kline(period))
+    packet=dict(session=1,startWall=start,startElapsed=mono,wall=AT,elapsed=mono+9000,frames=frames)
+    return packet,{p:fresh_pair(p) for p in STEPS}
+
+
+def check():
+    packet,pairs=fixture()
+    good=check_live_recording(packet,pairs)
+    assert good["ready"] and not good["publish"] and good["subscriptions"]==9 and good["periods"]==8,good
+    mutations={
+        "missing ack":lambda p,r:p["frames"].pop(0),
+        "missing heartbeat":lambda p,r:p["frames"].pop(9),
+        "epoch adjusted":lambda p,r:p.update(wall=AT+1000),
+        "message out of order":lambda p,r:p["frames"][-1].update(wall=AT-1),
+        "wrong session":lambda p,r:p.update(session=0),
+        "early REST":lambda p,r:r["1m"][0].update(requested=AT-8800),
+        "missing second pair":lambda p,r:r["1m"].pop(),
+        "bad OHLC":lambda p,r:r["1m"][1]["rows"][-1].update(volume="99"),
+        "future trade":lambda p,r:p["frames"][10].update(raw=trade(AT+1)),
+        "stale trade":lambda p,r:p["frames"][10].update(raw=trade(AT-10001)),
+        "missing WS period":lambda p,r:p["frames"].pop(),
+        "expired acquisition":lambda p,r:p.update(wall=AT+90000,elapsed=p["elapsed"]+90000),
+    }
+    results={"valid":good}
+    for name,change in mutations.items():
+        p,r=copy.deepcopy(packet),copy.deepcopy(pairs)
+        change(p,r)
+        out=check_live_recording(p,r)
+        assert not out["ready"] and not out["publish"],(name,out)
+        results[name]=out
+    print(json.dumps(results,ensure_ascii=False))
+    return results
+
+
+if __name__=="__main__":
+    check()

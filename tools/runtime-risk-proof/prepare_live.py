@@ -33,4 +33,5 @@ sources["live_core.py"] = (
 )
 sources["closed_feed.py"] = (Path(__file__).parent.parent/"android-runtime-lab/assets/closed_feed.py").read_text()
 sources["live_observation.py"] = (Path(__file__).parent/"live_observation.py").read_text()
+sources["live_replay.py"] = (Path(__file__).parent/"live_replay.py").read_text()
 output.write_text(json.dumps(sources,ensure_ascii=False))
