@@ -63,6 +63,9 @@ jobs:
         run: |
           PYTHONPATH=. python tests/check_phase4_guards.py
           pytest -v tests/test_strategy.py tests/test_analysis.py
+      - name: Native foreground strategy journal and observation guards (synthetic)
+        working-directory: .
+        run: bash tools/runtime-risk-proof/check-native.sh
       - name: Reject sensitive file paths
         working-directory: .
         run: |

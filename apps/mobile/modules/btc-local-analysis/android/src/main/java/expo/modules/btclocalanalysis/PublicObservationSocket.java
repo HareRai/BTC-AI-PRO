@@ -1,0 +1,114 @@
+package expo.modules.btclocalanalysis;
+
+import android.os.SystemClock;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.charset.CodingErrorAction;
+import java.nio.ByteBuffer;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPInputStream;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
+import org.json.JSONObject;
+
+/**
+ * Foreground-only bounded public strategy evidence transport. This is separate
+ * from the existing React Native quote feed and never paints a ticker, polls
+ * in the background, creates notifications or sends trades. Currently not
+ * instantiated by any shipped screen. Raw events still require original Python
+ * collector/REST validation and complete risk/journal integration.
+ */
+final class PublicObservationSocket implements AutoCloseable {
+    static final String URL="wss://open-api-swap.bingx.com/swap-market";
+    static final String[] TOPICS={"BTC-USDT@trade","BTC-USDT@kline_1m","BTC-USDT@kline_5m",
+        "BTC-USDT@kline_15m","BTC-USDT@kline_30m","BTC-USDT@kline_1h","BTC-USDT@kline_4h",
+        "BTC-USDT@kline_1d","BTC-USDT@kline_1w"};
+    private final OkHttpClient client=new OkHttpClient.Builder()
+        .connectTimeout(10,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).build();
+    private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
+    private final LiveFrameBuffer buffer=new LiveFrameBuffer();
+    private volatile long session;
+    private volatile boolean opened,closed;
+    private WebSocket socket;
+    synchronized void start() {
+        if(socket!=null || session!=0 || closed)throw new IllegalStateException("same-session only");
+        socket=client.newWebSocket(new Request.Builder().url(URL).build(),new WebSocketListener(){
+            @Override public void onOpen(WebSocket ws,Response response) {
+                synchronized(PublicObservationSocket.this){
+                    if(closed){ws.cancel();return;}
+                    session=buffer.begin(System.currentTimeMillis(),SystemClock.elapsedRealtime());
+                    for(String topic:TOPICS){
+                        try {
+                            String msg=new JSONObject().put("id",topic).put("dataType",topic).put("reqType","sub").toString();
+                            if(!ws.send(msg)){close();return;}
+                        }catch(Exception e){close();return;}
+                    }
+                    opened=true;
+                }
+            }
+            @Override public void onMessage(WebSocket ws,String text){record(ws,text);}
+            @Override public void onMessage(WebSocket ws,ByteString bytes){
+                try{record(ws,decode(bytes));}catch(IOException | RuntimeException e){close();}
+            }
+            @Override public void onFailure(WebSocket ws,Throwable t,Response r){close();}
+            @Override public void onClosing(WebSocket ws,int code,String reason){close();}
+            @Override public void onClosed(WebSocket ws,int code,String reason){close();}
+        });
+        // Bound the entire attempt including connection setup, not just WS time.
+        timer.schedule(this::close,LiveFrameBuffer.DURATION_MS,TimeUnit.MILLISECONDS);
+        // Callers wait for currentSession() rather than inventing an opened session.
+    }
+    long currentSession(){return opened&&!closed?session:0;}
+    private void record(WebSocket ws,String raw) {
+        long id=currentSession();
+        if(id==0 || !buffer.append(id,System.currentTimeMillis(),SystemClock.elapsedRealtime(),raw)){
+            close();return;
+        }
+        // Native reply is recorded in the raw trace for later Python replay;
+        // no incoming market field is trusted here.
+        if("Ping".equals(raw) && !ws.send("Pong"))close();
+    }
+    LiveFrameBuffer.Snapshot snapshot(long expected) {
+        if(expected==0 || expected!=currentSession())return null;
+        LiveFrameBuffer.Snapshot value=buffer.snapshot(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
+        if(value==null)close();
+        return value;
+    }
+    @Override public synchronized void close(){
+        if(closed)return;
+        closed=true;opened=false;buffer.invalidate(session);
+        if(socket!=null)socket.cancel();
+        timer.shutdownNow();
+        client.dispatcher().cancelAll();
+        client.connectionPool().evictAll();
+        client.dispatcher().executorService().shutdown();
+    }
+    private static String utf8(byte[] bytes)throws IOException{
+        return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+    }
+    static String decode(ByteString message)throws IOException{
+        if(message.size()>LiveFrameBuffer.MAX_FRAME_BYTES)throw new IOException("oversize");
+        byte[] bytes=message.toByteArray();
+        if(bytes.length<2 || (bytes[0]&255)!=31 || (bytes[1]&255)!=139)
+            return utf8(bytes);
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(GZIPInputStream in=new GZIPInputStream(new ByteArrayInputStream(bytes))){
+            byte[] chunk=new byte[4096];int n;
+            while((n=in.read(chunk))!=-1){
+                if(out.size()+n>LiveFrameBuffer.MAX_FRAME_BYTES)throw new IOException("oversize");
+                out.write(chunk,0,n);
+            }
+        }
+        return utf8(out.toByteArray());
+    }
+}

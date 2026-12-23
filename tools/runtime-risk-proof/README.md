@@ -63,3 +63,11 @@ confirmed records, checks the original strategy admission and risk inputs,
 and rechecks observations after computation. No strategy card is returned.
 `shadow_check.py` / `run_shadow.mjs` compare nine simulated chain and race
 scenarios. See [verification notes](../../docs/acceptance/evidence/v08/mobile-shadow-chain.md).
+
+## Native journal and foreground transport prototype
+
+The Android module now contains a not-yet-connected private SQLite journal,
+cumulative Java publication gate, bounded raw WSS buffer and foreground-only
+socket. No screen creates the classes. `check-native.sh` runs original
+repository-to-Java gate parity and raw-buffer tests, plus original-schema host
+SQLite transaction and restart checks. See [verification notes](../../docs/acceptance/evidence/v08/mobile-native-journal.md).
