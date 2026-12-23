@@ -1,0 +1,37 @@
+# WebAssembly strategy and risk feasibility proof
+
+**Not application runtime code and not live signal validation.** This proof
+runs the existing six strategy families, risk calculation, independent
+publication validator and lifecycle functions unchanged. Fixtures come only
+from the pre-existing synthetic strategy test suite. No account, live market
+connection, orders, storage publication or credential access is involved.
+
+The Node/Pyodide experiment uses separately pinned Pyodide 314.0.8, whose
+distribution provides Pydantic 2.12.5 and pydantic-core 2.41.5. The backend
+uses Pydantic 2.14.4 and pydantic-core 2.50.5. This proves tested behavior,
+not general version equivalence or mobile-runtime compatibility. This proof
+does not change or authorize changing the backend dependency lock.
+
+Run from a checkout:
+
+1. Set up the repository's existing backend development environment.
+2. From repository root, run
+   `python tools/android-runtime-lab/pack.py backend /tmp/risk-subset.json`.
+3. From backend/ with the locked environment, run
+   `PYTHONPATH=.:tests python ../tools/runtime-risk-proof/prepare.py /tmp/risk-out /tmp/risk-subset.json`.
+4. Copy `run.mjs` and `probe.py` into a fresh experiment directory; install
+   exactly `pyodide@314.0.8` there (no lifecycle scripts); run
+   `node run.mjs /tmp/risk-out`. Its normal package loader can acquire
+   the pinned distribution wheels if necessary.
+
+Initial isolated verification: 12 synthetic direction/strategy cases
+matched all plan values and lifecycle outcomes, 216 risk/publication guard
+rejections matched, and 434 profile validation cases matched. All tests
+compare two executions of the same original functions on byte-for-byte
+equivalent JSON inputs; they do not establish trading effectiveness.
+
+Real phone snapshots currently prove only local eight-period K-line
+analysis. Full continuous public WS state, synchronized closed candles,
+verified funding/contract inputs, original risk and immutable ticket gates,
+recovery/expiry behavior and version/dependency audit must be completed
+before enabling a real strategy plan on an Android build.

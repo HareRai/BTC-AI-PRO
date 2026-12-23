@@ -1,0 +1,4 @@
+Loading annotated-types, pydantic, pydantic_core, typing-extensions, typing-inspection
+Loaded annotated-types, pydantic, pydantic_core, typing-extensions, typing-inspection
+Experimental WASM validation dependency: 2.12.5
+Exact synthetic parity: 12 plans, 216 rejections; 434 profile cases. No live publication.
