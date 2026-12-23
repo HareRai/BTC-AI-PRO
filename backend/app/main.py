@@ -5,7 +5,7 @@ import time
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -21,6 +21,8 @@ from .monitor.service import Monitor
 from .routes import router
 from .storage import database, record
 from .strategy.api import router as strategy_router
+
+VERSION = "1.0.0-rc.1"
 
 
 def now() -> int:
@@ -101,12 +103,12 @@ def create_app(feed: Feed | None = None) -> FastAPI:
             raise HTTPException(503, x["state"], headers={"Cache-Control": "no-store"})
         return Ticker(**(quote(x["data"], now()) | {"received": x["received"]}))
 
-    api = FastAPI(title="BTC AI Pro", version="0.7.0", lifespan=lifespan)
+    api = FastAPI(title="BTC AI Pro", version=VERSION, lifespan=lifespan)
 
     @api.get("/health")
     def health(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "up", "version": "0.7.0"}
+        return {"status": "up", "version": VERSION}
 
     @api.get("/ready")
     def ready(response: Response):
@@ -117,6 +119,35 @@ def create_app(feed: Feed | None = None) -> FastAPI:
     def ticker(response: Response) -> Ticker:
         response.headers["Cache-Control"] = "no-store"
         return active()
+
+    # All subscribers share the current validated quote, never a new BingX subscription.
+    market_sockets = asyncio.Semaphore(8)
+
+    @api.websocket("/api/v1/market/ws")
+    async def market_stream(socket: WebSocket):
+        if market_sockets.locked():
+            await socket.close(code=1013)
+            return
+        async with market_sockets:
+            await socket.accept()
+            try:
+                while True:
+                    try:
+                        value = active()
+                        await socket.send_json({"status": "live", "ticker": value.model_dump()})
+                    except HTTPException as exc:
+                        reason = "stale" if exc.detail == "stale" else "not_ready"
+                        await socket.send_json({"status": "unavailable", "reason": reason})
+                    try:
+                        event = await asyncio.wait_for(socket.receive(), 2)
+                    except TimeoutError:
+                        continue
+                    if event["type"] == "websocket.disconnect":
+                        return
+                    await socket.close(code=1008)  # server-to-client feed only
+                    return
+            except WebSocketDisconnect:
+                return
 
     @api.middleware("http")
     async def no_cache(request, call_next):

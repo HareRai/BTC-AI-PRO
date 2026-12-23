@@ -1,0 +1,38 @@
+# For a private network only. Never publish the hostname without separate approval.
+# Set all four variables in the proxy's private config. Certificate must be trusted by Android.
+{
+	auto_https disable_redirects
+	servers {
+		timeouts {
+			read_header 5s
+			read_body 15s
+			idle 30s
+		}
+		max_header_size 16KB
+	}
+}
+
+https://{$BTC_TLS_HOST} {
+	bind {$BTC_TLS_BIND:127.0.0.1}
+	tls {$BTC_TLS_CERT_FILE} {$BTC_TLS_KEY_FILE}
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Cache-Control "no-store"
+	}
+	@allowed path /health /ready /api/v1/*
+	handle @allowed {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy 127.0.0.1:8000 {
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 20s
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

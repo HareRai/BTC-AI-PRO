@@ -1,0 +1,32 @@
+[Unit]
+Description=BTC AI Pro private backend and server-side monitor
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=btc-ai-pro
+Group=btc-ai-pro
+WorkingDirectory=/opt/btc-ai-pro/current/backend
+EnvironmentFile=/etc/btc-ai-pro/runtime.env
+ExecStart=/opt/btc-ai-pro/current/.venv/bin/python -m app.deployment
+StateDirectory=btc-ai-pro
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
