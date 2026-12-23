@@ -6,11 +6,13 @@ import { AiSettings } from "./AiPanel";
 import { Brief, RiskForm } from "./StrategyPanel";
 import { Chart } from "./Chart";
 import { request, labels } from "./market";
-import { useEffect, useState, useContext, type ReactNode } from "react";
+import { useEffect, useState, useContext, useRef, type ReactNode } from "react";
 import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Feather from "@expo/vector-icons/Feather";
+import Constants from "expo-constants";
 import { Feed, direct } from "./feed";
+import { probeBackend, type PriceSnapshot } from "./connection";
 
 const mint = "#75E9CB",
   white = "#F1F6FC",
@@ -33,7 +35,7 @@ export function Page({
           <Text style={s.brand}>
             BTC <Text style={{ color: mint }}>AI PRO</Text>
           </Text>
-          <Text style={s.note}>v0.7.0</Text>
+          <Text style={s.note}>v{Constants.expoConfig?.version ?? "—"}</Text>
         </View>
         <Text style={s.title}>{title}</Text>
         {children}
@@ -51,8 +53,19 @@ function Row({ label, value }: { label: string; value: string }) {
     </View>
   );
 }
+function backendStatus({ mode, tick, backendIssue }: PriceSnapshot) {
+  return mode === "direct"
+    ? "未配置 · 直连模式"
+    : mode === "fallback"
+      ? "不可用 · " + (backendIssue ?? "后台监控状态未知")
+      : tick
+        ? "行情已就绪"
+        : "检查中";
+}
 export function QuotePage({ market = false }: { market?: boolean }) {
-  const { tick, error, clock, lag, health } = useContext(Feed);
+  const snapshot = useContext(Feed);
+  const { tick, error, clock, lag, mode } = snapshot;
+  const fallback = mode === "fallback";
   const color = tick ? mint : error ? amber : muted;
   return (
     <Page title={market ? "行情详情" : "市场概览"}>
@@ -63,7 +76,7 @@ export function QuotePage({ market = false }: { market?: boolean }) {
             <Text style={s.bold}>BTC / USDT</Text>
           </View>
           <Text style={{ color }}>
-            ● {tick ? "已连接" : error ? "暂不可用" : "连接中"}
+            ● {tick ? (fallback ? "直连备用" : "已连接") : error ? "暂不可用" : "连接中"}
           </Text>
         </View>
         <Text style={[s.note, { marginTop: 26 }]}>
@@ -83,9 +96,11 @@ export function QuotePage({ market = false }: { market?: boolean }) {
           </Text>
         )}
       </View>
-      {direct ? (
+      {mode !== "backend" ? (
         <Text style={s.note}>
-          直连仅提供最新成交价。综合行情与 K 线需配置 HTTPS 后端。
+          {fallback
+            ? "项目后端暂不可用。备用直连仅显示最新成交价，不代表后端监控仍在运行。"
+            : "直连仅提供最新成交价。综合行情与 K 线需配置 HTTPS 后端。"}
         </Text>
       ) : market ? (
         <Chart />
@@ -102,11 +117,11 @@ export function QuotePage({ market = false }: { market?: boolean }) {
         </Text>
         <Row
           label="行情来源"
-          value={direct ? "BingX 公开接口" : "BingX · 项目后端"}
+          value={mode === "backend" ? "BingX · 项目后端" : "BingX 公开接口"}
         />
         <Row
           label="后端状态"
-          value={direct ? "未配置 · 直连模式" : (health ?? "检查中")}
+          value={backendStatus(snapshot)}
         />
         <Row
           label="数据时间"
@@ -120,7 +135,14 @@ export function QuotePage({ market = false }: { market?: boolean }) {
               : "—"
           }
         />
-        <Row label="请求耗时" value={lag === undefined ? "—" : lag + " ms"} />
+        <Row label="报价传输" value={snapshot.transport ?? "—"} />
+        {mode === "backend" && snapshot.stream && (
+          <Row
+            label="WSS 状态"
+            value={snapshot.stream === "live" ? "正常" : snapshot.stream === "connecting" ? "连接中 · REST 可用" : "暂不可用 · 已使用 REST"}
+          />
+        )}
+        <Row label="REST 请求耗时" value={lag === undefined ? "—" : lag + " ms"} />
         {market && (
           <Row
             label="交易所 UTC"
@@ -147,13 +169,44 @@ export function Pending({ title, info }: { title: string; info: string }) {
 }
 export function Settings() {
   const { device } = useContext(Plans);
-  const [address, setAddress] = useState(origin),
-    [notice, show] = useState("");
+  const feed = useContext(Feed);
+  const [address, setAddress] = useState(origin);
+  const [notice, show] = useState("");
+  const [checking, setChecking] = useState(false);
+  const probe = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => probe.current?.abort(), []);
+  function edit(value: string) {
+    probe.current?.abort();
+    setChecking(false);
+    setAddress(value);
+    show("");
+  }
+  async function testBackend() {
+    probe.current?.abort();
+    const ctrl = new AbortController();
+    probe.current = ctrl;
+    setChecking(true);
+    show("");
+    try {
+      const result = await probeBackend(address, ctrl.signal);
+      if (!ctrl.signal.aborted)
+        show("连接通过 · 后端 v" + result.version + " · BingX 行情已就绪（仅公开接口）");
+    } catch (error) {
+      if (!ctrl.signal.aborted)
+        show(error instanceof Error ? error.message : "无法连接 HTTPS 后端");
+    } finally {
+      if (!ctrl.signal.aborted) setChecking(false);
+    }
+  }
   return (
     <Page title="设置">
       <View style={s.panel}>
         <Row label="品种" value="BTC-USDT 永续" />
-        <Row label="价格通道" value={direct ? "BingX 直连" : "项目后端"} />
+        <Row label="配置通道" value={direct ? "BingX 直连" : "项目后端"} />
+        <Row label="后端状态" value={backendStatus(feed)} />
+        {feed.mode === "fallback" && (
+          <Text style={s.note}>当前使用备用直连。仅提供公开成交价，后端监控状态未知。</Text>
+        )}
         <Row
           label="显示时区"
           value={Intl.DateTimeFormat().resolvedOptions().timeZone}
@@ -178,11 +231,21 @@ export function Settings() {
                 { minHeight: 48, backgroundColor: "#091424", padding: 10 },
               ]}
               value={address}
-              onChangeText={setAddress}
+              onChangeText={edit}
             />
             <Pressable
               accessibilityRole="button"
-              disabled={!!device}
+              disabled={checking || !address.trim()}
+              style={{ paddingVertical: 14 }}
+              onPress={() => void testBackend()}
+            >
+              <Text style={{ color: checking || !address.trim() ? muted : mint }}>
+                {checking ? "正在测试…" : "测试 HTTPS 连接"}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={!!device || checking}
               style={{ paddingVertical: 14 }}
               onPress={() =>
                 void storeOrigin(address)
@@ -192,7 +255,7 @@ export function Settings() {
             >
               <Text style={{ color: device ? muted : mint }}>保存服务地址</Text>
             </Pressable>
-            {!!notice && <Text style={s.note}>{notice}</Text>}
+            {!!notice && <Text style={s.note} accessibilityLiveRegion="polite">{notice}</Text>}
           </>
         )}
       </View>

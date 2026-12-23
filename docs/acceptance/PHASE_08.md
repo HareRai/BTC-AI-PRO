@@ -27,3 +27,11 @@
 ## 证据与费用
 
 隔离测试与生产验证分别记录。实际未创建生产资源、未开通收费服务、未调用真实 OpenAI；未来报价见 [部署方案](../PHASE_08_HOSTING.md)，不视为授权。
+
+### 开发候选证据
+
+- [原提交回归](evidence/v08/BASELINE.md)：后端 694 项及 12 个子测试，Android 56 项，Expo Doctor 20/20。
+- [SQLite WAL 备份与恢复](evidence/v08/backup-focused.txt)：从未 checkpoint 的已提交记录创建快照，比较策略/AI/通知身份，拒绝错误摘要与不一致文件。测试数据非生产数据。
+- [隔离 HTTPS/WSS 结果](evidence/v08/isolated-tls.txt)和[复跑脚本](evidence/v08/run-mobile-tls.sh)：真实本机 FastAPI/Uvicorn TLS 传输，使用合成报价；不信任的证书被拒绝，受信测试 CA 下 HTTPS 与 WSS 比对一致。不代表生产代理配置或真机网络已验证。
+- Android 发布候选配置 `com.btcaipro.app`、`1.0.0-rc.1`、`versionCode=8`；七期预览是 `com.btcaipro.app.preview7`，两者不可承诺覆盖或自动迁移。只有用户选择并安全保管的正式签名才可用作版本升级基线。
+- 修正既有锁文件中 xml2js 的元数据：原写为 0.7.0，实际发布 tarball 和已安装包都是 0.6.0；仅统一声明，未改变解析地址、完整性摘要、依赖图和下载内容。[官方已知通告](https://github.com/advisories/GHSA-776f-qx25-q3cc)的受影响范围不含 0.6.0；候选实测 `npm audit --audit-level=moderate` 为 0。

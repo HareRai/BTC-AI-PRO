@@ -8,16 +8,19 @@ import { AiPanel } from "../src/AiPanel";
 const fmt = (x: number | null | undefined) =>
   typeof x === "number" && Number.isFinite(x) ? x.toFixed(2) : "—";
 export default function Screen() {
-  const { tick } = useContext(Feed);
-  const { data: r, error } = useReport();
+  const { tick, mode } = useContext(Feed);
+  const fallback = mode === "fallback";
+  const { data: r, error } = useReport(!direct && !fallback);
   const [key, select] = useState<Interval>("4h");
   const frame = r?.frames[key];
   return (
     <Page title="多周期分析">
       <Text style={s.text}>BTC / USDT 永续　{tick?.price ?? "价格不可用"}</Text>
-      {direct ? (
+      {direct || fallback ? (
         <Text style={s.alert}>
-          直连模式仅提供最新价。需配置项目后端才能分析。
+          {fallback
+            ? "项目后端暂不可用。当前仅显示 BingX 直连报价，暂停展示当前分析。"
+            : "直连模式仅提供最新价。需配置项目后端才能分析。"}
         </Text>
       ) : !r || !frame ? (
         <Text style={s.alert}>{error ?? "正在核对已收盘行情…"}</Text>
@@ -175,7 +178,7 @@ export default function Screen() {
           </Text>
         </>
       )}
-      {!direct && <AiPanel />}
+      {!direct && !fallback && <AiPanel />}
     </Page>
   );
 }

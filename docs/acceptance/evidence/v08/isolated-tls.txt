@@ -1,0 +1,2 @@
+Untrusted TLS certificate rejected by mobile public probe
+Actual FastAPI fixture + Uvicorn TLS + app HTTPS probe and WSS decoder returned the same synthetic quote

@@ -103,7 +103,7 @@ export async function call(
 }
 
 export function PlanProvider({ children }: { children: ReactNode }) {
-  const { tick } = useContext(Feed);
+  const { tick, mode } = useContext(Feed);
   const [device, setDevice] = useState<Device>();
   const [data, setData] = useState<Current>();
   const [error, fail] = useState("");
@@ -210,7 +210,9 @@ export function PlanProvider({ children }: { children: ReactNode }) {
     fail("");
     await SecureStore.deleteItemAsync(key);
   }
-  const fresh = data && time - data.time < 10000 && tick ? data : undefined;
+  const fresh = data && time - data.time < 10000 && tick && mode === "backend"
+    ? data
+    : undefined;
   return (
     <Plans.Provider
       value={{
