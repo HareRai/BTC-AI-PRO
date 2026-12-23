@@ -65,3 +65,18 @@ test("watch and stale scenes do not display any strategy levels; stale also hide
     }
   }
 });
+
+test("the strategy decision precedes all eight periods in every demo scene", () => {
+  for (const [scene, decision] of [
+    ["plan", "模拟策略单 ·"],
+    ["wait", "示例中入场条件不足"],
+    ["stale", "行情过期触发风控阻断"],
+  ]) {
+    const { html } = render(scene, "light");
+    const notice = html.indexOf("模拟 · 非实时行情");
+    const result = html.indexOf(decision);
+    const indicators = html.indexOf("模拟 · 八周期分析");
+    assert.ok(notice !== -1 && result !== -1 && indicators !== -1, scene);
+    assert.ok(notice < result && result < indicators, scene);
+  }
+});

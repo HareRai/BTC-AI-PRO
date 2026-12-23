@@ -40,16 +40,6 @@ export function OfflineDemo({
         ))}
       </View>
       <View style={s.card}>
-        <Text style={s.heading}>模拟 · 八周期分析</Text>
-        <Text style={s.note}>{stale ? "示例数据过期，方向和指标已隐藏。" : "方向、RSI 与 ADX 来自合成测试样本。"}</Text>
-        {fixture.frames.map(({ period, direction, rsi, adx }) => (
-          <View key={period} style={s.row}>
-            <Text style={s.heading}>{period}</Text>
-            <Text style={stale ? s.note : s.text}>{stale ? "不可用" : `${direction}  ·  RSI ${rsi}  ·  ADX ${adx}`}</Text>
-          </View>
-        ))}
-      </View>
-      <View style={s.card}>
         {plan ? (
           <>
             <Text style={s.heading}>模拟策略单 · {plan.name} · {plan.direction}</Text>
@@ -67,6 +57,16 @@ export function OfflineDemo({
             <Text style={s.text}>{stale ? "行情过期触发风控阻断。须等数据恢复后重新评估。" : "示例中入场条件不足。先等确认，不为了出单而降低标准。"}</Text>
           </>
         )}
+      </View>
+      <View style={s.card}>
+        <Text style={s.heading}>模拟 · 八周期分析</Text>
+        <Text style={s.note}>{stale ? "示例数据过期，方向和指标已隐藏。" : "方向、RSI 与 ADX 来自合成测试样本。"}</Text>
+        {fixture.frames.map(({ period, direction, rsi, adx }) => (
+          <View key={period} style={s.row}>
+            <Text style={s.heading}>{period}</Text>
+            <Text style={stale ? s.note : s.text}>{stale ? "不可用" : `${direction}  ·  RSI ${rsi}  ·  ADX ${adx}`}</Text>
+          </View>
+        ))}
       </View>
     </>
   );
