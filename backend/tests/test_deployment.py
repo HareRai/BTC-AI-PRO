@@ -20,6 +20,14 @@ def stage(tmp_path):
         "BTC_ENV": "staging",
         "BTC_PRIVATE_OWNER_SHA256": "1" * 64,  # fixture only
         "BTC_DB": str(initialized(tmp_path / "staging space.db")),
+        "AI_ENABLED": "0",
+        "AI_PROVIDER": "local",
+        "AI_EXTERNAL_AUTHORIZED": "0",
+        "AI_DAILY_BUDGET": "0",
+        "AI_MONTHLY_BUDGET": "0",
+        "AI_DAILY_REQUEST_LIMIT": "0",
+        "AI_MONTHLY_REQUEST_LIMIT": "0",
+        "OPENAI_API_KEY": "",
     }
 
 
@@ -33,6 +41,7 @@ def stage(tmp_path):
         {"BTC_ENV": "production"},
         {"AI_PROVIDER": "mock"},
         {"AI_ENABLED": "1"},
+        {"AI_ENABLED": "false"},
         {"AI_EXTERNAL_AUTHORIZED": "1"},
         {"AI_MONTHLY_BUDGET": "1"},
         {"AI_DAILY_REQUEST_LIMIT": "1"},
