@@ -56,27 +56,39 @@ jobs:
             -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro local analysis preview'
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/release/app-release.apk
+          # No secrets used in the remaining verification steps. Print the exact failing check.
+          trap 'echo "::error::APK verification failed at line $LINENO: $BASH_COMMAND"' ERR
+          test -s "$apk"
           sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$sdk" verify --print-certs "$apk"
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
           grep -E "^package: name='com.btcaipro.app.previewlocalanalysis'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
+          echo "Check React Native bundle and ARM64 libraries"
           grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
           grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/contents"
-          grep -Fxq assets/btc-local/pyodide.asm.wasm "$RUNNER_TEMP/contents"
-          grep -Fxq assets/btc-local/source-subset.json "$RUNNER_TEMP/contents"
+          echo "Check local engine assets and byte-for-byte provenance"
+          assetroot=../modules/btc-local-analysis/android/src/main/assets/btc-local
+          for name in index.html lab.js lab.css lab.py closed_feed.py source-subset.json pyodide.asm.wasm pyodide.asm.mjs pyodide.js pyodide-lock.json python_stdlib.zip NOTICE.txt; do
+            test -s "$assetroot/$name"
+            grep -Fxq "assets/btc-local/$name" "$RUNNER_TEMP/contents"
+            unzip -p "$apk" "assets/btc-local/$name" | cmp - "$assetroot/$name"
+          done
           if grep -Fxq assets/btc-local/socket-check.js "$RUNNER_TEMP/contents"; then exit 1; fi
+          echo "Check manifest for background watch permissions"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/watch-manifest.txt"
           if grep -Eq 'expo.modules.btcshortwatch|android.permission.FOREGROUND_SERVICE_DATA_SYNC' "$RUNNER_TEMP/watch-manifest.txt"; then
             echo "The superseded background price watch must not be included"
             exit 1
           fi
-          if ! unzip -Z1 "$apk" | grep -Fx 'classes.dex' >/dev/null; then exit 1; fi
+          grep -Fxq classes.dex "$RUNNER_TEMP/contents"
           mkdir "$RUNNER_TEMP/ticker-dex"
           unzip -jq "$apk" 'classes*.dex' -d "$RUNNER_TEMP/ticker-dex"
+          echo "Check native module registration classes"
           grep -al 'expo/modules/btcquotecodec/BtcQuoteCodecModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/codec-files"
           grep -al 'expo/modules/btclocalanalysis/BtcLocalAnalysisModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/local-files"
+          echo "Check bundled secrets and credentials filenames"
           unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/js-bundle"
           if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
           if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
