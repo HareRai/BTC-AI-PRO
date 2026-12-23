@@ -161,7 +161,6 @@ const { QuotePage, Settings, Page } = module("src/view.tsx", {
   "./origin": { origin, fixed: "" },
   "./plans": { Plans: React.createContext({}) },
   "./Monitor": { MonitorCard: marker("MOCK-MONITOR") },
-  "./ShortWatchPanel": { ShortWatchPanel: marker("MOCK-SHORT-WATCH") },
   "./AiPanel": { AiSettings: marker("MOCK-AI-SETTINGS") },
   "./Chart": { Chart: marker("MOCK-CHART") },
   "./StrategyPanel": { RiskForm: marker("MOCK-RISK-FORM") },
@@ -341,5 +340,56 @@ test("actual foreground provider keeps newest WSS price, switches to public fall
     cleanup?.();
   }
   assert.equal(streams[1].closed, true);
+  assert.equal(clock.size(), 0);
+});
+
+test("direct foreground ticker suspends REST while live, resumes on outage, and closes on background", async () => {
+  const clock = timers(), pending = [], streams = [];
+  let snapshot, cleanup, appState;
+  const react = {
+    ...React,
+    useState: (init) => [init(), (update) => { snapshot = typeof update === "function" ? update(snapshot) : update; }],
+    useEffect: (start) => { cleanup = start(); },
+  };
+  const { Provider } = module("src/feed.tsx", {
+    ...common, react,
+    "./origin": { origin: "" }, "./quote": quote,
+    expo: { requireOptionalNativeModule: () => ({ decode: () => "Ping" }) },
+    "./connection": { marketReader: () => (signal) => new Promise((resolve) => pending.push({ signal, resolve })) },
+    "./publicMarketSocket": {
+      openPublicPrice: (decode, publish) => {
+        assert.equal(decode([80]), "Ping");
+        const state = { publish, closed: false };
+        streams.push(state);
+        return () => { state.closed = true; };
+      },
+    },
+    "react-native": { AppState: { currentState: "active", addEventListener: (_, handler) => {
+      appState = handler;
+      return { remove() {} };
+    } } },
+  }, { ...clock.globals, Date: class extends Date { static now() { return t0; } } });
+  const drained = () => new Promise((resolve) => setImmediate(resolve));
+  Provider({});
+  try {
+    assert.equal(streams.length, 1);
+    streams[0].publish({ status: "live", tick: ticker(t0, "20"), clock: t0 });
+    pending[0].resolve({ mode: "direct", clock: t0, tick: ticker(t0 - 1, "11") });
+    await drained();
+    assert.equal(snapshot.tick.price, "20");
+    assert.equal(snapshot.transport, "WSS");
+    clock.fire(5000);
+    assert.equal(pending.length, 1);
+    streams[0].publish({ status: "rest" });
+    assert.equal(pending.length, 2);
+    pending[1].resolve({ mode: "direct", clock: t0, tick: ticker(t0, "22") });
+    await drained();
+    assert.equal(snapshot.transport, "REST");
+    assert.equal(snapshot.tick.price, "22");
+    appState("background");
+    assert.equal(streams[0].closed, true);
+    streams[0].publish({ status: "live", tick: ticker(t0, "30"), clock: t0 });
+    assert.equal(snapshot.tick, undefined);
+  } finally { cleanup?.(); }
   assert.equal(clock.size(), 0);
 });

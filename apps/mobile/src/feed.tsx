@@ -1,9 +1,11 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
+import { requireOptionalNativeModule } from "expo";
 import { marketReader, type PriceSnapshot } from "./connection";
 import { fresh } from "./quote";
 import { origin } from "./origin";
 import { marketSocket, type StreamStatus } from "./marketSocket";
+import { openPublicPrice } from "./publicMarketSocket";
 
 export const direct = !origin;
 type Snapshot = PriceSnapshot & { stream?: StreamStatus; transport?: "REST" | "WSS" };
@@ -21,8 +23,18 @@ export function Provider({ children }: { children: ReactNode }) {
     let pending: AbortController | undefined;
     let read = marketReader(origin);
     let closeSocket: (() => void) | undefined;
+    let closePublic: (() => void) | undefined;
+    let publicSeenAt: number | undefined;
+    const gzip = direct ? requireOptionalNativeModule<{decode(bytes: number[]): string | null}>("BtcQuoteCodec") : null;
+    const fallbackDelay = () => Math.min(60000, 5000 * 2 ** failures);
+    const freshPublic = () => publicSeenAt !== undefined && Date.now() - publicSeenAt < 8000;
     let failures = 0;
     async function poll(id: number) {
+      if (pending) return;
+      if (direct && freshPublic()) {
+        timer = setTimeout(() => void poll(id), 5000);
+        return;
+      }
       const ctrl = new AbortController();
       pending = ctrl;
       try {
@@ -32,7 +44,13 @@ export function Provider({ children }: { children: ReactNode }) {
         if (next.mode !== "backend") {
           closeSocket?.();
           closeSocket = undefined;
-          set({ ...next, transport: next.tick ? "REST" : undefined });
+          if (direct) set((old) => {
+            if (freshPublic() && old.transport === "WSS" && old.tick) return old;
+            if (old.tick && fresh(old.tick.time, next.clock) && (!next.tick || next.tick.time < old.tick.time))
+              return { ...old, stream: old.stream, clock: next.clock };
+            return { ...next, stream: old.stream, transport: next.tick ? "REST" : undefined };
+          });
+          else set({ ...next, transport: next.tick ? "REST" : undefined });
         } else {
           set((old) => {
             if (old.mode === "backend" && old.tick && next.tick && old.tick.time > next.tick.time)
@@ -53,12 +71,13 @@ export function Provider({ children }: { children: ReactNode }) {
         failures++;
         closeSocket?.();
         closeSocket = undefined;
-        set({ ...initial(), error: "网络或接口异常" });
+        set((old) => direct && freshPublic() ? old : { ...initial(), stream: direct ? old.stream : undefined, error: "网络或接口异常" });
       } finally {
+        if (pending === ctrl) pending = undefined;
         if (id === generation)
           timer = setTimeout(
             () => void poll(id),
-            Math.min(60000, 5000 * 2 ** failures),
+            fallbackDelay(),
           );
       }
     }
@@ -66,8 +85,12 @@ export function Provider({ children }: { children: ReactNode }) {
       generation++;
       clearTimeout(timer);
       pending?.abort();
+      pending = undefined;
       closeSocket?.();
       closeSocket = undefined;
+      closePublic?.();
+      closePublic = undefined;
+      publicSeenAt = undefined;
     }
     function change(active: boolean) {
       stop();
@@ -75,13 +98,32 @@ export function Provider({ children }: { children: ReactNode }) {
       if (active) {
         read = marketReader(origin);
         failures = 0;
-        void poll(generation);
+        const id = generation;
+        if (gzip) closePublic = openPublicPrice((bytes) => gzip.decode(bytes), ({status, tick, clock}) => {
+          if (id !== generation) return;
+          if (status === "rest") {
+            const wasLive = publicSeenAt !== undefined;
+            publicSeenAt = undefined;
+            if (wasLive) {
+              clearTimeout(timer);
+              void poll(id);
+            }
+          } else if (tick && clock !== undefined) {
+            publicSeenAt = clock;
+          }
+          set((old) => {
+            if (!tick || clock === undefined) return { ...old, stream: status };
+            if (old.tick && old.tick.time > tick.time) return { ...old, stream: status };
+            return { mode: "direct", stream: status, transport: "WSS", tick, clock };
+          });
+        });
+        void poll(id);
       }
     }
     const sub = AppState.addEventListener("change", (s) =>
       change(s === "active"),
     );
-    change(AppState.currentState !== "background");
+    change(AppState.currentState === "active" || AppState.currentState == null);
     const clock = setInterval(
       () =>
         set((prev) => {

@@ -1,9 +1,9 @@
-name: Short watch standalone ARM64 preview APK
+name: Live ticker standalone ARM64 preview APK
 on:
   push:
     branches: [feat/phase8-production-release]
     # Trigger only an intentional preview candidate, not follow-up evidence pushes.
-    paths: ['.github/workflows/phase8-watch-apk.yml']
+    paths: ['.github/workflows/phase8-ticker-apk.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,33 +41,41 @@ jobs:
           secret="$(openssl rand -hex 24)"
           echo "::add-mask::$secret"
           export TEST_STORE_PASS="$secret"
-          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewwatch'/" \
+          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewticker'/" \
                  -e "s/file('debug.keystore')/file('temporary.keystore')/" \
                  -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
-          grep -q 'com.btcaipro.app.previewwatch' app/build.gradle
+          grep -q 'com.btcaipro.app.previewticker' app/build.gradle
           grep -q 'temporary.keystore' app/build.gradle
+          sed -i 's/>BTC AI Pro</>BTC AI Pro 实时行情</' app/src/main/res/values/strings.xml
+          grep -q 'BTC AI Pro 实时行情' app/src/main/res/values/strings.xml
           trap 'rm -f app/temporary.keystore' EXIT
           keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
             -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
-            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro short watch preview'
+            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro live ticker preview'
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/release/app-release.apk
           sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$sdk" verify --print-certs "$apk"
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
-          grep -E "^package: name='com.btcaipro.app.previewwatch'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          grep -E "^package: name='com.btcaipro.app.previewticker'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
           grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
           grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/contents"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/watch-manifest.txt"
-          grep -q 'expo.modules.btcshortwatch.ShortWatchService' "$RUNNER_TEMP/watch-manifest.txt"
-          grep -q 'android.permission.FOREGROUND_SERVICE_DATA_SYNC' "$RUNNER_TEMP/watch-manifest.txt"
+          if grep -Eq 'expo.modules.btcshortwatch|android.permission.FOREGROUND_SERVICE_DATA_SYNC' "$RUNNER_TEMP/watch-manifest.txt"; then
+            echo "The superseded background price watch must not be included"
+            exit 1
+          fi
+          if ! unzip -Z1 "$apk" | grep -Fx 'classes.dex' >/dev/null; then exit 1; fi
+          mkdir "$RUNNER_TEMP/ticker-dex"
+          unzip -jq "$apk" 'classes*.dex' -d "$RUNNER_TEMP/ticker-dex"
+          grep -al 'expo/modules/btcquotecodec/BtcQuoteCodecModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/codec-files"
           unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/js-bundle"
           if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
           if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
           mkdir "$RUNNER_TEMP/preview"
-          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-short-watch-arm64.apk"
+          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-live-ticker-arm64.apk"
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > apk-info.txt
@@ -76,7 +84,7 @@ jobs:
           sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BTC-AI-Pro-short-watch-${{ github.sha }}
+          name: BTC-AI-Pro-live-ticker-${{ github.sha }}
           path: ${{ runner.temp }}/preview/
           if-no-files-found: error
           retention-days: 7

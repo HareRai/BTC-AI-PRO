@@ -2,7 +2,6 @@ import { origin, fixed, storeOrigin } from "./origin";
 import { Plans } from "./plans";
 import { Pressable, TextInput } from "react-native";
 import { MonitorCard } from "./Monitor";
-import { ShortWatchPanel } from "./ShortWatchPanel";
 import { AiSettings } from "./AiPanel";
 import { Brief, RiskForm } from "./StrategyPanel";
 import { Chart } from "./Chart";
@@ -137,10 +136,10 @@ export function QuotePage({ market = false }: { market?: boolean }) {
           }
         />
         <Row label="报价传输" value={snapshot.transport ?? "—"} />
-        {mode === "backend" && snapshot.stream && (
+        {mode !== "fallback" && snapshot.stream && (
           <Row
             label="WSS 状态"
-            value={snapshot.stream === "live" ? "正常" : snapshot.stream === "connecting" ? "连接中 · REST 可用" : "暂不可用 · 已使用 REST"}
+            value={snapshot.stream === "live" ? "实时推送" : snapshot.stream === "connecting" ? "连接中 · REST 可用" : "推送暂不可用 · REST 刷新"}
           />
         )}
         <Row label="REST 请求耗时" value={lag === undefined ? "—" : lag + " ms"} />
@@ -260,7 +259,6 @@ export function Settings() {
           </>
         )}
       </View>
-      <ShortWatchPanel />
       <AiSettings />
       {direct ? (
         <Text style={s.note}>风险设置需连接专用 HTTPS 后端。</Text>

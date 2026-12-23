@@ -3,11 +3,11 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
-group = 'expo.modules.btcshortwatch'
+group = 'expo.modules.btcquotecodec'
 version = '1.0.0'
 
 android {
-  namespace 'expo.modules.btcshortwatch'
+  namespace 'expo.modules.btcquotecodec'
 }
 
 dependencies {
