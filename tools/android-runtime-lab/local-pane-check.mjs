@@ -84,8 +84,8 @@ try {
   assert.equal(await evaluate('getComputedStyle(document.body).backgroundColor'),"rgb(17, 31, 48)");
   if(process.argv[4]){
     const live=JSON.parse(await (await import("node:fs/promises")).readFile(process.argv[4],"utf8"));
-    async function loadLive(f,omit=false){
-      await evaluate(`Date.now=()=>${f.packet.wall};window.beginClosedFeed(42);window.beginLiveEvidence(42)`);
+    async function loadLive(f,omit=false,profile){
+      await evaluate(`Date.now=()=>${f.packet.wall};window.beginClosedFeed(42);window.beginLiveEvidence(42,${JSON.stringify(profile?JSON.stringify(profile):"")})`);
       for(const [period,rows] of Object.entries(f.periods))
         await evaluate(`window.pushClosedFeed(42,${JSON.stringify(period)},${JSON.stringify(JSON.stringify(rows))},"")`);
       const encoded=Buffer.from(JSON.stringify(f.packet),"utf8").toString("base64");
@@ -100,8 +100,23 @@ try {
     const bad=structuredClone(live);bad.packet.frames.pop();
     assert.match(await loadLive(bad),/实时准入未通过/);
     assert.match(await loadLive(live,true),/证据不完整/);
+    await loadLive(live,false,live.profile);
+    const shadow=await until(()=>evaluate(`(()=>{
+      const t=document.querySelector("#risk-shadow").textContent;
+      return /采集时影子核验|引擎不可用|未启动|超时/.test(t)?t:"";
+    })()`),35000);
+    assert.match(shadow,/采集时影子核验：无合格候选或风控拒绝/);
+    assert.doesNotMatch(shadow,/USDT|止损价格|仓位/);
+    await loadLive(live,false,{...live.profile,capital:"NaN"});
+    const rejected=await until(()=>evaluate(`(()=>{
+      const t=document.querySelector("#risk-shadow").textContent;
+      return /采集时影子核验|引擎不可用|未启动|超时/.test(t)?t:"";
+    })()`),35000);
+    assert.match(rejected,/未配置或配置无效/);
     await evaluate('window.cancelClosedFeed()');
     assert.match(await evaluate('document.querySelector("#live-diagnostic").textContent'),/未进行/);
+    assert.match(await evaluate('document.querySelector("#risk-shadow").textContent'),/未选择/);
+    console.log("Local worker: pinned Pydantic shadow, invalid profile rejected, no private values or strategy exported.");
     console.log("Native-shaped replay in bundled browser: complete recording passes; missing WS period, missing chunk, cancellation blocked. No strategy publication.");
   }
   console.log("Integrated pane: no second ticker, 8 synthetic closed periods, six-family observation only, cancellation clears, dark theme applied.");

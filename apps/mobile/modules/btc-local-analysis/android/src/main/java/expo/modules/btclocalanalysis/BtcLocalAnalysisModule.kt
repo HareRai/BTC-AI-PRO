@@ -14,6 +14,7 @@ class BtcLocalAnalysisView(context: Context, appContext: AppContext) : ExpoView(
     addView(pane, LinearLayout.LayoutParams(-1, -1))
   }
   fun applyDark(value: Boolean) = pane.setDark(value)
+  fun applyRiskDraft(value: String) = pane.setRiskDraft(value)
 }
 
 class BtcLocalAnalysisModule : Module() {
@@ -23,6 +24,7 @@ class BtcLocalAnalysisModule : Module() {
       appContext.reactContext?.assets?.list("btc-local")?.contains("pyodide.asm.wasm") == true
     }
     View(BtcLocalAnalysisView::class) {
+      Prop("riskDraft") { view: BtcLocalAnalysisView, value: String -> view.applyRiskDraft(value) }
       Prop("dark") { view: BtcLocalAnalysisView, value: Boolean -> view.applyDark(value) }
     }
   }

@@ -71,3 +71,12 @@ cumulative Java publication gate, bounded raw WSS buffer and foreground-only
 socket. No screen creates the classes. `check-native.sh` runs original
 repository-to-Java gate parity and raw-buffer tests, plus original-schema host
 SQLite transaction and restart checks. See [verification notes](../../docs/acceptance/evidence/v08/mobile-native-journal.md).
+
+## Bundled private shadow worker
+
+The foreground analysis view can explicitly select a saved local reference
+draft for a single read-only frozen acquisition check. The separate module
+Worker uses hash-verified Pyodide wheels and original risk functions. Nothing
+is published; no direction/price/quantity/profile is returned to the display.
+The base closed-bar view is isolated from optional worker startup failures.
+See [verification notes](../../docs/acceptance/evidence/v08/mobile-risk-worker.md).

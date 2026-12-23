@@ -15,8 +15,12 @@ MAX_BYTES=8*1024*1024
 MAX_FRAMES=4096
 
 
-def check_live_recording(packet, periods):
-    fail=lambda reason: {"ready":False,"reason":reason,"publish":False}
+def check_live_recording(packet, periods, profile=None):
+    def fail(reason):
+        result={"ready":False,"reason":reason,"publish":False}
+        if profile is not None:
+            result["shadow"]={"state":"行情准入未通过"}
+        return result
     old_now,old_time,old_public=core.now,core.time,public_fields.now
     try:
         start,mono,end,elapsed=(packet[k] for k in ("startWall","startElapsed","wall","elapsed"))
@@ -98,9 +102,39 @@ def check_live_recording(packet, periods):
         result=o.capture(sid)
         if not result["ready"]:
             return fail("实时行情未就绪 · "+result["reason"])
-        return {"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
+        output={"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
                 "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,
                 "as_of":end,"publish":False}
+        if profile is not None:
+            # Imported only in the independent risk runtime, never by the
+            # already working base observer. This is a replay at end, not a
+            # decision asserted live after the native socket closed.
+            from risk_inputs import RiskInputs
+            from shadow_eval import evaluate
+            r=RiskInputs()
+            try:
+                r.configure(profile)
+            except (ValueError,TypeError):
+                output["shadow"]={"state":"未配置或配置无效"}
+                return output
+            if r.profile is None or not all(r.accept(o,sid,name,row["requested"],row["received"],row["raw"])
+                                          for name,row in inputs.items()):
+                output["shadow"]={"state":"风险输入未通过"}
+                return output
+            if not r.view(o,sid)["ready"]:
+                output["shadow"]={"state":"风险输入未通过"}
+                return output
+            try:
+                decision=evaluate(o,r,sid)
+                # Do not export reasons or candidate details derived from a
+                # private reference profile. Only a conservative diagnostic.
+                if decision.get("publish") is not False:
+                    raise ValueError("publication forbidden")
+                allowed=decision.get("reason")=="候选通过独立校验；持久化发布门仍未开放"
+                output["shadow"]={"state":"影子候选校验通过但未发布" if allowed else "无合格候选或风控拒绝"}
+            except Exception:
+                output["shadow"]={"state":"影子计算异常"}
+        return output
     except (ValueError, KeyError, IndexError, TypeError, ArithmeticError, AttributeError):
         return fail("实时证据形式异常")
     finally:

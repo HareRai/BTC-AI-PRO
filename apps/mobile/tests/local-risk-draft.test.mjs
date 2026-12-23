@@ -99,3 +99,60 @@ test("actual panel requires local save confirmation; no token or active strategy
   assert.match(text(render()),/真实策略尚未开放/);
   assert.equal(JSON.parse(s.map.get(localRiskKey)).active,undefined);
 });
+
+test("local shadow profile needs explicit selection and cannot survive background or exit",async()=>{
+  const ts=(await import("typescript")).default;
+  const {readFileSync}=await import("node:fs");
+  const {runInNewContext}=await import("node:vm");
+  const {makeThemeFixture}=await import("./theme-fixture.mjs");
+  const strategy=await import("../src/strategy.ts");
+  const local=await import("../src/localRiskSettings.ts");
+  const s=storage();await saveLocalDraft(s,f,enabled);
+  const code=ts.transpileModule(readFileSync(new URL("../src/LocalClosedAnalysis.tsx",import.meta.url),"utf8"),{
+    compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}
+  }).outputText;
+  const states=[],refs=[],effects=[],exports={};
+  let n=0,dialog,appListener,focusCleanup;
+  const hooks={
+    useState(initial){const i=n++;if(!(i in states))states[i]=initial;return [states[i],v=>states[i]=typeof v==="function"?v(states[i]):v];},
+    useRef(initial){const i=n++;return refs[i]??={current:initial};},
+    useEffect(fn){const i=n++;if(!effects[i])effects[i]=fn()||true;},
+    useCallback(fn){return fn;}
+  };
+  const jsx=(type,props)=>({type,props});
+  const native={Platform:{OS:"android"},AppState:{currentState:"active",addEventListener:(_,fn)=>{appListener=fn;return {remove(){}}}},
+    Pressable:"Pressable",Text:"Text",Alert:{alert:(title,message,buttons)=>{dialog={title,message,buttons}}}};
+  const modules={react:hooks,"react/jsx-runtime":{jsx,jsxs:jsx,Fragment:"Fragment"},"react-native":native,
+    "expo":{requireOptionalNativeModule:()=>({available:()=>true}),requireNativeView:()=>"NativePane"},
+    "expo-router":{useFocusEffect:fn=>{if(!focusCleanup)focusCleanup=fn();}},
+    "expo-secure-store":s,"./strategy":strategy,"./theme":makeThemeFixture(),"./localRiskSettings":local};
+  runInNewContext(code,{exports,require:k=>modules[k]});
+  const render=()=>{n=0;return exports.LocalClosedAnalysis()};
+  const walk=(x,found=[])=>{if(Array.isArray(x))for(const y of x)walk(y,found);else if(x&&typeof x==="object"){
+    if(x.type)found.push(x);walk(x.props?.children,found);
+  }return found};
+  const text=x=>typeof x==="string"?x:Array.isArray(x)?x.map(text).join(""):x&&typeof x==="object"?text(x.props?.children):"";
+  const press=label=>{const p=walk(render()).find(x=>x.type==="Pressable"&&text(x)===label);assert.ok(p,label);p.props.onPress();};
+  const pane=()=>walk(render()).find(x=>x.type==="NativePane");
+  render();
+  press("手机本地分析（真实收盘行情）");
+  assert.equal(pane().props.riskDraft,"");
+  press("选择已保存方案（仅影子核验）");
+  await new Promise(r=>setTimeout(r,0));
+  assert.match(dialog.message,/不发布策略单/);
+  assert.equal(pane().props.riskDraft,"");
+  appListener("background");
+  dialog.buttons[1].onPress();
+  assert.equal(pane(),undefined);
+  appListener("active");
+  press("手机本地分析（真实收盘行情）");
+  assert.equal(pane().props.riskDraft,"");
+  press("选择已保存方案（仅影子核验）");
+  await new Promise(r=>setTimeout(r,0));
+  dialog.buttons[1].onPress();
+  assert.deepEqual(JSON.parse(pane().props.riskDraft),strategy.profile(f,enabled));
+  press("取消本次参考方案");
+  assert.equal(pane().props.riskDraft,"");
+  focusCleanup();
+  assert.equal(pane(),undefined);
+});

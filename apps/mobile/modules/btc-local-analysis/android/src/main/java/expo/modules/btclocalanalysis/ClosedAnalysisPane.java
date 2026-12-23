@@ -20,6 +20,8 @@ import java.io.ByteArrayInputStream;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,8 +36,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private static final String[] PERIODS = {"1w","1d","4h","1h","30m","15m","5m","1m"};
     private static final long[] PERIOD_MS = {604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L,60000L};
     private static final Set<String> FILES = new HashSet<>(Arrays.asList(
-        "index.html","lab.css","lab.js","live-pane.js","lab.py","closed_feed.py","source-subset.json",
-        "pyodide.js","pyodide.asm.mjs","pyodide.asm.wasm","python_stdlib.zip","pyodide-lock.json"));
+        "index.html","lab.css","lab.js","live-pane.js","risk-worker.js","lab.py","closed_feed.py","source-subset.json","risk-subset.json",
+        "annotated_types-0.7.0-py3-none-any.whl","typing_extensions-4.15.0-py3-none-any.whl",
+        "typing_inspection-0.4.2-py3-none-any.whl","pydantic_core-2.41.5-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+        "pydantic-2.12.5-py3-none-any.whl",
+        "pyodide.js","pyodide.mjs","pyodide.asm.mjs","pyodide.asm.wasm","python_stdlib.zip","pyodide-lock.json"));
     private static final AtomicBoolean OWNER = new AtomicBoolean(false);
     private static long lastStart = -60000;
     private static long rateLimitedUntil;
@@ -49,6 +54,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private WebView web;
     private final Button refresh, liveRefresh;
     private volatile PublicObservationSocket liveSocket;
+    private String riskDraft="";
     private final TextView status;
     private boolean dark, ready;
     private volatile int generation;
@@ -96,8 +102,16 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     !ORIGIN.equals(u.getEncodedAuthority())||u.getEncodedQuery()!=null||
                     f==null||f.length()<2||!FILES.contains(f.substring(1)))return denied();
                 f=f.substring(1);
-                try {return new WebResourceResponse(mime(f),f.endsWith(".wasm")||f.endsWith(".zip")?null:"UTF-8",
-                    getContext().getAssets().open("btc-local/"+f));}
+                try {
+                    // Each served script/worker has its own restrictive policy.
+                    // Worker scripts do not necessarily inherit document CSP.
+                    Map<String,String> headers=new HashMap<>();
+                    headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'");
+                    headers.put("X-Content-Type-Options","nosniff");
+                    headers.put("Cache-Control","no-store");
+                    return new WebResourceResponse(mime(f),f.endsWith(".wasm")||f.endsWith(".zip")||f.endsWith(".whl")?null:"UTF-8",
+                        200,"OK",headers,getContext().getAssets().open("btc-local/"+f));
+                }
                 catch(Exception e){return denied();}
             }
         });
@@ -107,7 +121,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
-        generation++;closeLive();ready=false;enable(false);
+        generation++;closeLive();riskDraft="";ready=false;enable(false);
         // shutdown (not shutdownNow): a claimed job which has not started yet
         // must still run its finally and release the process-wide owner.
         if(executor!=null){executor.shutdown();executor=null;}
@@ -119,11 +133,20 @@ public final class ClosedAnalysisPane extends LinearLayout {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if(visibility!=VISIBLE) {
-            generation++;closeLive();
+            generation++;closeLive();riskDraft="";
             send("window.cancelClosedFeed?.()");
             if(refresh!=null&&liveRefresh!=null)enable(false);
             if(status!=null)status.setText("页面不可见，已清除分析结果。");
         } else if(refresh!=null&&liveRefresh!=null) enable(ready);
+    }
+    public void setRiskDraft(String value){
+        // In-memory only. Empty string means no explicit reference profile.
+        if(value==null||value.length()>4096)value="";
+        if(!riskDraft.equals(value)){
+            riskDraft=value;generation++;closeLive();
+            send("window.cancelClosedFeed?.()");
+            if(refresh!=null&&liveRefresh!=null)enable(ready);
+        }
     }
     public void setDark(boolean value) {
         dark=value;
@@ -135,7 +158,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private void send(String js){if(web!=null)web.evaluateJavascript(js,null);}
     private static String mime(String f) {
         if(f.endsWith(".wasm"))return "application/wasm";
-        if(f.endsWith(".zip"))return "application/zip";
+        if(f.endsWith(".zip")||f.endsWith(".whl"))return "application/zip";
         if(f.endsWith(".js")||f.endsWith(".mjs"))return "application/javascript";
         if(f.endsWith(".html"))return "text/html";
         if(f.endsWith(".css"))return "text/css";
@@ -168,7 +191,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         enable(false);
         status.setText(live?"正在连接策略行情九频道，随后核对八周期。":"正在核对八周期，每个周期读取两次（约40秒起）。");
         send("window.beginClosedFeed?.("+run+")");
-        if(live)send("window.beginLiveEvidence?.("+run+")");
+        if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(riskDraft)+")");
         try{
             pool.execute(()->{
                 boolean complete=false;
