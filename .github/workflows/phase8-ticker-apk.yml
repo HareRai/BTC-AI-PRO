@@ -31,6 +31,8 @@ jobs:
       - run: npm run check && npm test
       - run: npm audit --audit-level=moderate
       - run: npx expo install --check
+      - name: Verify the preview supports Android system appearance
+        run: node -e 'if (require("./app.json").expo.userInterfaceStyle !== "automatic") process.exit(1)'
       - run: npx expo prebuild -p android --no-install
       - name: Isolate the test package, embed JS and verify a disposable test signature
         working-directory: apps/mobile/android
