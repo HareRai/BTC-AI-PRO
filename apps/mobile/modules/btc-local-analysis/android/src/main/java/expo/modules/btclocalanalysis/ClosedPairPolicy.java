@@ -48,6 +48,22 @@ public final class ClosedPairPolicy {
         return clock.elapsed()>=deadline?Reason.DEADLINE:null;
     }
 
+    /** For same-session public metadata; same global pacing/deadline, never retries. */
+    public <T> Result<T> readOne(String name,Reader<T> reader,BooleanSupplier active)throws InterruptedException {
+        Reason reason=availability(active);
+        if(reason==null&&started)clock.sleep(Math.max(0,2500L-(clock.elapsed()-lastStarted)));
+        if(reason==null)reason=availability(active);
+        if(reason!=null)return new Result<>(Collections.emptyList(),reason,0);
+        lastStarted=clock.elapsed();started=true;
+        try {
+            T row=reader.read(name,0);
+            reason=availability(active);
+            if(reason==null&&row==null)reason=Reason.RESPONSE;
+            return reason==null?new Result<>(Collections.singletonList(row),null,1):
+                new Result<>(Collections.emptyList(),reason,1);
+        } catch(Failure e){return new Result<>(Collections.emptyList(),e.reason,1);}
+    }
+
     public <T> Result<T> read(String period,long step,long offset,Reader<T> reader,BooleanSupplier active) throws InterruptedException {
         int requests=0;
         // Only the minute interval gets one replacement pair. Other intervals

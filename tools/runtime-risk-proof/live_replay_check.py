@@ -19,7 +19,13 @@ def fixture():
     frame(AT,trade())
     for period in STEPS:
         frame(AT,kline(period))
-    packet=dict(session=1,startWall=start,startElapsed=mono,wall=AT,elapsed=mono+9000,frames=frames)
+    raw={
+      "contracts":{"code":0,"data":[dict(symbol="BTC-USDT",asset="BTC",currency="USDT",status=1,pricePrecision=1,
+        quantityPrecision=4,size="0.0001",tradeMinQuantity="0.0001",tradeMinUSDT="2",maintainTime=0,offTime=0)]},
+      "premiumIndex":{"code":0,"data":dict(symbol="BTC-USDT",markPrice="100",indexPrice="100",lastFundingRate="-0.0001",time=AT-100,nextFundingTime=AT+3600000)},
+      "fundingRate":{"code":0,"data":[dict(symbol="BTC-USDT",fundingTime=AT-60000,fundingRate="0.0001")]}}
+    inputs={k:dict(requested=AT-600,received=AT-100,raw=v) for k,v in raw.items()}
+    packet=dict(riskInputs=inputs,session=1,startWall=start,startElapsed=mono,wall=AT,elapsed=mono+9000,frames=frames)
     return packet,{p:fresh_pair(p) for p in STEPS}
 
 
@@ -39,6 +45,12 @@ def check():
         "future trade":lambda p,r:p["frames"][10].update(raw=trade(AT+1)),
         "stale trade":lambda p,r:p["frames"][10].update(raw=trade(AT-10001)),
         "missing WS period":lambda p,r:p["frames"].pop(),
+        "missing funding endpoint":lambda p,r:p["riskInputs"].pop("fundingRate"),
+        "early contract request":lambda p,r:p["riskInputs"]["contracts"].update(requested=AT-8800),
+        "changed precision":lambda p,r:p["riskInputs"]["contracts"]["raw"]["data"][0].update(pricePrecision=2),
+        "invalid mark":lambda p,r:p["riskInputs"]["premiumIndex"]["raw"]["data"].update(markPrice="0"),
+        "funding future":lambda p,r:p["riskInputs"]["fundingRate"]["raw"]["data"][0].update(fundingTime=AT+1),
+        "business error":lambda p,r:p["riskInputs"]["fundingRate"]["raw"].update(code=100410),
         "expired acquisition":lambda p,r:p.update(wall=AT+90000,elapsed=p["elapsed"]+90000),
     }
     results={"valid":good}

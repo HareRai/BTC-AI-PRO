@@ -27,15 +27,15 @@ html[data-theme="dark"] button { background:#172E44;color:#75E9CB; }
 CSS
 python3 "$lab/pack.py" "$repo/backend" "$tmp/base-source.json"
 python3 "$repo/tools/runtime-risk-proof/prepare_live.py" "$repo/backend" "$tmp/base-source.json" "$out/source-subset.json"
-# Allow only the four exact bundled top-level modules added by the local proof.
+# Allow only the exact bundled top-level modules added by the local proof.
 # Standalone lab is left unchanged.
 python3 - "$out/lab.js" <<'PY2'
 from pathlib import Path
 import sys
 p=Path(sys.argv[1])
 s=p.read_text()
-a='if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path)) throw Error("invalid module path");'
-b='if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path) && !["closed_feed.py","live_core.py","live_observation.py","live_replay.py"].includes(path)) throw Error("invalid module path");'
+a=r'if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path)) throw Error("invalid module path");'
+b=r'if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path) && !["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py"].includes(path)) throw Error("invalid module path");'
 assert s.count(a)==1
 s=s.replace(a,b).replace('python.FS.mkdirTree(path.slice(0,path.lastIndexOf("/")));','if (path.includes("/")) python.FS.mkdirTree(path.slice(0,path.lastIndexOf("/")));')
 p.write_text(s)

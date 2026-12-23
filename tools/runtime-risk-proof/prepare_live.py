@@ -31,6 +31,19 @@ sources["live_core.py"] = (
     + decode + "\n\n" + quality + "\n\nclass Core:\n"
     + "\n\n".join("    "+m for m in selected) + "\n"
 )
+# Extract the original public contract and market checks without pulling a
+# different Pydantic into the observation-only app runtime.
+config=(backend/"app/strategy/config.py").read_text()
+ct=ast.parse(config)
+wanted={"specification","contract"}
+funcs=[ast.get_source_segment(config,n) for n in ct.body if isinstance(n,ast.FunctionDef) and n.name in wanted]
+constants=[ast.get_source_segment(config,n) for n in ct.body if isinstance(n,ast.Assign) and
+           any(isinstance(t,ast.Name) and t.id in {"TICK","STEP","MIN_VALUE"} for t in n.targets)]
+assert len(funcs)==2 and len(constants)==3
+sources["public_contract.py"]="from decimal import Decimal as D\nfrom app.market import SYMBOL\n"+"\n".join(constants)+"\n"+"\n\n".join(funcs)+"\n"
+audit=(backend/"app/audit.py").read_text()
+check=next(ast.get_source_segment(audit,n) for n in ast.parse(audit).body if isinstance(n,ast.FunctionDef) and n.name=="check_fields")
+sources["public_fields.py"]="from decimal import Decimal\nfrom app.market import SYMBOL, Invalid, number, timestamp, quote\nfrom app.archive import now\n"+check+"\n"
 sources["closed_feed.py"] = (Path(__file__).parent.parent/"android-runtime-lab/assets/closed_feed.py").read_text()
 sources["live_observation.py"] = (Path(__file__).parent/"live_observation.py").read_text()
 sources["live_replay.py"] = (Path(__file__).parent/"live_replay.py").read_text()

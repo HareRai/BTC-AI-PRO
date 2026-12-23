@@ -148,13 +148,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
 
     private void enable(boolean value){refresh.setEnabled(value);liveRefresh.setEnabled(value);}
     private void closeLive(){PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
-    private static String encode(LiveFrameBuffer.Snapshot snapshot) throws org.json.JSONException {
+    private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs) throws org.json.JSONException {
         JSONArray frames=new JSONArray();
         for(LiveFrameBuffer.Frame f:snapshot.frames)
             frames.put(new JSONObject().put("wall",f.wall).put("elapsed",f.elapsed).put("raw",f.raw));
         JSONObject packet=new JSONObject().put("session",snapshot.session).put("startWall",snapshot.startWall)
             .put("startElapsed",snapshot.startElapsed).put("wall",snapshot.wall).put("elapsed",snapshot.elapsed)
-            .put("frames",frames);
+            .put("frames",frames).put("riskInputs",riskInputs);
         byte[] bytes=packet.toString().getBytes(StandardCharsets.UTF_8);
         if(bytes.length>12*1024*1024)throw new IllegalArgumentException("采集证据过大");
         return Base64.encodeToString(bytes,Base64.NO_WRAP);
@@ -175,6 +175,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 PublicObservationSocket observer=null;
                 String livePacket=null;
                 String liveReason="实时连接或证据未就绪";
+                JSONObject riskInputs=new JSONObject();
                 try {
                     if(live){
                         observer=new PublicObservationSocket();
@@ -198,6 +199,18 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     ClosedPairPolicy.Reason stopped=null;
                     for(int i=0;i<PERIODS.length;i++){
                         if(id!=generation||(live&&transport.currentSession()==0))return;
+                        // Read all three public risk inputs before the final 1m pair,
+                        // using the same sampler and the same connected session.
+                        if(live&&"1m".equals(PERIODS[i])){
+                            for(String name:PublicRiskReader.INPUTS){
+                                ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,PublicRiskReader::read,()->id==generation&&transport.currentSession()!=0);
+                                if(input.reason!=null){
+                                    if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT)pauseAfterRateLimit(SystemClock.elapsedRealtime());
+                                    liveReason=name+" · "+input.reason.label;return;
+                                }
+                                riskInputs.put(name,input.pages.get(0));
+                            }
+                        }
                         String period=PERIODS[i];long step=PERIOD_MS[i];
                         long offset="1w".equals(period)?345600000L:0L;
                         JSONArray pair=new JSONArray();
@@ -226,7 +239,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     complete=id==generation;
                     if(live&&complete){
                         LiveFrameBuffer.Snapshot snapshot=observer.snapshot(observer.currentSession());
-                        if(snapshot!=null)livePacket=encode(snapshot);
+                        if(snapshot!=null)livePacket=encode(snapshot,riskInputs);
                         else liveReason="实时会话中断或采集超时";
                     }
                 } catch(InterruptedException e){Thread.currentThread().interrupt();}

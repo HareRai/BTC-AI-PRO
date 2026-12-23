@@ -44,6 +44,16 @@ public class ClosedPairPolicyCheck {
         check(cancelled.requests==0&&cancelled.pages.isEmpty()&&cancelled.reason==ClosedPairPolicy.Reason.CANCELLED,"cancel blocks calls");
         Fake j=new Fake(1000);var failsTwice=new ClosedPairPolicy(j,95000).read("1m",60000,0,(p,e)->{throw failure(ClosedPairPolicy.Reason.NETWORK);},()->true);
         check(failsTwice.requests==2&&failsTwice.pages.isEmpty()&&failsTwice.reason==ClosedPairPolicy.Reason.NETWORK,"bounded retry");
-        System.out.println("Closed pair policy: 8 deterministic checks passed; two fresh successes required, no partial reuse, paced, 429/invalid/deadline/cancel fail closed.");
+        Fake k=new Fake(1000);List<Long> shared=new ArrayList<>();
+        var both=new ClosedPairPolicy(k,95000);
+        check(both.read("5m",300000,0,(p,e)->{shared.add(k.elapsed());return 1;},()->true).reason==null,"metadata follows pair");
+        check(both.readOne("contracts",(p,e)->{shared.add(k.elapsed());return 1;},()->true).reason==null,"metadata read");
+        check(both.read("1m",60000,0,(p,e)->{shared.add(k.elapsed());return 1;},()->true).reason==null,"minute after metadata");
+        for(int i=1;i<shared.size();i++)check(shared.get(i)-shared.get(i-1)>=2500,"shared pacing");
+        var failed=both.readOne("fundingRate",(p,e)->{throw failure(ClosedPairPolicy.Reason.RATE_LIMIT);},()->true);
+        check(failed.requests==1&&failed.pages.isEmpty()&&failed.reason==ClosedPairPolicy.Reason.RATE_LIMIT,"single no retry");
+        var stopped=both.readOne("premiumIndex",(p,e)->1,()->false);
+        check(stopped.requests==0&&stopped.reason==ClosedPairPolicy.Reason.CANCELLED,"metadata cancel");
+        System.out.println("Closed pair policy: 8 original plus metadata shared pacing, cancellation and no-retry checks passed; two fresh successes required, no partial reuse, paced, 429/invalid/deadline/cancel fail closed.");
     }
 }

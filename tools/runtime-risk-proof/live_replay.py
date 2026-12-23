@@ -6,7 +6,9 @@ tradable signal. The native connection is closed when the diagnostic appears.
 from types import SimpleNamespace
 import live_core as core
 from live_observation import Observation
-from app.market import STEPS
+from app.market import STEPS, timestamp
+from public_contract import contract
+import public_fields
 
 MAX_FRAME=1048576
 MAX_BYTES=8*1024*1024
@@ -15,7 +17,7 @@ MAX_FRAMES=4096
 
 def check_live_recording(packet, periods):
     fail=lambda reason: {"ready":False,"reason":reason,"publish":False}
-    old_now,old_time=core.now,core.time
+    old_now,old_time,old_public=core.now,core.time,public_fields.now
     try:
         start,mono,end,elapsed=(packet[k] for k in ("startWall","startElapsed","wall","elapsed"))
         if any(type(x) is not int for x in (start,mono,end,elapsed,packet["session"])):
@@ -32,6 +34,7 @@ def check_live_recording(packet, periods):
         clock=[start]
         core.now=lambda: clock[0]
         core.time=SimpleNamespace(time=lambda:clock[0]/1000)
+        public_fields.now=core.now
         o=Observation()
         sid=o.opened(lambda _:None)
         ack_at=None
@@ -62,14 +65,45 @@ def check_live_recording(packet, periods):
                 return fail(period+" 收盘双次读取早于订阅确认或缺失")
             if not o.reconciled(sid,period,pair):
                 return fail(period+" 收盘双次核验失败")
+        inputs=packet.get("riskInputs")
+        required={"contracts","premiumIndex","fundingRate"}
+        if not isinstance(inputs,dict) or set(inputs)!=required:
+            return fail("同会话合约或资金费证据缺失")
+        for name in sorted(required):
+            row=inputs[name]
+            requested,received,raw=(row[k] for k in ("requested","received","raw"))
+            if (type(requested) is not int or type(received) is not int or
+                not ack_at<=requested<=received<=end or received-requested>12000 or
+                type(raw.get("code")) is not int or raw["code"]!=0):
+                return fail(name+" 请求时间或业务码异常")
+            data=raw["data"]
+            if name=="contracts":
+                contract(data,received)
+                if not 0<=end-received<=3600000:
+                    return fail("合约规则过期")
+            elif name=="premiumIndex":
+                premium=public_fields.check_fields(name,data)
+                stamp=timestamp(premium["time"],end) if premium.get("time") is not None else received
+                if (not 0<=end-stamp<=core.TTL[name] or type(premium["nextFundingTime"]) is not int
+                    or premium["nextFundingTime"]<=end):
+                    return fail("标记价格或资金费时间异常")
+            else:
+                if not isinstance(data,list) or not 0<len(data)<=10:
+                    return fail("资金费历史缺失")
+                public_fields.check_fields(name,data)
+                if (any(type(r["fundingTime"]) is not int or r["fundingTime"]>end for r in data)
+                    or len({r["fundingTime"] for r in data})!=len(data)
+                    or not 0<=end-received<=core.TTL[name]):
+                    return fail("资金费历史时间或重复异常")
         result=o.capture(sid)
         if not result["ready"]:
             return fail("实时行情未就绪 · "+result["reason"])
         return {"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
-                "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),
+                "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,
                 "as_of":end,"publish":False}
     except (ValueError, KeyError, IndexError, TypeError, ArithmeticError, AttributeError):
         return fail("实时证据形式异常")
     finally:
         core.now=old_now
         core.time=old_time
+        public_fields.now=old_public
