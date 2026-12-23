@@ -85,7 +85,7 @@ jobs:
           grep -Fxq classes.dex "$RUNNER_TEMP/contents"
           mkdir "$RUNNER_TEMP/ticker-dex"
           unzip -jq "$apk" 'classes*.dex' -d "$RUNNER_TEMP/ticker-dex"
-          echo "Check native module registration classes"
+          echo "Check preserved native codec and local-analysis registration classes"
           grep -al 'expo/modules/btcquotecodec/BtcQuoteCodecModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/codec-files"
           grep -al 'expo/modules/btclocalanalysis/BtcLocalAnalysisModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/local-files"
           echo "Check bundled secrets and credentials filenames"
