@@ -107,7 +107,7 @@ jobs:
         env:
           NODE_ENV: development
         run: |
-          ./gradlew :app:assembleDebug --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+          ./gradlew :btc-short-watch:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
           stat -c '%s bytes' "$apk"

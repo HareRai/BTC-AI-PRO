@@ -2,6 +2,7 @@ import { origin, fixed, storeOrigin } from "./origin";
 import { Plans } from "./plans";
 import { Pressable, TextInput } from "react-native";
 import { MonitorCard } from "./Monitor";
+import { ShortWatchPanel } from "./ShortWatchPanel";
 import { AiSettings } from "./AiPanel";
 import { Brief, RiskForm } from "./StrategyPanel";
 import { Chart } from "./Chart";
@@ -259,6 +260,7 @@ export function Settings() {
           </>
         )}
       </View>
+      <ShortWatchPanel />
       <AiSettings />
       {direct ? (
         <Text style={s.note}>风险设置需连接专用 HTTPS 后端。</Text>

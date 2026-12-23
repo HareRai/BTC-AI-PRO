@@ -161,6 +161,7 @@ const { QuotePage, Settings, Page } = module("src/view.tsx", {
   "./origin": { origin, fixed: "" },
   "./plans": { Plans: React.createContext({}) },
   "./Monitor": { MonitorCard: marker("MOCK-MONITOR") },
+  "./ShortWatchPanel": { ShortWatchPanel: marker("MOCK-SHORT-WATCH") },
   "./AiPanel": { AiSettings: marker("MOCK-AI-SETTINGS") },
   "./Chart": { Chart: marker("MOCK-CHART") },
   "./StrategyPanel": { RiskForm: marker("MOCK-RISK-FORM") },

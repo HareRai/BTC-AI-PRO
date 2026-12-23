@@ -1,0 +1,82 @@
+name: Short watch standalone ARM64 preview APK
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    # Trigger only an intentional preview candidate, not follow-up evidence pushes.
+    paths: ['.github/workflows/phase8-watch-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run check && npm test
+      - run: npm audit --audit-level=moderate
+      - run: npx expo install --check
+      - run: npx expo prebuild -p android --no-install
+      - name: Isolate the test package, embed JS and verify a disposable test signature
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret"
+          export TEST_STORE_PASS="$secret"
+          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewwatch'/" \
+                 -e "s/file('debug.keystore')/file('temporary.keystore')/" \
+                 -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
+          grep -q 'com.btcaipro.app.previewwatch' app/build.gradle
+          grep -q 'temporary.keystore' app/build.gradle
+          trap 'rm -f app/temporary.keystore' EXIT
+          keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
+            -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
+            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro short watch preview'
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+          apk=app/build/outputs/apk/release/app-release.apk
+          sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$sdk" verify --print-certs "$apk"
+          aapt="$(dirname "$sdk")/aapt"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
+          grep -E "^package: name='com.btcaipro.app.previewwatch'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
+          grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
+          grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/contents"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/watch-manifest.txt"
+          grep -q 'expo.modules.btcshortwatch.ShortWatchService' "$RUNNER_TEMP/watch-manifest.txt"
+          grep -q 'android.permission.FOREGROUND_SERVICE_DATA_SYNC' "$RUNNER_TEMP/watch-manifest.txt"
+          unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/js-bundle"
+          if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
+          if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
+          mkdir "$RUNNER_TEMP/preview"
+          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-short-watch-arm64.apk"
+          cd "$RUNNER_TEMP/preview"
+          echo "$GITHUB_SHA" > commit.txt
+          sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > apk-info.txt
+          "$sdk" verify --print-certs *.apk >> apk-info.txt
+          stat -c '%s bytes' *.apk | tee -a apk-info.txt
+          sha256sum *.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BTC-AI-Pro-short-watch-${{ github.sha }}
+          path: ${{ runner.temp }}/preview/
+          if-no-files-found: error
+          retention-days: 7

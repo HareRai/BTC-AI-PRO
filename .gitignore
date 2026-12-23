@@ -13,7 +13,7 @@ __pycache__/
 node_modules/
 .expo/
 dist/
-android/
+/apps/mobile/android/
 ios/
 *.apk
 *.aab
