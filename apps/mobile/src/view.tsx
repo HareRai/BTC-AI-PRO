@@ -1,3 +1,5 @@
+import { themeOptions } from "./themePreference";
+import { themedStyles, useTheme } from "./theme";
 import { origin, fixed, storeOrigin } from "./origin";
 import { Plans } from "./plans";
 import { Pressable, TextInput } from "react-native";
@@ -14,10 +16,6 @@ import Constants from "expo-constants";
 import { Feed, direct } from "./feed";
 import { probeBackend, type PriceSnapshot } from "./connection";
 
-const mint = "#75E9CB",
-  white = "#F1F6FC",
-  muted = "#A7B7CA",
-  amber = "#FFBA72";
 export function Page({
   title,
   children,
@@ -25,10 +23,13 @@ export function Page({
   title: string;
   children: ReactNode;
 }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const { accent: mint } = colors;
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
-      style={{ flex: 1, backgroundColor: "#0A111C" }}
+      style={{ flex: 1, backgroundColor: colors.background }}
     >
       <ScrollView contentContainerStyle={s.page}>
         <View style={s.line}>
@@ -44,6 +45,7 @@ export function Page({
   );
 }
 function Row({ label, value }: { label: string; value: string }) {
+  const s = useStyles();
   return (
     <View style={[s.line, s.row]}>
       <Text style={s.note}>{label}</Text>
@@ -63,6 +65,8 @@ function backendStatus({ mode, tick, backendIssue }: PriceSnapshot) {
         : "检查中";
 }
 export function QuotePage({ market = false }: { market?: boolean }) {
+  const s = useStyles();
+  const { colors: { accent: mint, warning: amber, muted } } = useTheme();
   const snapshot = useContext(Feed);
   const { tick, error, clock, lag, mode } = snapshot;
   const fallback = mode === "fallback";
@@ -151,12 +155,14 @@ export function QuotePage({ market = false }: { market?: boolean }) {
         )}
       </View>
       <Text style={s.note}>
-        正常时每 5 秒刷新，超过 15 秒隐藏价格。仅展示公开行情，不连接交易账户。
+        前台优先实时推送，断开时约每 5 秒轮询；超过 15 秒隐藏价格。仅展示公开行情，不连接交易账户。
       </Text>
     </Page>
   );
 }
 export function Pending({ title, info }: { title: string; info: string }) {
+  const s = useStyles();
+  const { colors: { muted } } = useTheme();
   return (
     <Page title={title}>
       <View style={s.panel}>
@@ -167,7 +173,43 @@ export function Pending({ title, info }: { title: string; info: string }) {
     </Page>
   );
 }
+function AppearanceSettings() {
+  const s = useStyles();
+  const { colors, mode, setMode } = useTheme();
+  const [error, setError] = useState(false);
+  const selection = useRef(0);
+  return (
+    <View style={s.panel}>
+      <Text style={s.bold}>外观</Text>
+      <Text style={s.note}>跟随系统时，手机切换浅色或深色，App 会同步。</Text>
+      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+        {themeOptions.map(([option, label]) => (
+          <Pressable
+            key={option}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: mode === option }}
+            onPress={() => {
+              const id = ++selection.current;
+              setError(false);
+              void setMode(option).catch(() => { if (id === selection.current) setError(true); });
+            }}
+            style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 12, borderRadius: 9,
+              borderWidth: 1, borderColor: mode === option ? colors.accent : colors.border,
+              backgroundColor: mode === option ? colors.selected : colors.control }}
+          >
+            <Text style={{ color: mode === option ? colors.accent : colors.text, fontWeight: mode === option ? "700" : "400" }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {error && <Text style={s.alert} accessibilityLiveRegion="polite">外观已切换，但没能记住设置。请再试一次。</Text>}
+    </View>
+  );
+}
+
 export function Settings() {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const { muted, accent: mint } = colors;
   const { device } = useContext(Plans);
   const feed = useContext(Feed);
   const [address, setAddress] = useState(origin);
@@ -200,6 +242,7 @@ export function Settings() {
   }
   return (
     <Page title="设置">
+      <AppearanceSettings />
       <View style={s.panel}>
         <Row label="品种" value="BTC-USDT 永续" />
         <Row label="配置通道" value={direct ? "BingX 直连" : "项目后端"} />
@@ -228,7 +271,7 @@ export function Settings() {
               maxLength={255}
               style={[
                 s.value,
-                { minHeight: 48, backgroundColor: "#091424", padding: 10 },
+                { minHeight: 48, backgroundColor: colors.input, padding: 10 },
               ]}
               value={address}
               onChangeText={edit}
@@ -271,7 +314,7 @@ export function Settings() {
     </Page>
   );
 }
-const s = StyleSheet.create({
+const useStyles = themedStyles((colors) => StyleSheet.create({
   page: { padding: 20, gap: 16, paddingBottom: 40 },
   line: {
     flexDirection: "row",
@@ -280,19 +323,19 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
     gap: 6,
   },
-  brand: { fontSize: 15, fontWeight: "900", letterSpacing: 1.3, color: white },
-  title: { fontSize: 27, fontWeight: "700", color: white, marginTop: 8 },
+  brand: { fontSize: 15, fontWeight: "900", letterSpacing: 1.3, color: colors.text },
+  title: { fontSize: 27, fontWeight: "700", color: colors.text, marginTop: 8 },
   panel: {
-    backgroundColor: "#111F30",
+    backgroundColor: colors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "#25354A",
+    borderColor: colors.border,
     padding: 18,
   },
   pair: { flexDirection: "row", alignItems: "center", gap: 9 },
   coin: {
-    backgroundColor: "#FFB661",
-    color: "#2A1801",
+    backgroundColor: colors.bitcoin,
+    color: colors.onBitcoin,
     fontSize: 18,
     textAlign: "center",
     width: 30,
@@ -300,10 +343,10 @@ const s = StyleSheet.create({
     borderRadius: 15,
     fontWeight: "800",
   },
-  bold: { color: white, fontSize: 16, fontWeight: "700" },
-  note: { color: muted, fontSize: 13, lineHeight: 21 },
+  bold: { color: colors.text, fontSize: 16, fontWeight: "700" },
+  note: { color: colors.muted, fontSize: 13, lineHeight: 21 },
   value: {
-    color: white,
+    color: colors.text,
     fontSize: 14,
     fontVariant: ["tabular-nums"],
     flexShrink: 1,
@@ -312,16 +355,16 @@ const s = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     fontSize: 42,
     fontWeight: "700",
-    color: white,
+    color: colors.text,
     marginVertical: 5,
   },
   row: {
     paddingVertical: 11,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: "#354256",
+    borderColor: colors.border,
   },
-  alert: { color: amber, marginTop: 12 },
-});
+  alert: { color: colors.warning, marginTop: 12 },
+}));
 
 type Part = {
   data: Record<string, number | string> | null;
@@ -337,6 +380,9 @@ type Summary = {
   price: Part;
 };
 function Overview() {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const { accent: mint, warning: amber, muted } = colors;
   const [value, set] = useState<Summary>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -421,7 +467,7 @@ function Overview() {
               s.bold,
               {
                 color:
-                  change === undefined ? muted : change < 0 ? "#FF7286" : mint,
+                  change === undefined ? muted : change < 0 ? colors.danger : mint,
               },
             ]}
           >

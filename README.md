@@ -34,6 +34,8 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ## 安卓开发
 
+在「设置 → 外观」选择跟随系统、浅色或深色。默认跟随安卓系统，手动选择会保存；切换外观不需要重启，也不会改变行情或策略计算。
+
 Node 24.24.0、npm 11、Expo SDK 58。应用默认直接访问 BingX 官方 HTTPS 价格接口，便于独立验证。接入已部署的个人后端时，在 apps/mobile/.env 设置 EXPO_PUBLIC_API_URL 为 HTTPS 源站，重新启动打包器或重新构建。后端模式出错时不切换来源。
 
 ```bash

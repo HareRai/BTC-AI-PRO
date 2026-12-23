@@ -1,3 +1,4 @@
+import { themedStyles, useTheme } from "./theme";
 import { useState, useContext, useEffect, useRef, type ReactNode } from "react";
 import {
   Alert,
@@ -26,22 +27,18 @@ import {
   type Form,
 } from "./strategy";
 
-const mint = "#75E9CB",
-  amber = "#FFBA72",
-  red = "#FF8090",
-  muted = "#A7B7CA";
-const s = StyleSheet.create({
+const useStyles = themedStyles((colors) => StyleSheet.create({
   card: {
     padding: 16,
-    backgroundColor: "#111F30",
+    backgroundColor: colors.surface,
     gap: 9,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#283A51",
+    borderColor: colors.border,
   },
-  h: { fontSize: 17, fontWeight: "700", color: "#F1F6FC" },
+  h: { fontSize: 17, fontWeight: "700", color: colors.text },
   detail: {
-    color: muted,
+    color: colors.muted,
     lineHeight: 22,
     fontSize: 14,
     fontVariant: ["tabular-nums"],
@@ -53,25 +50,27 @@ const s = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: "#172941",
+    backgroundColor: colors.control,
   },
   input: {
-    color: "#F1F6FC",
+    color: colors.text,
     fontSize: 16,
     padding: 12,
-    backgroundColor: "#0A1523",
+    backgroundColor: colors.input,
     borderRadius: 10,
     minHeight: 48,
   },
-});
+}));
 function Note({
   children,
-  color = muted,
+  color,
 }: {
   children: ReactNode;
   color?: string;
 }) {
-  return <Text style={[s.detail, { color }]}>{children}</Text>;
+  const s = useStyles();
+  const { colors: { muted } } = useTheme();
+  return <Text style={[s.detail, { color: color ?? muted }]}>{children}</Text>;
 }
 function Button({
   label,
@@ -84,19 +83,24 @@ function Button({
   active?: boolean;
   busy?: boolean;
 }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const { accent: mint } = colors;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active, disabled: busy }}
       disabled={busy}
       onPress={onPress}
-      style={[s.button, active && { backgroundColor: "#17473F" }]}
+      style={[s.button, active && { backgroundColor: colors.selected }]}
     >
-      <Note color={active ? mint : "#DCE7F5"}>{label}</Note>
+      <Note color={active ? mint : colors.body}>{label}</Note>
     </Pressable>
   );
 }
 export function Brief() {
+  const s = useStyles();
+  const { colors: { accent: mint, danger: red, warning: amber } } = useTheme();
   const { active, data, error } = useContext(Plans);
   return (
     <View style={s.card}>
@@ -130,6 +134,8 @@ export function Brief() {
   );
 }
 export function RiskForm() {
+  const s = useStyles();
+  const { colors: { muted, warning: amber } } = useTheme();
   const { device, save, clear } = useContext(Plans);
   const [form, set] = useState<Form>({});
   const [token, auth] = useState("");
@@ -239,6 +245,8 @@ export function RiskForm() {
 
 type Journal = { at: number; state: string; note: string };
 export function StrategyList() {
+  const s = useStyles();
+  const { colors: { warning: amber, accent: mint, danger: red } } = useTheme();
   const { active, device, data, time } = useContext(Plans);
   const [filter, change] = useState("有效");
   const [history, list] = useState<RecordView[]>([]);

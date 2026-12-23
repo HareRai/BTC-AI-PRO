@@ -7,7 +7,7 @@
     "platforms": [
       "android"
     ],
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#0A111C",
     "android": {
       "package": "com.btcaipro.app",

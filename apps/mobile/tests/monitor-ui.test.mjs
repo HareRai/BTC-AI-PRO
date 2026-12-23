@@ -1,3 +1,4 @@
+import { makeThemeFixture } from "./theme-fixture.mjs";
 // Exercise the real React components against synthetic data. No native rendering claims.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -38,6 +39,7 @@ function component(name, extra = "") {
     react: React,
     "react/jsx-runtime": runtime,
     "react-native": native,
+    "./theme": makeThemeFixture(),
     "./plans": { Plans },
     "./local": {},
     "./notices": notices,

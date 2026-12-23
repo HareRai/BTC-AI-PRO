@@ -1,3 +1,5 @@
+import { makeThemeFixture } from "./theme-fixture.mjs";
+import * as themePreference from "../src/themePreference.ts";
 // Synthetic transport and React renders. No claims about an actual host or phone.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +21,7 @@ function module(path, imports, globals = {}) {
         module: ts.ModuleKind.CommonJS,
       },
     }).outputText,
-    { exports: output, require: (name) => imports[name] ?? {}, AbortController, Error, setTimeout, clearTimeout, ...globals },
+    { exports: output, require: (name) => name.endsWith("/theme") ? makeThemeFixture() : name === "./themePreference" ? themePreference : imports[name] ?? {}, AbortController, Error, setTimeout, clearTimeout, ...globals },
   );
   return output;
 }

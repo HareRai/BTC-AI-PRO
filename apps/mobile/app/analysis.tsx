@@ -1,3 +1,4 @@
+import { themedStyles, useTheme } from "../src/theme";
 import { useContext, useState } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { Page } from "../src/view";
@@ -8,6 +9,8 @@ import { AiPanel } from "../src/AiPanel";
 const fmt = (x: number | null | undefined) =>
   typeof x === "number" && Number.isFinite(x) ? x.toFixed(2) : "—";
 export default function Screen() {
+  const s = useStyles();
+  const { colors } = useTheme();
   const { tick, mode } = useContext(Feed);
   const fallback = mode === "fallback";
   const { data: r, error } = useReport(!direct && !fallback);
@@ -35,7 +38,7 @@ export default function Screen() {
                 s.title,
                 !r.analysis_validity || r.direction === "周期冲突"
                   ? s.alert
-                  : { color: (r.trend_score ?? 0) < 0 ? "#FF8496" : "#75E9CB" },
+                  : { color: (r.trend_score ?? 0) < 0 ? colors.danger : colors.accent },
               ]}
             >
               {r.direction}
@@ -137,19 +140,19 @@ export default function Screen() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: i === key }}
                 onPress={() => select(i)}
-                style={[s.card, key === i && { borderColor: "#75E9CB" }]}
+                style={[s.card, key === i && { borderColor: colors.accent }]}
               >
                 <Text
                   style={[
                     s.text,
                     {
                       color: !f.analysis_validity
-                        ? "#FFBA72"
+                        ? colors.warning
                         : f.trend.direction === 1
-                          ? "#75E9CB"
+                          ? colors.accent
                           : f.trend.direction === -1
-                            ? "#FF8496"
-                            : "#E2EAF6",
+                            ? colors.danger
+                            : colors.body,
                     },
                   ]}
                 >
@@ -182,18 +185,18 @@ export default function Screen() {
     </Page>
   );
 }
-const s = StyleSheet.create({
+const useStyles = themedStyles((colors) => StyleSheet.create({
   card: {
-    backgroundColor: "#102035",
+    backgroundColor: colors.surface,
     padding: 14,
     gap: 7,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#243750",
+    borderColor: colors.border,
     marginVertical: 5,
   },
-  title: { fontSize: 19, fontWeight: "700", color: "#EDF5FF", marginTop: 10 },
-  text: { color: "#E2EAF6", fontSize: 15, lineHeight: 24 },
-  note: { color: "#A7B7CA", lineHeight: 22 },
-  alert: { color: "#FFBA72", lineHeight: 23 },
-});
+  title: { fontSize: 19, fontWeight: "700", color: colors.text, marginTop: 10 },
+  text: { color: colors.body, fontSize: 15, lineHeight: 24 },
+  note: { color: colors.muted, lineHeight: 22 },
+  alert: { color: colors.warning, lineHeight: 23 },
+}));

@@ -1,3 +1,4 @@
+import { useTheme } from "./theme";
 import { useState } from "react";
 import { View, Text, Pressable, ScrollView } from "react-native";
 import type { Point } from "./research";
@@ -11,11 +12,12 @@ export function StudyChart({
   points: Point[];
   bars?: boolean;
 }) {
+  const { colors } = useTheme();
   const [zoom, setZoom] = useState(1);
   const [focus, setFocus] = useState(0);
   const [width, setWidth] = useState(290);
   if (!points.length)
-    return <Text style={{ color: "#A7B7CA" }}>样本不足，暂无图表</Text>;
+    return <Text style={{ color: colors.muted }}>样本不足，暂无图表</Text>;
   const stride = Math.max(1, Math.ceil(points.length / 360));
   const visible = points.filter(
     (_, i) => i % stride === 0 || i === points.length - 1,
@@ -32,13 +34,13 @@ export function StudyChart({
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={{ color: "#C5D6EC", flex: 1 }}>
+        <Text style={{ color: colors.body, flex: 1 }}>
           {selected.x} {metric(selected.y)}{" "}
           {selected.other != null ? " · 基准 " + metric(selected.other) : ""}
         </Text>
         {[1, 2, 4].map((z) => (
           <Pressable key={z} onPress={() => setZoom(z)} style={{ padding: 8 }}>
-            <Text style={{ color: z === zoom ? "#75E9CB" : "#A7B7CA" }}>
+            <Text style={{ color: z === zoom ? colors.accent : colors.muted }}>
               {z}×
             </Text>
           </Pressable>
@@ -49,7 +51,7 @@ export function StudyChart({
           style={{
             width: visible.length * dx + 16,
             height: 158,
-            backgroundColor: "#0B1420",
+            backgroundColor: colors.background,
           }}
         >
           {[12, 69, 127].map((y) => (
@@ -61,7 +63,7 @@ export function StudyChart({
                 left: 0,
                 right: 0,
                 height: 1,
-                backgroundColor: "#21344A",
+                backgroundColor: colors.chartGrid,
               }}
             />
           ))}
@@ -104,15 +106,15 @@ export function StudyChart({
                       width: dx * 0.75,
                       top: Math.min(py(0), py(p.y)),
                       height: Math.max(1, Math.abs(py(p.y) - py(0))),
-                      backgroundColor: p.y < 0 ? "#FF818C" : "#75E9CB",
+                      backgroundColor: p.y < 0 ? colors.danger : colors.accent,
                     }}
                   />
                 ) : (
-                  prev && line(p.y, prev.y, "#75E9CB")
+                  prev && line(p.y, prev.y, colors.accent)
                 )}
                 {p.other != null &&
                   prev?.other != null &&
-                  line(p.other, prev.other, "#FDBA74")}
+                  line(p.other, prev.other, colors.warning)}
               </View>
             );
           })}
@@ -123,7 +125,7 @@ export function StudyChart({
               top: 4,
               height: 132,
               width: 1,
-              backgroundColor: "#B9C8D9",
+              backgroundColor: colors.chartGrid,
             }}
           />
           <Pressable
@@ -143,7 +145,7 @@ export function StudyChart({
           />
         </View>
       </ScrollView>
-      <Text style={{ color: "#95ACC5", fontSize: 11 }}>
+      <Text style={{ color: colors.muted, fontSize: 11 }}>
         低 {metric(low)} · 高 {metric(high)}　水平拖动，点按取值
         {stride > 1 ? " · 抽样显示" : ""}
       </Text>
