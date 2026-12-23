@@ -75,3 +75,21 @@ test("local two-stage candidate is a single-use private rollback payload, never 
   assert.match(pane,/journal\.rehearseAfterIndependentValidation/);
   assert.doesNotMatch(pane,/journal\.storeAfterIndependentValidation|addJavascriptInterface/);
 });
+
+test("native storage self-test uses a pinned synthetic fixture and isolated DB only",()=>{
+  const root="../../../tools/runtime-risk-proof/";
+  const raw=read(root+"fixtures/native-journal-synthetic.json");
+  const fixture=JSON.parse(raw);
+  assert.equal(fixture.kind,"SYNTHETIC_TEST_ONLY_NEVER_TRADE");
+  assert.equal(fixture.cases.length,12);
+  assert.ok(fixture.cases.every(x=>x.label.startsWith("synthetic-")&&x.ticket.symbol==="BTC-USDT"));
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const journal=read(base+"LocalStrategyJournal.java"),self=read(base+"NativeJournalSelfTest.java"),pane=read(base+"ClosedAnalysisPane.java");
+  assert.match(journal,/if\(!testOnly\)throw new IllegalStateException\("synthetic commit forbidden in real journal"\)/);
+  assert.match(journal,/throw new IllegalStateException\("real publication is disabled in this preview"\)/);
+  assert.match(self,/app\.deleteDatabase\(name\)/);
+  assert.match(self,/rehearseAfterIndependentValidation/);
+  assert.match(self,/fixture hash/);
+  assert.match(pane,/NativeJournalSelfTest\.run\(getContext\(\)\)/);
+  assert.doesNotMatch(pane,/synthetic-journal-fixtures\.json/); // never web-exposed
+});

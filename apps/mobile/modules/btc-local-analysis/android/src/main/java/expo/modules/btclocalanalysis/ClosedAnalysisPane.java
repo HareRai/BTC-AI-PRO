@@ -56,7 +56,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
-    private final Button refresh, liveRefresh;
+    private final Button refresh, liveRefresh, storageCheck;
     private volatile PublicObservationSocket liveSocket;
     private String riskDraft="";
     private final TextView status;
@@ -77,8 +77,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
         liveRefresh.setText("实时行情准入核验（不发布）");
         liveRefresh.setEnabled(false);
         liveRefresh.setOnClickListener(v -> poll(true));
+        storageCheck=new Button(context);
+        storageCheck.setText("存储自检（模拟，独立数据库）");
+        storageCheck.setEnabled(false);
+        storageCheck.setOnClickListener(v->runStorageSelfTest());
         addView(refresh,new LayoutParams(-1,-2));
         addView(liveRefresh,new LayoutParams(-1,-2));
+        addView(storageCheck,new LayoutParams(-1,-2));
         addView(status,new LayoutParams(-1,-2));
     }
 
@@ -139,9 +144,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(visibility!=VISIBLE) {
             generation++;closeLive();riskDraft="";
             send("window.cancelClosedFeed?.()");
-            if(refresh!=null&&liveRefresh!=null)enable(false);
+            if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(false);
             if(status!=null)status.setText("页面不可见，已清除分析结果。");
-        } else if(refresh!=null&&liveRefresh!=null) enable(ready);
+        } else if(refresh!=null&&liveRefresh!=null&&storageCheck!=null) enable(ready);
     }
     public void setRiskDraft(String value){
         // In-memory only. Empty string means no explicit reference profile.
@@ -149,7 +154,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(!riskDraft.equals(value)){
             riskDraft=value;generation++;closeLive();
             send("window.cancelClosedFeed?.()");
-            if(refresh!=null&&liveRefresh!=null)enable(ready);
+            if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(ready);
         }
     }
     public void setDark(boolean value) {
@@ -173,7 +178,33 @@ public final class ClosedAnalysisPane extends LinearLayout {
         return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
     }
 
-    private void enable(boolean value){refresh.setEnabled(value);liveRefresh.setEnabled(value);}
+    private void enable(boolean value){
+        refresh.setEnabled(value);liveRefresh.setEnabled(value);
+        storageCheck.setEnabled(value&&NativeJournalSelfTest.available(getContext()));
+    }
+    private void runStorageSelfTest(){
+        final ExecutorService pool=executor;
+        if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!OWNER.compareAndSet(false,true)){status.setText("已有核验任务，请完成后再试。");return;}
+        final int id=generation;
+        enable(false);
+        status.setText("正在运行明确模拟数据的本机独立存储自检…");
+        try{
+            pool.execute(()->{
+                String result;
+                try{result=NativeJournalSelfTest.run(getContext());}
+                catch(Exception|LinkageError failure){
+                    result="存储自检未通过。未启用真实策略；需检查本机存储兼容性。";
+                }
+                finally{OWNER.set(false);}
+                final String message=result;
+                ui.post(()->{
+                    if(id!=generation||web==null)return;
+                    enable(ready);status.setText(message);
+                });
+            });
+        }catch(RuntimeException e){OWNER.set(false);enable(ready);status.setText("存储自检未能启动。");}
+    }
     private void closeLive(){PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
     private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs) throws org.json.JSONException {
         JSONArray frames=new JSONArray();

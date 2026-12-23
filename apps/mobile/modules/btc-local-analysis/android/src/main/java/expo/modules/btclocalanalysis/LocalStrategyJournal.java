@@ -20,9 +20,23 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
     private static final String FILE="btc-local-strategy-preview-v1.db";
     private static final String[] TERMINAL={"已归档","已失效","已过期","触及TP3","触及止损","事件顺序不确定"};
     static final String[] TABLES={"strategy_ticket","strategy_event","strategy_candidate","strategy_config"};
+    private final boolean testOnly;
     LocalStrategyJournal(Context context) {
-        super(context.getApplicationContext(),FILE,null,1);
+        this(context,FILE,false);
+    }
+    private LocalStrategyJournal(Context context,String name,boolean synthetic) {
+        super(context.getApplicationContext(),name,null,1);
+        testOnly=synthetic;
         setWriteAheadLoggingEnabled(false);
+    }
+    static LocalStrategyJournal isolatedSynthetic(Context context,String name){
+        if(name==null||!name.matches("btc-local-selftest-[0-9a-f]{32}\\.db"))
+            throw new IllegalArgumentException("invalid isolated test name");
+        return new LocalStrategyJournal(context,name,true);
+    }
+    String storeSyntheticForSelfTest(String source,LocalPublicationGate.Limits limits,long at) throws JSONException {
+        if(!testOnly)throw new IllegalStateException("synthetic commit forbidden in real journal");
+        return write(source,limits,at,true);
     }
     @Override public void onConfigure(SQLiteDatabase db) {
         super.onConfigure(db);
@@ -83,7 +97,7 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
      * cannot be interpreted as successful publication.
      */
     String storeAfterIndependentValidation(String source,LocalPublicationGate.Limits limits,long at) throws JSONException {
-        return write(source,limits,at,true);
+        throw new IllegalStateException("real publication is disabled in this preview");
     }
     /** Same native transaction and cumulative checks, but ALWAYS rolls back both rows. */
     String rehearseAfterIndependentValidation(String source,LocalPublicationGate.Limits limits,long at) throws JSONException {

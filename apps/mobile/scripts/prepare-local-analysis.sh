@@ -9,6 +9,10 @@ mkdir -p "$out"
 for file in lab.css lab.js lab.py closed_feed.py; do cp "$lab/assets/$file" "$out/$file"; done
 cp "$repo/tools/runtime-risk-proof/live-pane.js" "$out/live-pane.js"
 cp "$repo/tools/runtime-risk-proof/risk-worker.js" "$out/risk-worker.js"
+# Native-only synthetic fixture, excluded from WebView resource allowlist.
+fixture="$repo/tools/runtime-risk-proof/fixtures/native-journal-synthetic.json"
+test "$(sha256sum "$fixture" | cut -d' ' -f1)" = '782910de17d7d553e2e1deb6f099100cd7d7895fedcfa87583f551d16584c1de'
+cp "$fixture" "$out/synthetic-journal-fixtures.json"
 # No live quote JavaScript, network capability, or JS bridge in the local analysis pane.
 cat > "$out/index.html" <<'HTML'
 <!doctype html>

@@ -69,6 +69,9 @@ jobs:
       - name: Twice-checked original strategy and journal rollback rehearsal (synthetic)
         working-directory: .
         run: bash tools/runtime-risk-proof/check-two-phase.sh
+      - name: Regenerate built-in isolated native journal fixture (synthetic only)
+        working-directory: .
+        run: PYTHONPATH=backend:backend/tests python tools/runtime-risk-proof/native_journal_fixture.py tools/runtime-risk-proof/fixtures/native-journal-synthetic.json --check
       - name: Reject sensitive file paths
         working-directory: .
         run: |
