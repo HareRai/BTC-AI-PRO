@@ -1,0 +1,1 @@
+{"mode": "real public host-only, no publication", "ready": false, "publish": false, "failure": "ValueError", "detail": "REST business code", "counts": {"frames": 530, "rest_reads": 4, "periods_confirmed": 2}}

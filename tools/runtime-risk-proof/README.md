@@ -35,3 +35,13 @@ analysis. Full continuous public WS state, synchronized closed candles,
 verified funding/contract inputs, original risk and immutable ticket gates,
 recovery/expiry behavior and version/dependency audit must be completed
 before enabling a real strategy plan on an Android build.
+
+## Live admission experiment (separate, not in APK)
+
+`prepare_live.py` extracts the original public collector parsing and readiness
+methods; `live_observation.py` attaches same-session confirmed REST pairs to
+the original WS status. `live_check.py` and `run_live.mjs` compare 42 deterministic
+host/WASM cases. The optional `live_public_probe.py` opens one bounded public
+host connection, stopping on the first failed REST request. Neither the proof
+nor the public probe publishes a strategy. See
+[verification notes](../../docs/acceptance/evidence/v08/mobile-live-admission.md).
