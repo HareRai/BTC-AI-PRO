@@ -57,7 +57,10 @@ try {
   assert.match(result,/自检通过/,JSON.stringify(errors));
   assert.match(result,/缺失最新 1m 收盘 K 线：已阻断策略/);
   console.log(result);
-  await evaluate(`window.WebSocket = class {
+  await evaluate(`window.__t0=window.setTimeout;window.__i0=window.setInterval;
+    window.setTimeout=(fn,ms,...args)=>{if(ms>=12000)window.__watch=ms;return window.__t0(fn,ms,...args)};
+    window.setInterval=(fn,ms,...args)=>{if(ms===500)window.__checkExpiry=fn;return window.__i0(fn,ms,...args)};
+    window.WebSocket = class {
     constructor(url){
       this.url=url;window.testSocket=this; this.sent=[];
       setTimeout(()=>this.onopen?.(),0);
@@ -66,6 +69,9 @@ try {
   document.querySelector("#stream-button").click()`);
   await until(()=>evaluate('window.testSocket?.sent?.length'));
   assert.equal(await evaluate('window.testSocket.url'),"wss://open-api-swap.bingx.com/swap-market");
+  await evaluate('window.testSocket.onmessage({data:JSON.stringify({id:"btc-price-display",code:0})})');
+  await until(()=>evaluate('document.querySelector("#stream-price").textContent.includes("已连接")'));
+  assert.equal(await evaluate('window.__watch'),25000);
   await evaluate(`window.testFrame=(at)=>JSON.stringify(
     {code:0,dataType:"BTC-USDT@lastPrice",data:{s:"BTC-USDT",c:"100.25",E:at}});
     window.testSocket.onmessage({data:window.testFrame(Date.now()-20000)})`);
@@ -73,12 +79,25 @@ try {
   assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.25/);
   await evaluate('window.testSocket.onmessage({data:window.testFrame(Date.now()-4)})');
   await until(()=>evaluate('document.querySelector("#stream-price").textContent.includes("100.25")'));
+  await evaluate(`(async()=>{
+    const frame=JSON.stringify({code:0,dataType:"BTC-USDT@lastPrice",data:{s:"BTC-USDT",c:"100.75",E:Date.now()}});
+    const zip=await new Response(new Blob([frame]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    await window.testSocket.onmessage({data:zip});
+  })()`);
+  await until(()=>evaluate('document.querySelector("#stream-price").textContent.includes("100.75")'));
+  await evaluate(`window.testSocket.onmessage({data:JSON.stringify({code:0,dataType:"BTC-USDT@lastPrice",data:{s:"BTC-USDT",c:"999",E:Date.now()+1000}})})`);
+  await pause();
+  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/999/);
   await evaluate('window.testSocket.onmessage({data:"Ping"})');
   await until(()=>evaluate('window.testSocket.sent.includes("Pong")'));
-  await evaluate('window.stopPublicTicker()');
-  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.25/);
+  assert.equal(await evaluate('window.__watch'),25000);
+  await evaluate('window.__origNow=Date.now; const simNow=Date.now(); Date.now=()=>simNow+16000; window.__checkExpiry()');
+  assert.match(await evaluate('document.querySelector("#stream-price").textContent'),/过期，已隐藏/);
+  assert.notEqual(await evaluate('window.testSocket.closed'),true); // expiry is not a reconnect
+  await evaluate('Date.now=window.__origNow;window.stopPublicTicker()');
+  assert.doesNotMatch(await evaluate('document.querySelector("#stream-price").textContent'),/100.75/);
   assert.equal(await evaluate('window.testSocket.closed'),true);
-  console.log("Synthetic socket lifecycle: stale rejected, fresh shown, heartbeat answered, close clears quote.");
+  console.log("Synthetic socket lifecycle: stale/future rejected, fresh plain/gzip shown, heartbeat answered, expiry hides without reconnect, close clears quote.");
 
 } finally {
   ws?.close();

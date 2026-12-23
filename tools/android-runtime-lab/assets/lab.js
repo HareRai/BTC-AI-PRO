@@ -36,10 +36,14 @@ window.finishClosedFeed = (id,at) => {
     closed.textContent="BingX 公开收盘 K 线 · "+new Date(result.as_of).toLocaleTimeString("zh-CN")+
       "\n"+Object.entries(result.periods).map(line).join("\n")+"\n仅分析，策略发布未开放。";
     if (!Array.isArray(result.assessment) || result.assessment.length !== 6) throw Error("incomplete assessment");
+    const failed = Object.entries(result.periods).filter(([,row])=>!row.ready);
+    const root = result.gate ? "收盘观察："+result.gate+
+      (failed.length?"\n不可用周期："+failed.map(([key,row])=>key+" · "+row.reason).join("；"):"")
+      :"仅收盘条件评估，未验证实时风控与个人风险配置。";
     const details = result.assessment.map(x => x.name+"："+
-      x.sides.map(side => (side.side===1?"多":"空")+" · "+side.state+" / "+side.reason).join("；"));
-    strategy.textContent="观望：未开放策略单。"+(result.gate?"\n收盘观察："+result.gate:
-      "\n仅收盘条件评估，未验证实时风控与个人风险配置。")+"\n"+details.join("\n");
+      (result.gate&&x.sides.every(side=>side.state==="未评估")?"多空均未评估（全局阻断）":
+       x.sides.map(side=>(side.side===1?"多":"空")+" · "+side.state+" / "+side.reason).join("；")));
+    strategy.textContent="观望：未开放策略单。\n"+root+"\n"+details.join("\n");
     expiry=setTimeout(window.cancelClosedFeed, Math.max(0,result.expires-Date.now()));
   } catch {
     closed.textContent="收盘边界变化或校验失败，未显示结果。";

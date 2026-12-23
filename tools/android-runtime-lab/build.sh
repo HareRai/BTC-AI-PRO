@@ -59,11 +59,11 @@ LAB_KEY_PASS="$(openssl rand -hex 24)"
 export LAB_KEY_PASS
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then echo "::add-mask::$LAB_KEY_PASS"; fi
 keytool -genkeypair -keyalg RSA -keysize 3072 -validity 60 -alias preview -keystore "$tmp/lab.p12" -storetype PKCS12 -storepass:env LAB_KEY_PASS -keypass:env LAB_KEY_PASS -dname 'CN=BTC AI Pro isolated runtime lab'
-apk="$out/BTC-AI-Pro-assessment-lab.apk"
+apk="$out/BTC-AI-Pro-readiness-lab.apk"
 "$sdk/apksigner" sign --ks "$tmp/lab.p12" --ks-key-alias preview --ks-pass env:LAB_KEY_PASS --key-pass env:LAB_KEY_PASS --out "$apk" "$tmp/aligned.apk"
 "$sdk/apksigner" verify --verbose --print-certs "$apk" >"$out/apk-info.txt"
 "$sdk/aapt" dump badging "$apk" >>"$out/apk-info.txt"
-grep -F "package: name='com.btcaipro.assessmentlab'" "$out/apk-info.txt"
+grep -F "package: name='com.btcaipro.readinesslab'" "$out/apk-info.txt"
 unzip -t "$apk" >/dev/null
 unzip -Z1 "$apk" >"$tmp/contents"
 grep -Fxq assets/pyodide.asm.wasm "$tmp/contents"
@@ -71,4 +71,4 @@ grep -Fxq classes.dex "$tmp/contents"
 if grep -Eq '^lib/|\.(p12|pem|keystore)$' "$tmp/contents"; then exit 1; fi
 git rev-parse HEAD > "$out/commit.txt"
 stat -c '%s bytes' "$apk" >>"$out/apk-info.txt"
-(cd "$out"; sha256sum BTC-AI-Pro-assessment-lab.apk > SHA256SUMS)
+(cd "$out"; sha256sum BTC-AI-Pro-readiness-lab.apk > SHA256SUMS)

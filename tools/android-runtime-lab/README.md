@@ -47,3 +47,14 @@ and closes on background. Displayed WSS quotes do not become trusted
 strategy prices. Synthetic browser tests exercise that state path; phone
 WSS and the full nine-subscription live market/risk publication path remain
 unverified.
+
+In the readiness revision, quote freshness (15 seconds) is independent from
+connection health. A recognized subscription must precede display; subscription
+and opening have a 12s watchdog, while recognized traffic/heartbeats keep the
+25s transport watchdog alive. An expired/future quote is never displayed, even
+if the socket is still open. Failure status differentiates close code, network
+error, and timeout; no strategy can consume this diagnostic quote. When an
+overarching strategy validity gate blocks all rows, the common explanation is
+shown once, with specific unavailable timeframe causes if present. The
+six families still appear independently. This corrects a known test-wrapper
+limitation; it does not prove the cause of any particular device disconnection.
