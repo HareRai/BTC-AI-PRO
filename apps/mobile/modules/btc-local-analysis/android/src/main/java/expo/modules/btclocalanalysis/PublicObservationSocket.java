@@ -43,6 +43,8 @@ final class PublicObservationSocket implements AutoCloseable {
     private volatile long session;
     private volatile boolean opened,closed;
     private LiveReadGate preReadGate;
+    private final FormingVolumeStop formingVolumeStop=new FormingVolumeStop();
+    private int frameNumber;
     // A scheduling hint only (never passed as authoritative quote evidence).
     private volatile long latestTradeHint;
     private final Set<String> acknowledgements=new HashSet<>();
@@ -85,13 +87,17 @@ final class PublicObservationSocket implements AutoCloseable {
         if(preReadGate.failure()!=null)close();
         return ready;
     }
-    synchronized String timingFailure(){return preReadGate==null?null:preReadGate.failure();}
+    synchronized String timingFailure(){
+        String early=formingVolumeStop.failure();
+        return early!=null?early:preReadGate==null?null:preReadGate.failure();
+    }
     private synchronized void record(WebSocket ws,String raw) {
         long id=currentSession();
         long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
         if(id==0 || preReadGate==null || !preReadGate.check(wall,elapsed) || !buffer.append(id,wall,elapsed,raw)){
             close();return;
         }
+        frameNumber++;
         // Native reply is recorded in the raw trace for later Python replay;
         // no incoming market field is trusted here.
         if("Ping".equals(raw)){
@@ -116,6 +122,23 @@ final class PublicObservationSocket implements AutoCloseable {
                         if(t instanceof Long||t instanceof Integer){
                             long timestamp=((Number)t).longValue();
                             if(timestamp>0)latestTradeHint=Math.max(latestTradeHint,timestamp);
+                        }
+                    }
+                } else if(Integer.valueOf(0).equals(code)&&obj.opt("dataType") instanceof String
+                    &&acknowledgements.contains((String)obj.opt("dataType"))
+                    &&((String)obj.opt("dataType")).startsWith("BTC-USDT@kline_")
+                    &&"BTC-USDT".equals(obj.opt("s"))&&data instanceof org.json.JSONArray){
+                    String period=((String)obj.opt("dataType")).substring("BTC-USDT@kline_".length());
+                    org.json.JSONArray rows=(org.json.JSONArray)data;
+                    for(int i=0;i<rows.length();i++){
+                        JSONObject row=rows.optJSONObject(i);
+                        if(row==null)continue;
+                        Object t=row.opt("T"),v=row.opt("v");
+                        if((t instanceof Long||t instanceof Integer)&&v instanceof String){
+                            formingVolumeStop.observe(period,((Number)t).longValue(),(String)v,wall,frameNumber);
+                            // Fail-only early stop. Subsequent REST reads are
+                            // cancelled; nothing from this session is reused.
+                            if(formingVolumeStop.failure()!=null){close();return;}
                         }
                     }
                 }

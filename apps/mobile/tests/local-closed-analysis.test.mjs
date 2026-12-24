@@ -46,6 +46,11 @@ test("native observer uses bounded public reader and has no publication or JavaS
   assert.match(pane,/observer.awaitFreshCapture\(observer.currentSession\(\),minuteEnd,/);
   assert.match(transport,/SystemClock.elapsedRealtime\(\)\+3000L/);
   assert.match(transport,/result.elapsed<deadline/);
+  assert.match(transport,/formingVolumeStop.observe\(period,/);
+  assert.match(transport,/if\(formingVolumeStop.failure\(\)!=null\)\{close\(\);return;\}/);
+  assert.match(transport,/acknowledgements.contains\(\(String\)obj.opt\("dataType"\)\)/);
+  assert.match(transport,/String early=formingVolumeStop.failure\(\)/);
+  assert.match(read(base+"FormingVolumeStop.java"),/v.compareTo\(old.volume\)<0/);
   assert.match(buffer,/tradeTime<=wall&&wall-tradeTime<=10000L/);
   assert.match(buffer,/wall-minuteEnd>=59900L/);
   const beforeRead=pane.indexOf("String prefix=checkInitialFrames");

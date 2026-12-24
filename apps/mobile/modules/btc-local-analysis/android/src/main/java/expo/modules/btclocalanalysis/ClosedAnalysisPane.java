@@ -541,7 +541,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // other actual failures rather than overwrite them.
                         if(timing!=null&&livePacket==null&&(liveReason.equals("实时连接或证据未就绪")
                             ||liveReason.equals("九频道或心跳未确认")||liveReason.equals("实时会话中断或采集超时")
-                            ||liveReason.equals("读取已取消")))liveReason=timing;
+                            ||liveReason.equals("读取已取消")||liveReason.equals("初始实时会话已失效")))liveReason=timing;
                         observer.close();
                     }
                     liveSocket=null;
