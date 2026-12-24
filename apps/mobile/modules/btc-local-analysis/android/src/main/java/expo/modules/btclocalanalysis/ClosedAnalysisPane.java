@@ -397,12 +397,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     ClosedPairPolicy.Reason stopped=null;
                     long minuteEnd=0;
                     for(int i=0;i<PERIODS.length;i++){
-                        if(id!=generation||(live&&transport.currentSession()==0))return;
+                        if(id!=generation||(live&&!transport.readyForReads()))return;
                         // Read all three public risk inputs before the final 1m pair,
                         // using the same sampler and the same connected session.
                         if(live&&"1m".equals(PERIODS[i])){
                             for(String name:PublicRiskReader.INPUTS){
-                                ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,PublicRiskReader::read,()->id==generation&&transport.currentSession()!=0);
+                                ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,PublicRiskReader::read,()->id==generation&&transport.readyForReads());
                                 if(input.reason!=null){
                                     if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT){
                                         pauseAfterRateLimit(SystemClock.elapsedRealtime(),input.cooldownMs);
@@ -420,7 +420,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         ClosedPairPolicy.Reason reason=stopped;
                         if(reason==null){
                             ClosedPairPolicy.Result<JSONObject> read=sampler.read(period,step,offset,
-                                ClosedBarReader::readCandles,()->id==generation&&(!live||transport.currentSession()!=0));
+                                ClosedBarReader::readCandles,()->id==generation&&(!live||transport.readyForReads()));
                             reason=read.reason;
                             if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
                             if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
@@ -459,7 +459,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 } catch(InterruptedException e){Thread.currentThread().interrupt();}
                 catch(Exception e){liveReason="实时证据读取异常";}
                 finally {
-                    if(observer!=null)observer.close();
+                    if(observer!=null){
+                        String timing=observer.timingFailure();
+                        // Preserve more-specific REST rate limits, quotas and
+                        // other actual failures rather than overwrite them.
+                        if(timing!=null&&livePacket==null&&(liveReason.equals("实时连接或证据未就绪")
+                            ||liveReason.equals("九频道或心跳未确认")||liveReason.equals("实时会话中断或采集超时")
+                            ||liveReason.equals("读取已取消")))liveReason=timing;
+                        observer.close();
+                    }
                     liveSocket=null;
                     OWNER.set(false);
                     final boolean finished=complete;

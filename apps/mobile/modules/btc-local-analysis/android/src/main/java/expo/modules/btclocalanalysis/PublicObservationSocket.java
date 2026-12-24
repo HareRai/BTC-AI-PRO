@@ -41,11 +41,11 @@ final class PublicObservationSocket implements AutoCloseable {
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
     private final LiveFrameBuffer buffer=new LiveFrameBuffer();
     private volatile long session;
-    private volatile boolean opened,closed,readyForReads;
+    private volatile boolean opened,closed;
+    private LiveReadGate preReadGate;
     // A scheduling hint only (never passed as authoritative quote evidence).
     private volatile long latestTradeHint;
     private final Set<String> acknowledgements=new HashSet<>();
-    private boolean ping;
     private WebSocket socket;
     synchronized void start() {
         if(socket!=null || session!=0 || closed)throw new IllegalStateException("same-session only");
@@ -53,7 +53,9 @@ final class PublicObservationSocket implements AutoCloseable {
             @Override public void onOpen(WebSocket ws,Response response) {
                 synchronized(PublicObservationSocket.this){
                     if(closed){ws.cancel();return;}
-                    session=buffer.begin(System.currentTimeMillis(),SystemClock.elapsedRealtime());
+                    long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+                    session=buffer.begin(wall,elapsed);
+                    preReadGate=new LiveReadGate(wall,elapsed);
                     for(String topic:TOPICS){
                         try {
                             String msg=new JSONObject().put("id",topic).put("dataType",topic).put("reqType","sub").toString();
@@ -77,17 +79,24 @@ final class PublicObservationSocket implements AutoCloseable {
     }
     long currentSession(){return opened&&!closed?session:0;}
     boolean isClosed(){return closed;}
-    boolean readyForReads(){return currentSession()!=0&&readyForReads;}
+    synchronized boolean readyForReads(){
+        if(currentSession()==0||preReadGate==null)return false;
+        boolean ready=preReadGate.ready(System.currentTimeMillis(),SystemClock.elapsedRealtime());
+        if(preReadGate.failure()!=null)close();
+        return ready;
+    }
+    synchronized String timingFailure(){return preReadGate==null?null:preReadGate.failure();}
     private synchronized void record(WebSocket ws,String raw) {
         long id=currentSession();
-        if(id==0 || !buffer.append(id,System.currentTimeMillis(),SystemClock.elapsedRealtime(),raw)){
+        long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        if(id==0 || preReadGate==null || !preReadGate.check(wall,elapsed) || !buffer.append(id,wall,elapsed,raw)){
             close();return;
         }
         // Native reply is recorded in the raw trace for later Python replay;
         // no incoming market field is trusted here.
         if("Ping".equals(raw)){
             if(!ws.send("Pong")){close();return;}
-            ping=true;
+            preReadGate.heartbeat();
         } else {
             try {
                 JSONObject obj=new JSONObject(raw);
@@ -96,6 +105,7 @@ final class PublicObservationSocket implements AutoCloseable {
                     Arrays.asList(TOPICS).contains(value)&&(data==null||data==JSONObject.NULL||
                     (data instanceof org.json.JSONArray&&((org.json.JSONArray)data).length()==0))){
                     if(!acknowledgements.add((String)value)){close();return;}
+                    if(acknowledgements.size()==TOPICS.length)preReadGate.acknowledge();
                 } else if(Integer.valueOf(0).equals(code)&&acknowledgements.contains(TOPICS[0])
                     &&TOPICS[0].equals(obj.opt("dataType"))&&data instanceof org.json.JSONArray){
                     org.json.JSONArray rows=(org.json.JSONArray)data;
@@ -111,10 +121,9 @@ final class PublicObservationSocket implements AutoCloseable {
                 }
             } catch(Exception ignored){ /* original parser will reject invalid evidence */ }
         }
-        readyForReads=ping&&acknowledgements.size()==TOPICS.length;
     }
     LiveFrameBuffer.Snapshot snapshot(long expected) {
-        if(expected==0 || expected!=currentSession())return null;
+        if(expected==0 || expected!=currentSession() || !readyForReads())return null;
         LiveFrameBuffer.Snapshot value=buffer.snapshot(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
         if(value==null)close();
         return value;
