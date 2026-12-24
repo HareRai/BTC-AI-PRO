@@ -54,6 +54,40 @@ public class ClosedPairPolicyCheck {
         check(failed.requests==1&&failed.pages.isEmpty()&&failed.reason==ClosedPairPolicy.Reason.RATE_LIMIT,"single no retry");
         var stopped=both.readOne("premiumIndex",(p,e)->1,()->false);
         check(stopped.requests==0&&stopped.reason==ClosedPairPolicy.Reason.CANCELLED,"metadata cancel");
+        // A device returned a limit at 15:40:15 JST. Do not assume a
+        // particular wire code from the screenshot: verify all supported codes.
+        check(ClosedPairPolicy.rateDelay(null,null,BASE)==300000L,"five-minute fallback");
+        check(ClosedPairPolicy.rateDelay("120",null,BASE)==300000L,"never shorten five minutes");
+        check(ClosedPairPolicy.rateDelay("450",null,BASE)==450000L,"longer Retry-After");
+        check(ClosedPairPolicy.rateDelay("nonsense",null,BASE)==300000L,"invalid header fails safe");
+        check(ClosedPairPolicy.rateDelay("99999999999999999999",null,BASE)==Long.MAX_VALUE,"overflow cannot shorten");
+        String laterHeader=java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(
+            java.time.Instant.ofEpochMilli(BASE+600000L).atZone(java.time.ZoneOffset.UTC));
+        check(ClosedPairPolicy.rateDelay(laterHeader,null,BASE)==600000L,"Retry-After date");
+        String msg="Rate limit exceeded. Please retry after "+(BASE+420000L)+" (in 420s).";
+        check(ClosedPairPolicy.rateDelay("310",msg,BASE)==420000L,"documented response countdown");
+        check(ClosedPairPolicy.cooldownUntil(1000,0,1)==301000L,"monotonic lower bound");
+        check(ClosedPairPolicy.cooldownUntil(1000,999999,300000)==999999L,"never shorten previous block");
+        check(ClosedPairPolicy.cooldownUntil(1000,0,Long.MAX_VALUE)==Long.MAX_VALUE,"saturate endpoint deadline");
+        for(String code:List.of("HTTP 418","HTTP 429","100410")){
+            Fake lc=new Fake(1000);var stop=new ClosedPairPolicy(lc,95000).read("1m",60000,0,(p,e)->{
+                throw ClosedPairPolicy.rateLimit(code,"450",msg,BASE);
+            },()->true);
+            check(stop.requests==1&&stop.pages.isEmpty()&&stop.reason==ClosedPairPolicy.Reason.RATE_LIMIT
+                &&stop.cooldownMs==450000L&&stop.limitCode.equals(code)&&stop.rateLabel("1m").contains(code),"precise limit and no retry "+code);
+        }
+        Fake partial=new Fake(1000);int[] count={0};
+        var discard=new ClosedPairPolicy(partial,95000).read("1m",60000,0,(p,e)->{
+            if(++count[0]==2)throw ClosedPairPolicy.rateLimit("100410",null,null,BASE);
+            return 1;
+        },()->true);
+        check(discard.requests==2&&discard.pages.isEmpty()&&discard.cooldownMs==300000L,"partial pair discarded");
+        Fake metadata=new Fake(1000);
+        var meta=new ClosedPairPolicy(metadata,95000).readOne("fundingRate",(p,e)->{
+            throw ClosedPairPolicy.rateLimit("HTTP 429","601",null,BASE);
+        },()->true);
+        check(meta.requests==1&&meta.pages.isEmpty()&&meta.cooldownMs==601000L&&meta.rateLabel("fundingRate").contains("11分钟"),"metadata honors wait");
+        System.out.println("Rate limit: 15 checks passed; no retries, five-minute minimum, Retry-After and bounded error code.");
         // The phone finished at 09:20:07 after reading 5m before the
         // 09:20 close. Any start within the last 95 seconds is deferred.
         long aligned=BASE-Math.floorMod(BASE,300000L);

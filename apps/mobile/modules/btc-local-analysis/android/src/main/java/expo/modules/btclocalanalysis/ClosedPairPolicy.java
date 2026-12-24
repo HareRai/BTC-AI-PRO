@@ -4,6 +4,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.text.ParsePosition;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Bounded, serial sampling of two independent pages. Pure policy for deterministic tests. */
 public final class ClosedPairPolicy {
@@ -17,7 +24,53 @@ public final class ClosedPairPolicy {
     }
     public static final class Failure extends Exception {
         public final Reason reason;
-        public Failure(Reason reason) { super(reason.label); this.reason=reason; }
+        public final long cooldownMs;
+        public final String limitCode;
+        public Failure(Reason reason) { this(reason, reason==Reason.RATE_LIMIT?MIN_RATE_COOLDOWN_MS:0L, ""); }
+        private Failure(Reason reason,long cooldownMs,String limitCode) {
+            super(reason.label);this.reason=reason;this.cooldownMs=cooldownMs;this.limitCode=limitCode;
+        }
+    }
+    // BingX 100410 specifies a 300s endpoint block. For ambiguous HTTP limits
+    // use the same conservative minimum and honor a longer explicit wait.
+    public static final long MIN_RATE_COOLDOWN_MS=300000L;
+    private static final Pattern DELTA=Pattern.compile("[0-9]{1,30}");
+    private static final Pattern MESSAGE=Pattern.compile("(?i)retry after ([0-9]{13}) *\\(in ([0-9]{1,30})s\\)");
+    private static long seconds(String text) {
+        if(text==null||!DELTA.matcher(text).matches())return 0L;
+        try {
+            long n=Long.parseLong(text);
+            return n>Long.MAX_VALUE/1000L?Long.MAX_VALUE:n*1000L;
+        }catch(NumberFormatException e){return Long.MAX_VALUE;}
+    }
+    public static long rateDelay(String retryAfter,String message,long wall) {
+        long delay=MIN_RATE_COOLDOWN_MS;
+        if(retryAfter!=null&&retryAfter.length()<=128){
+            String value=retryAfter.trim();
+            delay=Math.max(delay,seconds(value));
+            SimpleDateFormat df=new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz",Locale.US);
+            df.setLenient(false);df.setTimeZone(TimeZone.getTimeZone("GMT"));
+            ParsePosition pos=new ParsePosition(0);Date date=df.parse(value,pos);
+            if(date!=null&&pos.getIndex()==value.length()&&wall>=0&&date.getTime()>wall)
+                delay=Math.max(delay,date.getTime()-wall);
+        }
+        if(message!=null&&message.length()<=512){
+            Matcher m=MESSAGE.matcher(message);
+            if(m.find()){
+                long until=Long.parseLong(m.group(1));
+                if(wall>=0&&until>wall)delay=Math.max(delay,until-wall);
+                delay=Math.max(delay,seconds(m.group(2)));
+            }
+        }
+        return delay;
+    }
+    public static Failure rateLimit(String code,String retryAfter,String message,long wall) {
+        String bounded=("HTTP 418".equals(code)||"HTTP 429".equals(code)||"100410".equals(code))?code:"";
+        return new Failure(Reason.RATE_LIMIT,rateDelay(retryAfter,message,wall),bounded);
+    }
+    public static long cooldownUntil(long now,long prior,long duration) {
+        long wait=Math.max(MIN_RATE_COOLDOWN_MS,duration);
+        return Math.max(prior,now>Long.MAX_VALUE-wait?Long.MAX_VALUE:now+wait);
     }
     public interface Clock {
         long wall();
@@ -31,9 +84,19 @@ public final class ClosedPairPolicy {
         public final List<T> pages;
         public final Reason reason;
         public final int requests;
-        Result(List<T> pages,Reason reason,int requests) {
+        public final long cooldownMs;
+        public final String limitCode;
+        Result(List<T> pages,Reason reason,int requests) {this(pages,reason,requests,null);}
+        Result(List<T> pages,Reason reason,int requests,Failure failure) {
             this.pages=Collections.unmodifiableList(new ArrayList<>(pages));
             this.reason=reason;this.requests=requests;
+            this.cooldownMs=reason==Reason.RATE_LIMIT?(failure==null?MIN_RATE_COOLDOWN_MS:failure.cooldownMs):0L;
+            this.limitCode=failure==null?"":failure.limitCode;
+        }
+        public String rateLabel(String input) {
+            if(reason!=Reason.RATE_LIMIT)return reason==null?"":reason.label;
+            long mins=cooldownMs/60000L+(cooldownMs%60000L==0?0L:1L);
+            return input+" · "+reason.label+(limitCode.isEmpty()?"":"（"+limitCode+"）")+"，至少等待"+mins+"分钟";
         }
     }
 
@@ -85,7 +148,7 @@ public final class ClosedPairPolicy {
             if(reason==null&&row==null)reason=Reason.RESPONSE;
             return reason==null?new Result<>(Collections.singletonList(row),null,1):
                 new Result<>(Collections.emptyList(),reason,1);
-        } catch(Failure e){return new Result<>(Collections.emptyList(),e.reason,1);}
+        } catch(Failure e){return new Result<>(Collections.emptyList(),e.reason,1,e);}
     }
 
     public <T> Result<T> read(String period,long step,long offset,Reader<T> reader,BooleanSupplier active) throws InterruptedException {
@@ -98,6 +161,7 @@ public final class ClosedPairPolicy {
             if(reason!=null)return new Result<>(Collections.emptyList(),reason,requests);
             long end=boundary(clock.wall(),step,offset);
             List<T> pair=new ArrayList<>(2);
+            Failure lastFailure=null;
             for(int page=0;page<2;page++){
                 reason=availability(active);
                 if(reason!=null)break;
@@ -113,14 +177,14 @@ public final class ClosedPairPolicy {
                     if(boundary(clock.wall(),step,offset)!=end){reason=Reason.BOUNDARY;break;}
                     if(response==null){reason=Reason.RESPONSE;break;}
                     pair.add(response);
-                }catch(Failure failure){reason=failure.reason;break;}
+                }catch(Failure failure){reason=failure.reason;lastFailure=failure;break;}
             }
             if(reason==null&&pair.size()==2)return new Result<>(pair,null,requests);
             if(reason==null)reason=Reason.RESPONSE;
             // Throw away *both* old pages rather than mix timestamps or reuse
             // a first page from the failed pair.
             if(attempt+1>=maxPairs||(reason!=Reason.NETWORK&&reason!=Reason.BOUNDARY))
-                return new Result<>(Collections.emptyList(),reason,requests);
+                return new Result<>(Collections.emptyList(),reason,requests,lastFailure);
         }
         throw new AssertionError("unreachable");
     }

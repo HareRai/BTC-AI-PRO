@@ -50,7 +50,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private static final AtomicBoolean OWNER = new AtomicBoolean(false);
     private static long lastStart = -60000;
     private static long rateLimitedUntil;
-    private static synchronized void pauseAfterRateLimit(long now) { rateLimitedUntil=now+120000; }
+    private static synchronized void pauseAfterRateLimit(long now,long duration) {
+        rateLimitedUntil=ClosedPairPolicy.cooldownUntil(now,rateLimitedUntil,duration);
+    }
+    private static synchronized long rateWait(long now) { return Math.max(0L,rateLimitedUntil-now); }
     private static synchronized boolean claim(long now) {
         if (now < rateLimitedUntil || now - lastStart < 60000 || !OWNER.compareAndSet(false,true)) return false;
         lastStart=now;return true;
@@ -339,7 +342,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
         final ExecutorService pool=executor;
         final long clickedAt=SystemClock.elapsedRealtime();
         if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
-        if(!claim(clickedAt)){status.setText("已有读取任务、尚未达到60秒间隔或限流冷却中。");return;}
+        if(!claim(clickedAt)){
+            long wait=rateWait(clickedAt);
+            status.setText(wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。");
+            return;
+        }
         final int id=generation, run=++job;
         final String selectedRisk=riskDraft;
         final boolean hold=live&&!selectedRisk.isEmpty();
@@ -392,8 +399,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             for(String name:PublicRiskReader.INPUTS){
                                 ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,PublicRiskReader::read,()->id==generation&&transport.currentSession()!=0);
                                 if(input.reason!=null){
-                                    if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT)pauseAfterRateLimit(SystemClock.elapsedRealtime());
-                                    liveReason=name+" · "+input.reason.label;return;
+                                    if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT){
+                                        pauseAfterRateLimit(SystemClock.elapsedRealtime(),input.cooldownMs);
+                                        liveReason=input.rateLabel(name);
+                                    }else liveReason=name+" · "+input.reason.label;
+                                    return;
                                 }
                                 riskInputs.put(name,input.pages.get(0));
                             }
@@ -408,9 +418,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             reason=read.reason;
                             if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
                             if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
-                                pauseAfterRateLimit(SystemClock.elapsedRealtime());
+                                pauseAfterRateLimit(SystemClock.elapsedRealtime(),read.cooldownMs);
                                 stopped=reason;
-                                if(live){liveReason=reason.label;return;}
+                                if(live){liveReason=read.rateLabel(period);return;}
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
                             if(live&&reason!=null){liveReason=reason.label;return;}
                             for(JSONObject row:read.pages)pair.put(row);
