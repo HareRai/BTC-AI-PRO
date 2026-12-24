@@ -2,7 +2,7 @@
 // This script is bundled only into the integrated private app-assets page.
 // It consumes native-supplied, bounded captured evidence; cannot fetch network.
 const livePanel=document.querySelector("#live-diagnostic");
-let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt;
+let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt,prefixEvidence,prefixReceipt;
 // Terminal UI receipt only: no prices, private rehearsal payloads, or new
 // authority. The native header can display this even on a short screen.
 function reportCapture(id,text){
@@ -122,12 +122,13 @@ window.finishNativeRehearsal=(id,state)=>{
     (allowed.has(state)?"\n"+state:"\n核验失败")+"。未发布真实策略。");
 };
 const previousBegin=window.beginClosedFeed;
-window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
+window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;prefixEvidence=undefined;prefixReceipt=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
 const previousCancel=window.cancelClosedFeed;
 window.cancelClosedFeed=()=>{
   previousCancel();
   liveEvidence=undefined;
   liveReceipt=undefined;
+  prefixEvidence=undefined;prefixReceipt=undefined;
   resetRisk();
   livePanel.textContent="未进行实时准入核验。";
 };
@@ -137,10 +138,43 @@ window.beginLiveEvidence=(id,profileText="",hold=false)=>{
     try{const p=JSON.parse(profileText);if(p&&typeof p==="object"&&!Array.isArray(p))profile=p;}catch{}
   }
   liveReceipt=undefined;
+  prefixEvidence=undefined;prefixReceipt=undefined;
   liveEvidence={id,chunks:[],size:0,total:null,profile,hold:hold===true&&!!profile};
   if(liveEvidence.hold)startHandshake(id);
   livePanel.textContent="正在核验同一会话的逐笔成交、八周期订阅及收盘数据。";
 };
+// Advisory budget gate, separate from the full evidence and strategy worker.
+// A successful prefix NEVER marks the market or strategy ready.
+window.beginLivePrefix=id=>{
+  if(liveEvidence?.id!==id||activeFeed?.id!==id||prefixEvidence||prefixReceipt)return;
+  prefixEvidence={id,chunks:[],size:0,total:null};
+};
+window.pushLivePrefixChunk=(id,index,total,chunk)=>{
+  if(prefixEvidence?.id!==id)return;
+  if(!chunkInto(prefixEvidence,id,index,total,chunk)){
+    prefixEvidence=undefined;prefixReceipt={id,text:"初始消息证据缺失或越界"};
+  }
+};
+window.finishLivePrefix=id=>{
+  const state=prefixEvidence;
+  if(state?.id!==id)return;
+  prefixEvidence=undefined;
+  let installed=false;
+  try{
+    if(!pythonRuntime||liveEvidence?.id!==id||activeFeed?.id!==id)throw Error();
+    const packet=readChunks(state);
+    if(!Number.isSafeInteger(packet.wall)||packet.wall>Date.now()||Date.now()-packet.wall>6000)throw Error();
+    pythonRuntime.globals.set("_prefix_native_text",JSON.stringify(packet));installed=true;
+    const output=JSON.parse(pythonRuntime.runPython(
+      "import json\nfrom live_replay import check_live_prefix\njson.dumps(check_live_prefix(json.loads(_prefix_native_text)),ensure_ascii=False,allow_nan=False)"
+    ));
+    if(output.publish!==false||output.ready!==false||typeof output.prefix_ok!=="boolean"||
+        typeof output.reason!=="string"||output.reason.length>120)throw Error();
+    prefixReceipt={id,text:output.prefix_ok?"继续读取":output.reason};
+  }catch{prefixReceipt={id,text:"初始消息证据不完整或超时"};}
+  finally {if(installed)pythonRuntime.globals.delete("_prefix_native_text");}
+};
+window.livePrefixReceipt=id=>liveEvidence?.id===id&&prefixReceipt?.id===id?prefixReceipt.text:null;
 window.pushLiveEvidenceChunk=(id,index,total,chunk)=>{
   if(liveEvidence?.id!==id)return;
   if(!chunkInto(liveEvidence,id,index,total,chunk)){
@@ -149,14 +183,14 @@ window.pushLiveEvidenceChunk=(id,index,total,chunk)=>{
 };
 window.failLiveEvidence=(id,reason)=>{
   if(liveEvidence?.id!==id)return;
-  liveEvidence=undefined;
+  liveEvidence=undefined;prefixEvidence=undefined;prefixReceipt=undefined;
   previousCancel();stopRisk();
   reportCapture(id,"实时准入未通过： "+String(reason).slice(0,120)+"。不会生成策略单。");
 };
 window.finishLiveEvidence=id=>{
   const state=liveEvidence;
   if(state?.id!==id)return;
-  liveEvidence=undefined;
+  liveEvidence=undefined;prefixEvidence=undefined;prefixReceipt=undefined;
   if(!pythonRuntime||activeFeed?.id!==id||state.total!==state.chunks.length){
     reportCapture(id,"实时证据不完整或本地引擎未就绪，已阻断。");return;
   }

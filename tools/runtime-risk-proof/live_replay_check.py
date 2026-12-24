@@ -4,7 +4,7 @@ import json
 from app.market import STEPS
 import live_core as core
 from live_check import AT,clock,fresh_pair,kline,trade
-from live_replay import check_live_recording
+from live_replay import check_live_recording, check_live_prefix
 
 def fixture():
     clock[0]=AT
@@ -116,6 +116,39 @@ def check():
         assert out["reason"]==f"第 {index} 条WebSocket消息核验失败 · {label}",(name,out)
         assert "SECRET_TEST_ONLY" not in json.dumps(out,ensure_ascii=False),out
         results["diagnostic "+name]=out
+    # Prefix gate uses the identical raw parser but never asserts readiness.
+    p,r=fixture()
+    p["frames"]=p["frames"][:10]  # 9 ACKs and actual Ping, no trade/bar yet
+    p["riskInputs"]={}
+    initial=check_live_prefix(p)
+    assert initial["prefix_ok"] and initial["ready"] is False and initial["publish"] is False,initial
+    assert not check_live_recording(p,r)["ready"]
+    results["prefix positive: no full admission"]=initial
+    p,r=fixture()
+    for key in ("riskInputs",):p.pop(key)
+    assert check_live_prefix(p)["prefix_ok"] and not check_live_recording(p,r)["ready"]
+    results["prefix cannot replace risk inputs"]="passed"
+    for name,mutate,index,label in diagnoses:
+        p,r=fixture()
+        mutate(p)
+        out=check_live_prefix(p)
+        assert not out["prefix_ok"] and not out["ready"] and not out["publish"],(name,out)
+        assert out["reason"]==f"第 {index} 条WebSocket消息核验失败 · {label}",(name,out)
+        assert "SECRET_TEST_ONLY" not in json.dumps(out,ensure_ascii=False)
+        results["prefix diagnostic "+name]=out
+    p,r=fixture()
+    p["frames"].pop(9)
+    assert not check_live_prefix(p)["prefix_ok"]
+    results["prefix missing Ping"]="blocked"
+    p,r=fixture()
+    p["wall"]+=17001;p["elapsed"]+=17001
+    assert not check_live_prefix(p)["prefix_ok"]
+    results["prefix heartbeat expires before capture"]="blocked"
+    p,r=fixture()
+    assert check_live_prefix(p)["prefix_ok"]
+    p["frames"][-1]["raw"]="bad_after_prefix"
+    assert not check_live_recording(p,r)["ready"]
+    results["full replay still rejects later invalid frame"]="passed"
     # Failure details cannot survive a newly opened connection.
     from live_observation import Observation
     o=Observation()

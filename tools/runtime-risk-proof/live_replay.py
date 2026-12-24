@@ -16,9 +16,20 @@ MAX_BYTES=8*1024*1024
 MAX_FRAMES=4096
 
 
+def check_live_prefix(packet):
+    """Read-budget preflight only. Never an admission or strategy decision."""
+    return _check_live_recording(packet, None, prefix_only=True)
+
+
 def check_live_recording(packet, periods, profile=None, inspection=None):
+    return _check_live_recording(packet, periods, profile, inspection)
+
+
+def _check_live_recording(packet, periods, profile=None, inspection=None, *, prefix_only=False):
     def fail(reason):
         result={"ready":False,"reason":reason,"publish":False}
+        if prefix_only:
+            result["prefix_ok"]=False
         if profile is not None:
             result["shadow"]={"state":"行情准入未通过"}
         return result
@@ -34,7 +45,7 @@ def check_live_recording(packet, periods, profile=None, inspection=None):
         frames=packet["frames"]
         if not isinstance(frames,list) or not 0<len(frames)<=MAX_FRAMES:
             return fail("实时消息数量异常")
-        if not isinstance(periods,dict) or set(periods)!=set(STEPS):
+        if not prefix_only and (not isinstance(periods,dict) or set(periods)!=set(STEPS)):
             return fail("收盘周期不完整")
         clock=[start]
         core.now=lambda: clock[0]
@@ -64,6 +75,14 @@ def check_live_recording(packet, periods, profile=None, inspection=None):
         if ack_at is None:
             return fail("九频道订阅未全部确认")
         clock[0]=end
+        if prefix_only:
+            if not o.last_ping or not 0<=end-o.last_ping<=25000:
+                return fail("初始连接心跳缺失或超时")
+            # Even this positive result is explicitly not admission. The full
+            # replay still rechecks every original frame, all REST pairs,
+            # required risk inputs and exact strategy freshness.
+            return {"prefix_ok":True,"ready":False,"publish":False,
+                    "reason":"初始消息核验通过，仅允许继续读取"}
         for period in STEPS:
             pair=periods[period]
             if not isinstance(pair,list) or len(pair)!=2 or any(page["requested"]<ack_at for page in pair):

@@ -44,6 +44,11 @@ test("native observer uses bounded public reader and has no publication or JavaS
   assert.match(transport,/result.elapsed<deadline/);
   assert.match(buffer,/tradeTime<=wall&&wall-tradeTime<=10000L/);
   assert.match(buffer,/wall-minuteEnd>=59900L/);
+  const beforeRead=pane.indexOf("String prefix=checkInitialFrames");
+  const sampler=pane.indexOf("ClosedPairPolicy sampler=new ClosedPairPolicy",beforeRead);
+  assert.ok(beforeRead>0&&sampler>beforeRead);
+  assert.match(pane.slice(beforeRead,sampler),/if\(!"继续读取"\.equals\(prefix\)\|\|!observer\.readyForReads\(\)\|\|id!=generation\)\{[\s\S]*?return;/);
+  assert.match(pane,/window\.livePrefixReceipt/);
   assert.match(pane,/getWindowVisibility\(\)!=VISIBLE/);
   assert.match(pane,/setAllowFileAccess\(false\)/);
   assert.doesNotMatch(pane,/addJavascriptInterface|WebSocket|publishPlan/);

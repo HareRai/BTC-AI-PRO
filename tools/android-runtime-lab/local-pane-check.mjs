@@ -97,6 +97,28 @@ try {
       await evaluate("window.finishLiveEvidence(42)");
       return await evaluate('document.querySelector("#live-diagnostic").textContent');
     }
+    async function loadPrefix(packet,id,omit=false,stale=false){
+      await evaluate(`Date.now=()=>${packet.wall+(stale?6001:0)};window.beginClosedFeed(${id});window.beginLiveEvidence(${id});window.beginLivePrefix(${id})`);
+      const chunks=Buffer.from(JSON.stringify(packet),"utf8").toString("base64").match(/.{1,128}/g);
+      for(let i=0;i<chunks.length-(omit?1:0);i++)
+        await evaluate(`window.pushLivePrefixChunk(${id},${i},${chunks.length},${JSON.stringify(chunks[i])})`);
+      await evaluate(`window.finishLivePrefix(${id})`);
+      return await evaluate(`window.livePrefixReceipt(${id})`);
+    }
+    const prefix=structuredClone(live.packet);
+    prefix.frames=prefix.frames.slice(0,10);prefix.riskInputs={};
+    assert.equal(await loadPrefix(prefix,40),"继续读取");
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(40)"),null);
+    assert.equal(await evaluate("window.livePrefixReceipt(39)"),null);
+    await evaluate("window.cancelClosedFeed()");
+    assert.equal(await evaluate("window.livePrefixReceipt(40)"),null);
+    const corrupt=structuredClone(live.packet);corrupt.frames[10].raw="SECRET_PREFIX_TEST";
+    const prefixFailure=await loadPrefix(corrupt,40);
+    assert.match(prefixFailure,/第 11 条WebSocket消息核验失败/);
+    assert.doesNotMatch(prefixFailure,/SECRET_PREFIX_TEST/);
+    assert.match(await loadPrefix(prefix,40,true),/不完整或超时/);
+    assert.match(await loadPrefix(prefix,40,false,true),/不完整或超时/);
+    console.log("Initial WS parser: positive prefix, corrupt frame, wrong run, cancellation, missing chunk and expired capture verified; no strategy readiness.");
     const pass=await loadLive(live);
     assert.match(pass,/采集时准入通过/);
     assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),pass);

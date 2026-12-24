@@ -280,6 +280,39 @@ public final class ClosedAnalysisPane extends LinearLayout {
         try{return value.get(Math.min(1000L,Math.max(1L,until-SystemClock.elapsedRealtime())),TimeUnit.MILLISECONDS);}
         catch(java.util.concurrent.TimeoutException|java.util.concurrent.ExecutionException e){return null;}
     }
+    // Use the exact bundled independent parser on the already observed
+    // initial frames before spending any REST quota. This is an extra deny
+    // gate, never authority to publish or to skip the subsequent full replay.
+    private String checkInitialFrames(int id,int run,PublicObservationSocket observer,long deadline)throws Exception{
+        long until=Math.min(deadline,SystemClock.elapsedRealtime()+6000L);
+        LiveFrameBuffer.Snapshot prefix=observer.snapshot(observer.currentSession());
+        if(prefix==null)return "初始实时会话已失效";
+        String encoded=encode(prefix,new JSONObject());
+        int count=(encoded.length()+32767)/32768;
+        if(count<1||count>512)return "初始消息证据过大";
+        ui.post(()->{
+            if(id!=generation||run!=job||web==null)return;
+            send("window.beginLivePrefix?.("+run+")");
+            for(int n=0;n<count;n++){
+                String chunk=encoded.substring(n*32768,Math.min(encoded.length(),(n+1)*32768));
+                send("window.pushLivePrefixChunk?.("+run+","+n+","+count+","+JSONObject.quote(chunk)+")");
+            }
+            send("window.finishLivePrefix?.("+run+")");
+        });
+        while(id==generation&&observer.readyForReads()&&SystemClock.elapsedRealtime()<until){
+            String raw=jsResult(id,"window.livePrefixReceipt?.("+run+")",until);
+            if(raw!=null&&raw.length()<=2048){
+                Object v=new JSONTokener(raw).nextValue();
+                if(v instanceof String&&((String)v).length()>0&&((String)v).length()<=120){
+                    if(SystemClock.elapsedRealtime()>=until||!observer.readyForReads()||id!=generation)break;
+                    return (String)v;
+                }
+            }
+            Thread.sleep(100L);
+        }
+        String timing=observer.timingFailure();
+        return timing==null?"初始消息核验超时或会话失效，未读取行情":timing;
+    }
     private String waitPhase(int id,int run,PublicObservationSocket observer,long until,String expected) throws InterruptedException{
         while(id==generation&&observer.currentSession()!=0&&SystemClock.elapsedRealtime()<until){
             String state=jsResult(id,"window.liveHandshakeState?.("+run+")",until);
@@ -390,6 +423,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         }
                         if(!observer.readyForReads()||id!=generation){
                             liveReason="九频道或心跳未确认";return;
+                        }
+                        ui.post(()->{if(id==generation)status.setText("正在核验初始实时消息，尚未读取收盘行情。");});
+                        String prefix=checkInitialFrames(id,run,observer,start+ClosedPairPolicy.LIVE_BUDGET_MS);
+                        if(!"继续读取".equals(prefix)||!observer.readyForReads()||id!=generation){
+                            liveReason="继续读取".equals(prefix)?"初始实时会话已失效":prefix;return;
                         }
                     }
                     final PublicObservationSocket transport=observer;
