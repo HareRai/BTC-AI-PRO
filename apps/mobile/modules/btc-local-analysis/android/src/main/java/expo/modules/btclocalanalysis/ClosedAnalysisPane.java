@@ -91,12 +91,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
         lastStart=now;return true;
     }
     private static synchronized void markAcquisitionStart(long now) { lastStart=now; }
+    private static synchronized long lastAcquisitionStart(){return lastStart;}
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
     private final Button refresh, liveRefresh, storageCheck;
     private volatile PublicObservationSocket liveSocket;
     private String riskDraft="";
+    // UI-thread only, never serialized or carried into a new acquisition.
+    private LiveRecoveryWindow pendingRecovery;
     private final TextView status;
     private boolean dark, ready;
     private volatile int generation;
@@ -115,7 +118,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
         liveRefresh=new Button(context);
         liveRefresh.setText("实时行情准入核验（不发布）");
         liveRefresh.setEnabled(false);
-        liveRefresh.setOnClickListener(v -> poll(true));
+        liveRefresh.setOnClickListener(v -> {
+            if(pendingRecovery!=null){
+                cancelPendingRecovery();enable(ready);
+                status.setText("已取消自动复核；上次异常仍有效，不发布策略。");
+            }else poll(true);
+        });
         storageCheck=new Button(context);
         storageCheck.setText("存储自检（模拟，独立数据库）");
         storageCheck.setEnabled(false);
@@ -184,7 +192,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
-        generation++;closeLive();riskDraft="";ready=false;enable(false);
+        generation++;cancelPendingRecovery();closeLive();riskDraft="";ready=false;enable(false);
         // shutdown (not shutdownNow): a claimed job which has not started yet
         // must still run its finally and release the process-wide owner.
         if(executor!=null){executor.shutdown();executor=null;}
@@ -196,7 +204,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if(visibility!=VISIBLE) {
-            generation++;closeLive();riskDraft="";
+            generation++;cancelPendingRecovery();closeLive();riskDraft="";
             send("window.cancelClosedFeed?.()");
             if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(false);
             if(status!=null)status.setText("页面不可见，已清除分析结果。");
@@ -206,7 +214,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         // In-memory only. Empty string means no explicit reference profile.
         if(value==null||value.length()>4096)value="";
         if(!riskDraft.equals(value)){
-            riskDraft=value;generation++;closeLive();
+            riskDraft=value;generation++;cancelPendingRecovery();closeLive();
             send("window.cancelClosedFeed?.()");
             if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(ready);
         }
@@ -233,12 +241,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     private void enable(boolean value){
+        if(pendingRecovery!=null){refresh.setEnabled(false);liveRefresh.setEnabled(true);storageCheck.setEnabled(false);return;}
         refresh.setEnabled(value);liveRefresh.setEnabled(value);
         storageCheck.setEnabled(value&&NativeJournalSelfTest.available(getContext()));
     }
     private void runStorageSelfTest(){
         final ExecutorService pool=executor;
-        if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!ready||pool==null||pendingRecovery!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         if(!OWNER.compareAndSet(false,true)){status.setText("已有核验任务，请完成后再试。");return;}
         final int id=generation;
         ++job; // Do not let an earlier asynchronous display receipt overwrite this self-test.
@@ -259,6 +268,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 });
             });
         }catch(RuntimeException e){OWNER.set(false);enable(ready);status.setText("存储自检未能启动。");}
+    }
+    private void cancelPendingRecovery(){
+        if(pendingRecovery!=null){pendingRecovery.cancel();pendingRecovery=null;}
+        if(liveRefresh!=null)liveRefresh.setText("实时行情准入核验（不发布）");
     }
     private void closeLive(){PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
     private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs) throws org.json.JSONException {
@@ -286,11 +299,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
     // Display only: never a publication/market admission input. A completed
     // receipt is shown above the scrollable WebView even after the old
     // observation expires, and explicitly identified as historical evidence.
-    private void showLiveReceipt(int id,int run,long at,String stage,int attempts){
+    private void showLiveReceipt(int id,int run,long at,String stage,int attempts,
+            LiveRecoveryWindow planned,LiveRecoveryWindow previous){
         if(id!=generation||run!=job||web==null)return;
-        status.setText("实时核验结束，正在显示本次采集结果（不发布）。");
+        status.setText(planned!=null?"成交量异常已阻断；前台静候5分钟后最多独立复核一次，可取消。":"实时核验结束，正在显示本次采集结果（不发布）。");
         web.evaluateJavascript("window.liveDiagnosticReceipt?.("+run+")",raw->{
             if(id!=generation||run!=job||web==null||getWindowVisibility()!=VISIBLE)return;
+            // A cancelled or already-started recovery must not be overwritten
+            // by the old asynchronous WebView receipt.
+            if(planned!=null&&pendingRecovery!=planned)return;
             String receipt="实时核验结果未能显示，未验证通过。";
             try{
                 if(raw!=null&&raw.length()<=4096){
@@ -301,7 +318,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
             }catch(Exception ignored){}
             String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date(at));
             String build=getContext().getPackageName();
-            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt);
+            String extra=planned!=null?"\n成交量倒退已阻断；前台静候至少5分钟且等到安全收盘窗口后，最多重新完整采集一次。离开页面或点击取消即停止。":
+                previous!=null?"\n第2次独立采集；第1次因成交量倒退阻断（读取尝试 "+previous.firstAttempts+"）："+previous.firstFailure+"；未复用旧行情。":"";
+            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra);
         });
     }
     private String jsResult(int id,String expression,long until) throws InterruptedException {
@@ -405,17 +424,38 @@ public final class ClosedAnalysisPane extends LinearLayout {
         }catch(InterruptedException e){Thread.currentThread().interrupt();return "核验超时或失败";}
         catch(Exception e){return "核验超时或失败";}
     }
-    private void poll(boolean live){
+    private void armRecovery(int id,int run,LiveRecoveryWindow plan,long expectedStart){
+        pendingRecovery=plan;
+        enable(false);liveRefresh.setText("取消自动复核");liveRefresh.setEnabled(true);
+        long delay=Math.max(0L,plan.notBefore-SystemClock.elapsedRealtime());
+        ui.postDelayed(()->{
+            if(pendingRecovery!=plan)return;
+            long now=SystemClock.elapsedRealtime();
+            boolean active=id==generation&&run==job&&ready&&web!=null&&getWindowVisibility()==VISIBLE&&isAttachedToWindow()&&riskDraft.isEmpty();
+            boolean retry=plan.take(now,active&&lastAcquisitionStart()==expectedStart,rateWait(now),ClosedPairPolicy.PUBLIC_QUOTA.remaining(now));
+            cancelPendingRecovery();
+            if(!active)return;
+            if(!retry){
+                enable(ready);status.setText("自动复核未启动：冷却、限额或等待状态不满足；未发请求。上次："+plan.firstFailure+"；不发布策略。");return;
+            }
+            // Normal claim, window, ACK/prefix and original full validation.
+            // No carried socket, pages, metadata, quote or risk profile.
+            enable(ready); // if the normal claim refuses, leave controls usable
+            poll(true,plan);
+        },delay);
+    }
+    private void poll(boolean live){poll(live,null);}
+    private void poll(boolean live,LiveRecoveryWindow previous){
         final ExecutorService pool=executor;
         final long clickedAt=SystemClock.elapsedRealtime();
-        if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!ready||pool==null||pendingRecovery!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         long quotaWait=ClosedPairPolicy.PUBLIC_QUOTA.remaining(clickedAt);
         if(quotaWait>0){
-            status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。");return;
+            status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。"+(previous!=null?" 上次："+previous.firstFailure:""));return;
         }
         if(!claim(clickedAt)){
             long wait=rateWait(clickedAt);
-            status.setText(wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。");
+            status.setText((wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。")+(previous!=null?" 上次："+previous.firstFailure:""));
             return;
         }
         final int id=generation, run=++job;
@@ -435,6 +475,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 String liveReason="实时连接或证据未就绪";
                 String stage="初始前检（未读 REST）";
                 ClosedPairPolicy sampler=null;
+                boolean volumeCause=false;
                 JSONObject riskInputs=new JSONObject();
                 try {
                     ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
@@ -541,17 +582,23 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // other actual failures rather than overwrite them.
                         if(timing!=null&&livePacket==null&&(liveReason.equals("实时连接或证据未就绪")
                             ||liveReason.equals("九频道或心跳未确认")||liveReason.equals("实时会话中断或采集超时")
-                            ||liveReason.equals("读取已取消")||liveReason.equals("初始实时会话已失效")))liveReason=timing;
+                            ||liveReason.equals("读取已取消")||liveReason.equals("初始实时会话已失效"))){
+                            liveReason=timing;volumeCause=observer.volumeRegression();
+                        }
                         observer.close();
                     }
                     liveSocket=null;
+                    final long expectedStart=lastAcquisitionStart();
                     OWNER.set(false);
                     final boolean finished=complete;
                     final String captured=livePacket,reason=liveReason,held=rehearsalState;
                     final long at=System.currentTimeMillis();
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
+                    final long finishedElapsed=SystemClock.elapsedRealtime();
+                    final LiveRecoveryWindow recovery=live&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
+                        ?LiveRecoveryWindow.plan(previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason):null;
                     ui.post(()->{
-                        if(id!=generation||web==null)return;
+                        if(id!=generation||run!=job||web==null)return;
                         enable(ready);
                         if(live){
                             if(held!=null)send("window.finishNativeRehearsal?.("+run+","+JSONObject.quote(held)+")");
@@ -560,7 +607,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         }
                         // Ask the renderer for this run's bounded terminal receipt.
                         // Queue before closed-feed rendering expiry can clear the web panel.
-                        if(live)showLiveReceipt(id,run,at,finalStage,attempts);
+                        if(live&&recovery!=null&&run==job&&getWindowVisibility()==VISIBLE&&isAttachedToWindow())armRecovery(id,run,recovery,expectedStart);
+                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous);
                         if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
                             if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
                         else if(!live){send("window.cancelClosedFeed?.()");

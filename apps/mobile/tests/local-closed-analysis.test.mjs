@@ -143,3 +143,70 @@ test("native report header is bound to the terminal live run, not generic closed
   assert.match(pane,/if\(!live\)status.setText\("读取结束/);
   assert.ok(prepare.indexOf('id="live-diagnostic"')<prepare.indexOf('id="strategy-observation"'));
 });
+
+test("one-shot recovery is foreground-only and restarts the complete evidence flow",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), plan=read(base+"LiveRecoveryWindow.java");
+  assert.match(plan,/QUIET_MS=300000L/);
+  assert.match(plan,/alreadyRetried\|\|privateProfile\|\|!knownVolumeCause\|\|captured/);
+  assert.match(plan,/if\(consumed\)return false;\s*consumed=true/);
+  assert.match(plan,/active&&now>=notBefore&&now<=notBefore\+WAKE_WINDOW_MS&&rateWait==0L&&quotaWait==0L/);
+  assert.match(pane,/generation\+\+;cancelPendingRecovery\(\);closeLive\(\)/);
+  assert.match(pane,/if\(pendingRecovery!=plan\)return/);
+  assert.match(pane,/id==generation&&run==job&&ready&&web!=null&&getWindowVisibility\(\)==VISIBLE&&isAttachedToWindow\(\)&&riskDraft.isEmpty\(\)/);
+  assert.match(pane,/plan.take\(now,active&&lastAcquisitionStart\(\)==expectedStart,rateWait\(now\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(now\)\)/);
+  assert.match(pane,/if\(!retry\)\{[\s\S]*?return;[\s\S]*?poll\(true,plan\)/);
+  assert.match(pane,/volumeCause=observer.volumeRegression\(\)/);
+  assert.match(pane,/rateWait\(finishedElapsed\)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining\(finishedElapsed\)==0L/);
+  assert.match(pane,/LiveRecoveryWindow.plan\(previous!=null,!selectedRisk.isEmpty\(\),\s*volumeCause,captured!=null/);
+  assert.match(pane,/new PublicObservationSocket\(\)/);
+  assert.match(pane,/sampler=new ClosedPairPolicy\(clock,start\+ClosedPairPolicy.LIVE_BUDGET_MS\)/);
+  assert.match(pane,/final int id=generation, run=\+\+job/);
+  assert.match(pane,/window.beginClosedFeed\?\.\("\+run/);
+  assert.match(pane,/window.beginLiveEvidence\?\.\("\+run/);
+  assert.match(pane,/取消自动复核/);
+  assert.match(pane,/previous.firstFailure/);
+  assert.match(pane,/if\(planned!=null&&pendingRecovery!=planned\)return/);
+  assert.doesNotMatch(pane,/journal\.storeAfterIndependentValidation/);
+});
+
+test("new diagnostic run clears old WebView evidence and rejects delayed old callbacks",async()=>{
+  const {runInNewContext}=await import("node:vm");
+  const panel={textContent:""},risk={textContent:""};
+  const calls=[],globals=new Map();
+  const ctx={window:{
+      beginClosedFeed(id){ctx.activeFeed={id,periods:{}}},
+      cancelClosedFeed(){ctx.activeFeed=undefined}
+    },document:{querySelector:x=>x==="#live-diagnostic"?panel:risk},
+    Date:{now:()=>1800000000000},Uint8Array,atob,TextDecoder,JSON,Number,Set,Math,String,
+    clearTimeout:()=>{},setTimeout:()=>0,
+    pythonRuntime:{globals:{set(k,v){globals.set(k,v)},delete(k){globals.delete(k)}},runPython:()=>{
+      const source=JSON.parse(globals.get("_live_native_text"));
+      calls.push(source);
+      return JSON.stringify({ready:true,publish:false,reason:"模拟通过",subscriptions:9,periods:8,frames:2});
+    }}};
+  runInNewContext(read("../../../tools/runtime-risk-proof/live-pane.js"),ctx);
+  const w=ctx.window;
+  w.beginClosedFeed(7);w.beginLiveEvidence(7);
+  ctx.activeFeed.periods={old:"never reuse"};
+  // The old run must be terminal and may not be revived by late chunks.
+  w.failLiveEvidence(7,"成交量倒退");
+  assert.match(w.liveDiagnosticReceipt(7),/成交量倒退/);
+  assert.equal(ctx.activeFeed,undefined);
+  w.beginClosedFeed(8);w.beginLiveEvidence(8);
+  assert.equal(w.liveDiagnosticReceipt(7),null);
+  assert.deepEqual(ctx.activeFeed.periods,{});
+  ctx.activeFeed.periods={fresh:"new session only"};
+  const packet=Buffer.from(JSON.stringify({wall:1800000000000,session:1})).toString("base64");
+  w.failLiveEvidence(7,"late failure");
+  w.pushLiveEvidenceChunk(7,0,1,packet);w.finishLiveEvidence(7);
+  assert.equal(calls.length,0);
+  assert.equal(w.liveDiagnosticReceipt(8),null);
+  w.pushLiveEvidenceChunk(8,0,1,packet);w.finishLiveEvidence(8);
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].periods,{fresh:"new session only"});
+  assert.match(w.liveDiagnosticReceipt(8),/采集时准入通过.*模拟通过/);
+  w.finishLiveEvidence(7);
+  assert.equal(calls.length,1);
+  assert.equal(w.liveDiagnosticReceipt(7),null);
+});

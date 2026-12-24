@@ -43,17 +43,17 @@ jobs:
           secret="$(openssl rand -hex 24)"
           echo "::add-mask::$secret"
           export TEST_STORE_PASS="$secret"
-          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewlowburst'/" \
+          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewfreshretry'/" \
                  -e "s/file('debug.keystore')/file('temporary.keystore')/" \
                  -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
-          grep -q 'com.btcaipro.app.previewlowburst' app/build.gradle
+          grep -q 'com.btcaipro.app.previewfreshretry' app/build.gradle
           grep -q 'temporary.keystore' app/build.gradle
-          sed -i 's/>BTC AI Pro</>BTC AI Pro 低频核验</' app/src/main/res/values/strings.xml
-          grep -q 'BTC AI Pro 低频核验' app/src/main/res/values/strings.xml
+          sed -i 's/>BTC AI Pro</>BTC AI Pro 独立复核</' app/src/main/res/values/strings.xml
+          grep -q 'BTC AI Pro 独立复核' app/src/main/res/values/strings.xml
           trap 'rm -f app/temporary.keystore' EXIT
           keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
             -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
-            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro low burst preview'
+            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro fresh recovery preview'
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/release/app-release.apk
           # No secrets used in the remaining verification steps. Print the exact failing check.
@@ -63,7 +63,7 @@ jobs:
           "$sdk" verify --print-certs "$apk"
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
-          grep -E "^package: name='com.btcaipro.app.previewlowburst'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          grep -E "^package: name='com.btcaipro.app.previewfreshretry'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
           echo "Check React Native bundle and ARM64 libraries"
           grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
@@ -94,12 +94,14 @@ jobs:
           for name in NativeJournalSelfTest LocalStrategyJournal DecisionSessionGuard PublicObservationSocket ClosedAnalysisPane; do
             grep -al "expo/modules/btclocalanalysis/$name" "$RUNNER_TEMP/ticker-dex"/*.dex > "$RUNNER_TEMP/native-$name"
           done
+          # The integrated recovery action must survive R8; it is a display/cancel label, not a strategy input.
+          grep -al '取消自动复核' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/native-recovery-label"
           echo "Check bundled secrets and credentials filenames"
           unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/js-bundle"
           if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
           if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
           mkdir "$RUNNER_TEMP/preview"
-          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-low-burst-arm64.apk"
+          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-fresh-recovery-arm64.apk"
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > apk-info.txt
@@ -108,7 +110,8 @@ jobs:
           sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BTC-AI-Pro-low-burst-${{ github.sha }}
+          name: BTC-AI-Pro-fresh-recovery-${{ github.sha }}
           path: ${{ runner.temp }}/preview/
           if-no-files-found: error
           retention-days: 7
+
