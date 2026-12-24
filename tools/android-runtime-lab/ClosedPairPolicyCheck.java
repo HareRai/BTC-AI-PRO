@@ -54,6 +54,31 @@ public class ClosedPairPolicyCheck {
         check(failed.requests==1&&failed.pages.isEmpty()&&failed.reason==ClosedPairPolicy.Reason.RATE_LIMIT,"single no retry");
         var stopped=both.readOne("premiumIndex",(p,e)->1,()->false);
         check(stopped.requests==0&&stopped.reason==ClosedPairPolicy.Reason.CANCELLED,"metadata cancel");
+        // The phone finished at 09:20:07 after reading 5m before the
+        // 09:20 close. Any start within the last 95 seconds is deferred.
+        long aligned=BASE-Math.floorMod(BASE,300000L);
+        check(ClosedPairPolicy.liveWindowDelay(aligned+204999)==0,"safe window");
+        check(ClosedPairPolicy.liveWindowDelay(aligned+205000)==97000,"exact deadline boundary");
+        check(ClosedPairPolicy.liveWindowDelay(aligned+299999)==2001,"near close");
+        check(ClosedPairPolicy.liveWindowDelay(aligned)==2000,"settlement");
+        Fake window=new Fake(aligned-BASE+250000);
+        check(ClosedPairPolicy.awaitLiveWindow(window,()->true)&&window.wall()==aligned+302000,"defer without network");
+        check(ClosedPairPolicy.liveWindowDelay(window.wall())==0,"deferred start in safe window");
+        Fake abort=new Fake(aligned-BASE+299000);
+        long initial=abort.elapsed();
+        check(!ClosedPairPolicy.awaitLiveWindow(abort,()->abort.elapsed()-initial<500)&&abort.elapsed()-initial==500,"cancel during wait");
+        Fake drift=new Fake(aligned-BASE+299000);
+        ClosedPairPolicy.Clock jumping=new ClosedPairPolicy.Clock(){
+            public long elapsed(){return drift.elapsed();}
+            public long wall(){return drift.wall()+(drift.elapsed()>aligned-BASE+299000?1000:0);}
+            public void sleep(long n){drift.sleep(n);}
+        };
+        check(!ClosedPairPolicy.awaitLiveWindow(jumping,()->true),"clock adjustment fails closed");
+        for(long phase=0;phase<300000;phase+=137){
+            long wall=aligned+phase,start=wall+ClosedPairPolicy.liveWindowDelay(wall);
+            check(Math.floorDiv(start,300000)==Math.floorDiv(start+94999,300000),"safe capture interval");
+        }
+        System.out.println("Live 5m boundary: all 2190 start positions, settle, cancellation and clock jump checks passed.");
         System.out.println("Closed pair policy: 8 original plus metadata shared pacing, cancellation and no-retry checks passed; two fresh successes required, no partial reuse, paced, 429/invalid/deadline/cancel fail closed.");
     }
 }

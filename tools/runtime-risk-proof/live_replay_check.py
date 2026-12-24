@@ -41,6 +41,7 @@ def check():
         "wrong session":lambda p,r:p.update(session=0),
         "early REST":lambda p,r:r["1m"][0].update(requested=AT-8800),
         "missing second pair":lambda p,r:r["1m"].pop(),
+        "old 5m close at capture":lambda p,r:r["5m"][0].update(end=r["5m"][0]["end"]-300000),
         "bad OHLC":lambda p,r:r["1m"][1]["rows"][-1].update(volume="99"),
         "future trade":lambda p,r:p["frames"][10].update(raw=trade(AT+1)),
         "stale trade":lambda p,r:p["frames"][10].update(raw=trade(AT-10001)),
@@ -59,6 +60,8 @@ def check():
         change(p,r)
         out=check_live_recording(p,r)
         assert not out["ready"] and not out["publish"],(name,out)
+        if name=="old 5m close at capture":
+            assert out["reason"]=="5m 采集期间已出现新收盘，旧K线不可用于当前策略",out
         results[name]=out
     print(json.dumps(results,ensure_ascii=False))
     return results

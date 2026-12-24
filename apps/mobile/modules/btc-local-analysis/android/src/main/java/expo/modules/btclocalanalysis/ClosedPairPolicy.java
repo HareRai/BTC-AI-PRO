@@ -48,6 +48,30 @@ public final class ClosedPairPolicy {
         return clock.elapsed()>=deadline?Reason.DEADLINE:null;
     }
 
+    // Every higher timeframe boundary is also a UTC five-minute boundary.
+    // Wait before opening a socket, rather than using now-obsolete pages or
+    // raising request frequency. The minute itself is still checked at capture.
+    public static final long LIVE_BUDGET_MS=95000L;
+    private static final long WINDOW_MS=300000L, SETTLE_MS=2000L;
+    public static long liveWindowDelay(long wall) {
+        long phase=Math.floorMod(wall,WINDOW_MS);
+        if(phase<SETTLE_MS)return SETTLE_MS-phase;
+        long remaining=WINDOW_MS-phase;
+        return remaining<=LIVE_BUDGET_MS?remaining+SETTLE_MS:0L;
+    }
+    public static boolean awaitLiveWindow(Clock clock,BooleanSupplier active)throws InterruptedException {
+        long wall=clock.wall(),elapsed=clock.elapsed();
+        long delay=liveWindowDelay(wall);
+        while(active.getAsBoolean()){
+            long spent=clock.elapsed()-elapsed;
+            if(spent<0||Math.abs(clock.wall()-wall-spent)>500L||spent>delay+500L)return false;
+            long remaining=liveWindowDelay(clock.wall());
+            if(remaining==0)return true;
+            clock.sleep(Math.min(remaining,250L));
+        }
+        return false;
+    }
+
     /** For same-session public metadata; same global pacing/deadline, never retries. */
     public <T> Result<T> readOne(String name,Reader<T> reader,BooleanSupplier active)throws InterruptedException {
         Reason reason=availability(active);

@@ -55,6 +55,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if (now < rateLimitedUntil || now - lastStart < 60000 || !OWNER.compareAndSet(false,true)) return false;
         lastStart=now;return true;
     }
+    private static synchronized void markAcquisitionStart(long now) { lastStart=now; }
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
@@ -336,14 +337,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
     private void poll(boolean live){
         final ExecutorService pool=executor;
-        final long start=SystemClock.elapsedRealtime();
+        final long clickedAt=SystemClock.elapsedRealtime();
         if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
-        if(!claim(start)){status.setText("已有读取任务、尚未达到60秒间隔或限流冷却中。");return;}
+        if(!claim(clickedAt)){status.setText("已有读取任务、尚未达到60秒间隔或限流冷却中。");return;}
         final int id=generation, run=++job;
         final String selectedRisk=riskDraft;
         final boolean hold=live&&!selectedRisk.isEmpty();
         enable(false);
-        status.setText(live?"正在连接策略行情九频道，随后核对八周期。":"正在核对八周期，每个周期读取两次（约40秒起）。");
+        long waiting=live?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
+        status.setText(live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约40秒起）。");
         send("window.beginClosedFeed?.("+run+")");
         if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+")");
         try{
@@ -355,7 +357,18 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 String liveReason="实时连接或证据未就绪";
                 JSONObject riskInputs=new JSONObject();
                 try {
+                    ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
+                        public long wall(){return System.currentTimeMillis();}
+                        public long elapsed(){return SystemClock.elapsedRealtime();}
+                        public void sleep(long duration) throws InterruptedException {Thread.sleep(duration);}
+                    };
+                    if(live&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
+                        liveReason="等待收盘边界时任务取消或时钟异常";return;
+                    }
+                    final long start=live?clock.elapsed():clickedAt;
                     if(live){
+                        markAcquisitionStart(start);
+                        ui.post(()->{if(id==generation)status.setText("正在连接策略行情九频道，随后核对八周期。");});
                         observer=new PublicObservationSocket();
                         liveSocket=observer;
                         if(id!=generation)return;
@@ -369,11 +382,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         }
                     }
                     final PublicObservationSocket transport=observer;
-                    ClosedPairPolicy sampler=new ClosedPairPolicy(new ClosedPairPolicy.Clock(){
-                        public long wall(){return System.currentTimeMillis();}
-                        public long elapsed(){return SystemClock.elapsedRealtime();}
-                        public void sleep(long duration) throws InterruptedException {Thread.sleep(duration);}
-                    },start+95000L);
+                    ClosedPairPolicy sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
                     ClosedPairPolicy.Reason stopped=null;
                     for(int i=0;i<PERIODS.length;i++){
                         if(id!=generation||(live&&transport.currentSession()==0))return;

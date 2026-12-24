@@ -54,6 +54,22 @@ def selftest():
             pass
         else:
             raise AssertionError(name)
+    # Synthetic reconstruction of the 09:20:07 device receipt. Same
+    # independently read pair is valid before the close and stale after it.
+    rollover=boundary("5m", AT)+STEPS["5m"]
+    at=rollover+7000
+    end=rollover-STEPS["5m"]
+    rows=[dict(time=end-(240-j)*STEPS["5m"],open="100",high="101",
+               low="99",close="100",volume="10") for j in range(240)]
+    five=[dict(end=end,requested=at-16000,received=at-15000,rows=rows),
+          dict(end=end,requested=at-13000,received=at-12000,rows=copy.deepcopy(rows))]
+    assert len(confirmed_period("5m",five,at-11000))==240
+    try:
+        confirmed_period("5m",five,at)
+    except Invalid as e:
+        assert "收盘边界已变化" in str(e)
+    else:
+        raise AssertionError("5m rollover must not reuse a previously valid pair")
     late=analyze(dict(base,at=AT+60000))
     assert not late["periods"]["1m"]["ready"] and not late["publish"]
     assert late["gate"] and all(side["state"]=="未评估"
@@ -66,7 +82,7 @@ def selftest():
     partial["failures"]={"1m":"伪造成功"}
     hint=analyze(partial)
     assert not hint["periods"]["1m"]["ready"] and hint["gate"] and "伪造成功" not in hint["periods"]["1m"]["reason"]
-    print(f"8 periods accepted; {len(checks)+1} invalid cases rejected; strategy publication disabled; failure hints remain fail-closed.")
+    print(f"8 periods accepted; {len(checks)+2} invalid cases rejected; strategy publication disabled; failure hints remain fail-closed.")
 
 
 if __name__=="__main__":

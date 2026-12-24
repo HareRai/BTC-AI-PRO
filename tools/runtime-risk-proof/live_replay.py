@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import live_core as core
 from live_observation import Observation
 from app.market import STEPS, timestamp
+from app.archive import boundary
 from public_contract import contract
 import public_fields
 
@@ -67,6 +68,8 @@ def check_live_recording(packet, periods, profile=None, inspection=None):
             pair=periods[period]
             if not isinstance(pair,list) or len(pair)!=2 or any(page["requested"]<ack_at for page in pair):
                 return fail(period+" 收盘双次读取早于订阅确认或缺失")
+            if any(page.get("end") != boundary(period,end) for page in pair):
+                return fail(period+" 采集期间已出现新收盘，旧K线不可用于当前策略")
             if not o.reconciled(sid,period,pair):
                 return fail(period+" 收盘双次核验失败")
         inputs=packet.get("riskInputs")
