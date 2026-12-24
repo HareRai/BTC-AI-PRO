@@ -38,6 +38,12 @@ test("native observer uses bounded public reader and has no publication or JavaS
     assert.match(source,/X-RateLimit-Requests-Expire/);
     assert.match(source,/PUBLIC_QUOTA.observeSuccess/);
   }
+  const transport=read(base+"PublicObservationSocket.java"),buffer=read(base+"LiveFrameBuffer.java");
+  assert.match(pane,/observer.awaitFreshCapture\(observer.currentSession\(\),minuteEnd,/);
+  assert.match(transport,/SystemClock.elapsedRealtime\(\)\+3000L/);
+  assert.match(transport,/result.elapsed<deadline/);
+  assert.match(buffer,/tradeTime<=wall&&wall-tradeTime<=10000L/);
+  assert.match(buffer,/wall-minuteEnd>=59900L/);
   assert.match(pane,/getWindowVisibility\(\)!=VISIBLE/);
   assert.match(pane,/setAllowFileAccess\(false\)/);
   assert.doesNotMatch(pane,/addJavascriptInterface|WebSocket|publishPlan/);

@@ -27,6 +27,23 @@ public final class LiveFrameBufferCheck {
         String big="x".repeat(1048576);
         for(int i=0;i<8;i++)require(b.append(s,WALL+i,ELAPSED+i,big));
         require(!b.append(s,WALL+8,ELAPSED+8,"x"));
+        // Timing hints only; the raw-frame replay is still the admission
+        // authority. Test exact gate and minute/deadline boundaries.
+        require(LiveFrameBuffer.freshTradeHint(WALL,WALL));
+        require(LiveFrameBuffer.freshTradeHint(WALL,WALL-10000));
+        require(!LiveFrameBuffer.freshTradeHint(WALL,WALL-10001));
+        require(!LiveFrameBuffer.freshTradeHint(WALL,WALL+1));
+        require(!LiveFrameBuffer.freshTradeHint(WALL,0));
+        long minute=WALL-Math.floorMod(WALL,60000L);
+        require(LiveFrameBuffer.freshWaitSlice(minute+1000,ELAPSED,ELAPSED+3000,minute)==100);
+        require(LiveFrameBuffer.freshWaitSlice(minute+59899,ELAPSED,ELAPSED+3000,minute)==1);
+        require(LiveFrameBuffer.freshWaitSlice(minute+59900,ELAPSED,ELAPSED+3000,minute)==0);
+        require(LiveFrameBuffer.freshWaitSlice(minute+60000,ELAPSED,ELAPSED+3000,minute)==0);
+        require(LiveFrameBuffer.freshWaitSlice(minute-1,ELAPSED,ELAPSED+3000,minute)==0);
+        require(LiveFrameBuffer.freshWaitSlice(minute+1000,ELAPSED,ELAPSED+1,minute)==1);
+        require(LiveFrameBuffer.freshWaitSlice(minute+1000,ELAPSED,ELAPSED,minute)==0);
+        require(LiveFrameBuffer.freshWaitSlice(minute+1000,ELAPSED,ELAPSED+3000,0)==0);
+        System.out.println("Capture hint: exact freshness/future boundary and bounded wait before minute/deadline passed.");
         System.out.println("Native buffer: order, snapshot copy, old-session rejection, disconnect, clock shift, deadline, frame size/count and aggregate size guards passed.");
     }
 }

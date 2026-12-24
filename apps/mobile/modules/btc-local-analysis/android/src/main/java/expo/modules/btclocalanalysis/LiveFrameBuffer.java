@@ -22,6 +22,15 @@ public final class LiveFrameBuffer {
             this.wall=wall;this.elapsed=elapsed;this.frames=Collections.unmodifiableList(frames);
         }
     }
+    // Scheduling hint only. The replay still checks all original raw data
+    // and the original strict ten-second, non-future strategy freshness rule.
+    public static boolean freshTradeHint(long wall,long tradeTime){
+        return tradeTime>0&&tradeTime<=wall&&wall-tradeTime<=10000L;
+    }
+    public static long freshWaitSlice(long wall,long elapsed,long deadline,long minuteEnd){
+        if(minuteEnd<=0||wall<minuteEnd||wall-minuteEnd>=59900L||elapsed>=deadline)return 0L;
+        return Math.min(100L,Math.min(deadline-elapsed,59900L-(wall-minuteEnd)));
+    }
     private long session,startWall,startElapsed,lastElapsed;
     private int bytes;
     private boolean active;

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.zip.GZIPInputStream;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -41,6 +42,8 @@ final class PublicObservationSocket implements AutoCloseable {
     private final LiveFrameBuffer buffer=new LiveFrameBuffer();
     private volatile long session;
     private volatile boolean opened,closed,readyForReads;
+    // A scheduling hint only (never passed as authoritative quote evidence).
+    private volatile long latestTradeHint;
     private final Set<String> acknowledgements=new HashSet<>();
     private boolean ping;
     private WebSocket socket;
@@ -93,6 +96,18 @@ final class PublicObservationSocket implements AutoCloseable {
                     Arrays.asList(TOPICS).contains(value)&&(data==null||data==JSONObject.NULL||
                     (data instanceof org.json.JSONArray&&((org.json.JSONArray)data).length()==0))){
                     if(!acknowledgements.add((String)value)){close();return;}
+                } else if(Integer.valueOf(0).equals(code)&&acknowledgements.contains(TOPICS[0])
+                    &&TOPICS[0].equals(obj.opt("dataType"))&&data instanceof org.json.JSONArray){
+                    org.json.JSONArray rows=(org.json.JSONArray)data;
+                    for(int i=0;i<rows.length();i++){
+                        JSONObject trade=rows.optJSONObject(i);
+                        if(trade==null||!"BTC-USDT".equals(trade.opt("s")))continue;
+                        Object t=trade.opt("T");
+                        if(t instanceof Long||t instanceof Integer){
+                            long timestamp=((Number)t).longValue();
+                            if(timestamp>0)latestTradeHint=Math.max(latestTradeHint,timestamp);
+                        }
+                    }
                 }
             } catch(Exception ignored){ /* original parser will reject invalid evidence */ }
         }
@@ -103,6 +118,23 @@ final class PublicObservationSocket implements AutoCloseable {
         LiveFrameBuffer.Snapshot value=buffer.snapshot(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
         if(value==null)close();
         return value;
+    }
+    LiveFrameBuffer.Snapshot awaitFreshCapture(long expected,long minuteEnd,long deadline,
+            BooleanSupplier active)throws InterruptedException{
+        long until=Math.min(deadline,SystemClock.elapsedRealtime()+3000L);
+        // Stay on the same existing WS; no reconnect, additional REST read,
+        // retiming or new price source. If a valid timing hint never appears,
+        // freeze real evidence for the replay's exact failure diagnostic.
+        while(active.getAsBoolean()&&expected!=0&&expected==currentSession()){
+            long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+            if(LiveFrameBuffer.freshTradeHint(wall,latestTradeHint))break;
+            long wait=LiveFrameBuffer.freshWaitSlice(wall,elapsed,until,minuteEnd);
+            if(wait<=0)break;
+            Thread.sleep(wait);
+        }
+        if(!active.getAsBoolean()||SystemClock.elapsedRealtime()>=deadline)return null;
+        LiveFrameBuffer.Snapshot result=snapshot(expected);
+        return result!=null&&result.elapsed<deadline?result:null;
     }
     @Override public synchronized void close(){
         if(closed)return;

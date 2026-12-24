@@ -104,7 +104,7 @@ def check_live_recording(packet, periods, profile=None, inspection=None):
                     return fail("资金费历史时间或重复异常")
         result=o.capture(sid)
         if not result["ready"]:
-            return fail("实时行情未就绪 · "+result["reason"])
+            return fail("实时行情未就绪 · "+result.get("detail",result["reason"]))
         output={"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
                 "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,
                 "as_of":end,"publish":False}

@@ -107,10 +107,20 @@ class Observation(core.Core):
         quote = self.item("price")
         if session != self.generation or self.ws is None or not status["valid"]:
             return {"ready": False, "reason": status["state"], "publish": False}
+        # Preserve the original compound gate exactly. Only expose a bounded,
+        # human-readable diagnostic from the same validated inputs.
         if (set(self.records) != set(STEPS)
             or quote.get("source") != "BingX WS" or quote.get("reason")
             or not 0 <= at - quote["time"] <= DEFAULT.freshness):
-            return {"ready": False, "reason": "quote/history gate", "publish": False}
+            if set(self.records) != set(STEPS):
+                detail="收盘历史周期未完整核验"
+            elif quote.get("source") != "BingX WS" or quote.get("reason"):
+                detail="未取得有效实时逐笔成交"
+            else:
+                age=at-quote["time"]
+                detail=(f"逐笔成交时间比采集时间晚 {-age} 毫秒，禁止使用未来报价"
+                        if age<0 else f"逐笔成交已过去 {age} 毫秒，超过 {DEFAULT.freshness//1000} 秒策略时效")
+            return {"ready": False, "reason": "quote/history gate", "detail":detail, "publish": False}
         return {"ready": True, "at": at, "session": session,
                 "records": deepcopy(self.records), "quote": deepcopy(quote),
                 "publish": False}

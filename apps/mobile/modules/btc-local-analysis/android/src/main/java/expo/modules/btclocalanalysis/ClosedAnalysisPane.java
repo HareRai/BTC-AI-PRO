@@ -395,6 +395,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     final PublicObservationSocket transport=observer;
                     ClosedPairPolicy sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
                     ClosedPairPolicy.Reason stopped=null;
+                    long minuteEnd=0;
                     for(int i=0;i<PERIODS.length;i++){
                         if(id!=generation||(live&&transport.currentSession()==0))return;
                         // Read all three public risk inputs before the final 1m pair,
@@ -432,6 +433,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
                             if(live&&reason!=null){liveReason=reason.label;return;}
                             for(JSONObject row:read.pages)pair.put(row);
+                            if(live&&"1m".equals(period)&&reason==null&&read.pages.size()==2)
+                                minuteEnd=read.pages.get(0).getLong("end");
                         }
                         final int done=i+1;final String packet=pair.toString();
                         final String failure=reason==null?"":reason.label;
@@ -443,7 +446,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     }
                     complete=id==generation;
                     if(live&&complete){
-                        LiveFrameBuffer.Snapshot snapshot=observer.snapshot(observer.currentSession());
+                        LiveFrameBuffer.Snapshot snapshot=observer.awaitFreshCapture(observer.currentSession(),minuteEnd,
+                            start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
                         if(snapshot!=null){
                             livePacket=encode(snapshot,riskInputs);
                             if(hold){

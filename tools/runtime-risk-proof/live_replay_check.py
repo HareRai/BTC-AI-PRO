@@ -60,9 +60,42 @@ def check():
         change(p,r)
         out=check_live_recording(p,r)
         assert not out["ready"] and not out["publish"],(name,out)
+        if name=="future trade":
+            assert out["reason"]=="实时行情未就绪 · 逐笔成交时间比采集时间晚 1 毫秒，禁止使用未来报价",out
+        if name=="stale trade":
+            assert out["reason"]=="实时行情未就绪 · 逐笔成交已过去 10001 毫秒，超过 10 秒策略时效",out
         if name=="old 5m close at capture":
             assert out["reason"]=="5m 采集期间已出现新收盘，旧K线不可用于当前策略",out
         results[name]=out
+    # A finite scheduling wait is useful only if the final raw evidence
+    # itself passes the unchanged strict gate. No synthetic price injection in app.
+    def later(p,ms):
+        p["wall"]+=ms;p["elapsed"]+=ms
+    p,r=fixture()
+    p["frames"][10]["raw"]=trade(AT-10000)
+    assert check_live_recording(p,r)["ready"],"exact 10 second limit"
+    p["frames"][10]["raw"]=trade(AT-10001)
+    assert not check_live_recording(p,r)["ready"]
+    later(p,250)
+    new=json.loads(trade(p["wall"]))
+    new["data"][0]["t"]="2"
+    p["frames"].append(dict(wall=p["wall"],elapsed=p["elapsed"],raw=json.dumps(new)))
+    recovered=check_live_recording(p,r)
+    assert recovered["ready"] and not recovered["publish"],recovered
+    results["same session fresh trade after stale receipt"]=recovered
+    p,r=fixture()
+    p["frames"][10]["raw"]=trade(AT+250)
+    assert not check_live_recording(p,r)["ready"],"future quote before actual wait"
+    later(p,250)
+    recovered=check_live_recording(p,r)
+    assert recovered["ready"] and not recovered["publish"],recovered
+    results["same raw future timestamp reaches actual capture time"]=recovered
+    p,r=fixture()
+    p["frames"][10]["raw"]=trade(AT+4000)
+    later(p,3000)
+    blocked=check_live_recording(p,r)
+    assert not blocked["ready"] and not blocked["publish"] and "晚 1000 毫秒" in blocked["reason"],blocked
+    results["still future after bounded wait"]=blocked
     print(json.dumps(results,ensure_ascii=False))
     return results
 
