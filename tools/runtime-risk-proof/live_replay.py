@@ -45,7 +45,7 @@ def check_live_recording(packet, periods, profile=None, inspection=None):
         ack_at=None
         wall_prev,mono_prev=start,mono
         bytes_=0
-        for f in frames:
+        for index,f in enumerate(frames,1):
             wall,offset,raw=f["wall"],f["elapsed"],f["raw"]
             if (type(wall) is not int or type(offset) is not int or not isinstance(raw,str)
                 or len(raw)>MAX_FRAME or not wall_prev<=wall<=end or not mono_prev<=offset<=elapsed
@@ -57,7 +57,7 @@ def check_live_recording(packet, periods, profile=None, inspection=None):
                 return fail("实时消息大小异常")
             clock[0]=wall
             if not o.feed(sid,raw):
-                return fail("实时连接内存在无效消息或超时")
+                return fail(f"第 {index} 条WebSocket消息核验失败 · {o.last_failure or '会话不可用'}")
             if ack_at is None and o.state=="connected":
                 ack_at=wall
             wall_prev,mono_prev=wall,offset

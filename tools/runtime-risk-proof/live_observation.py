@@ -9,12 +9,60 @@ from collections import Counter, deque
 from copy import deepcopy
 from types import SimpleNamespace
 import threading
+import json
 import zlib
 
 import live_core as core
 from app.market import Invalid, STEPS
 from app.strategy.config import DEFAULT
 from closed_feed import confirmed_period
+
+
+# Only fixed, audited labels may reach a phone receipt. Never echo raw
+# exchange text, exception messages, payload fields or account information.
+_FRAME_ERRORS = {
+    "oversize/shape": "消息大小或类型不合法",
+    "oversize": "消息超过大小限制",
+    "ack deadline": "订阅确认超过20秒",
+    "heartbeat deadline": "距上次心跳超过25秒",
+    "response": "WebSocket业务响应异常",
+    "ack": "未知或重复订阅确认",
+    "unsubscribed": "消息频道尚未确认订阅",
+    "empty": "消息数据为空",
+    "id": "成交编号不合法",
+    "symbol": "K线交易品种或数据不合法",
+    "regression": "同一未收盘K线成交量倒退",
+    "subscription error": "逐笔成交业务响应异常",
+    "unexpected topic or empty data": "逐笔成交频道或数据不合法",
+    "invalid trade type": "逐笔成交字段类型不合法",
+    "invalid trade": "逐笔成交品种或价格不合法",
+    "trade timestamp": "逐笔成交时间超出消息校验范围",
+    "numeric": "行情数值格式不合法",
+    "range": "行情数值超出合法范围",
+    "timestamp": "K线时间戳不合法",
+    "boundary": "K线时间不在周期边界或晚于接收时间",
+    "OHLC": "K线开高低收关系不合法",
+    "candle identity": "K线周期或品种不合法",
+    "abnormal range": "K线高低价格范围异常",
+}
+
+
+def frame_failure(exc):
+    if isinstance(exc, json.JSONDecodeError):
+        return "WebSocket消息不是合法JSON"
+    if isinstance(exc, UnicodeError):
+        return "消息编码不合法"
+    if isinstance(exc, (OSError, EOFError, zlib.error)):
+        return "消息解压或读取失败"
+    if isinstance(exc, KeyError):
+        return "行情消息缺少必需字段"
+    if isinstance(exc, (TypeError, IndexError, OverflowError)):
+        return "行情消息字段类型或结构异常"
+    if (isinstance(exc, Invalid) or type(exc) is ValueError) and len(exc.args) == 1:
+        tag = exc.args[0]
+        if isinstance(tag, str):
+            return _FRAME_ERRORS.get(tag, "行情消息格式或数值异常")
+    return "行情消息格式或数值异常"
 
 
 class Observation(core.Core):
@@ -40,6 +88,7 @@ class Observation(core.Core):
         self.ids = deque(maxlen=2048)
         self.stats = Counter()
         self.started = 0
+        self.last_failure = None
 
     def opened(self, send):
         self.reset()
@@ -70,8 +119,12 @@ class Observation(core.Core):
             if len(self.acks) == len(core.TOPICS):
                 self.state = "connected"
             return True
-        except (ValueError, KeyError, TypeError, IndexError, OverflowError, OSError, EOFError, zlib.error):
+        except (ValueError, KeyError, TypeError, IndexError, OverflowError, OSError, EOFError, zlib.error) as exc:
+            detail = frame_failure(exc)
             self.closed(session)
+            # Preserve the bounded diagnosis only. All market evidence is
+            # still cleared; a later connection cannot inherit this failure.
+            self.last_failure = detail
             return False
 
     def reconciled(self, session, period, pair):

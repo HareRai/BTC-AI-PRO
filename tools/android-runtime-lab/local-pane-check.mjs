@@ -110,6 +110,13 @@ try {
     const fail=await loadLive(bad);
     assert.match(fail,/实时准入未通过/);
     assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),fail);
+    const invalidFrame=structuredClone(live);
+    invalidFrame.packet.frames[10].raw="SECRET_TEST_ONLY_not_json";
+    const detail=await loadLive(invalidFrame);
+    assert.match(detail,/第 11 条WebSocket消息核验失败 · WebSocket消息不是合法JSON/);
+    assert.doesNotMatch(detail,/SECRET_TEST_ONLY/);
+    assert.match(detail,/真实策略发布未开放/);
+    assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),detail);
     const missing=await loadLive(live,true);
     assert.match(missing,/证据不完整/);
     assert.equal(await evaluate("window.liveDiagnosticReceipt(42)"),missing);

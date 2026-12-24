@@ -67,6 +67,66 @@ def check():
         if name=="old 5m close at capture":
             assert out["reason"]=="5m 采集期间已出现新收盘，旧K线不可用于当前策略",out
         results[name]=out
+    # Diagnostic-only replay: exactly the previously rejected inputs still
+    # fail closed. A correct session is the positive control. No raw network
+    # text may leave this validator as part of the error label.
+    def raw_at(p,index,raw):
+        p["frames"][index]["raw"]=raw
+    def append_frame(p,raw,delta=0):
+        p["wall"]+=delta
+        p["elapsed"]+=delta
+        p["frames"].append(dict(wall=p["wall"],elapsed=p["elapsed"],raw=raw))
+    def late_ack(p):
+        p["startWall"]-=20001
+        p["startElapsed"]-=20001
+    def regression(p):
+        obj=json.loads(kline("1m"))
+        obj["data"][0]["v"]="9"
+        append_frame(p,json.dumps(obj))
+    def modify_trade(p,key,value):
+        obj=json.loads(trade())
+        obj["data"][0][key]=value
+        raw_at(p,10,json.dumps(obj))
+    def modify_kline(p,key,value):
+        obj=json.loads(kline("1m"))
+        obj["data"][0][key]=value
+        raw_at(p,11,json.dumps(obj))
+    diagnoses=[
+        ("late ack",late_ack,1,"订阅确认超过20秒"),
+        ("heartbeat timeout",lambda p:append_frame(p,"Ping",17001),20,"距上次心跳超过25秒"),
+        ("malformed JSON",lambda p:raw_at(p,10,"SECRET_TEST_ONLY_not_json"),11,"WebSocket消息不是合法JSON"),
+        ("nonzero business code",lambda p:raw_at(p,10,json.dumps(dict(code=100410,msg="SECRET_TEST_ONLY"))),11,"WebSocket业务响应异常"),
+        ("unsubscribed channel",lambda p:raw_at(p,10,json.dumps(dict(code=0,dataType="UNKNOWN",data=[{}]))),11,"消息频道尚未确认订阅"),
+        ("duplicate ack",lambda p:raw_at(p,10,json.dumps(dict(code=0,id=core.TOPIC))),11,"未知或重复订阅确认"),
+        ("bad trade type",lambda p:modify_trade(p,"T",str(AT)),11,"逐笔成交字段类型不合法"),
+        ("stale trade frame",lambda p:modify_trade(p,"T",AT-30001),11,"逐笔成交时间超出消息校验范围"),
+        ("future trade frame",lambda p:modify_trade(p,"T",AT+5001),11,"逐笔成交时间超出消息校验范围"),
+        ("bad trade symbol",lambda p:modify_trade(p,"s","ETH-USDT"),11,"逐笔成交品种或价格不合法"),
+        ("missing trade field",lambda p:raw_at(p,10,json.dumps(dict(code=0,dataType=core.TOPIC,data=[{}]))),11,"行情消息缺少必需字段"),
+        ("invalid number",lambda p:modify_trade(p,"q","SECRET_TEST_ONLY"),11,"行情数值格式不合法"),
+        ("bad kline opening instant",lambda p:modify_kline(p,"T",AT+1),12,"K线时间不在周期边界或晚于接收时间"),
+        ("invalid kline OHLC",lambda p:modify_kline(p,"h","90"),12,"K线开高低收关系不合法"),
+        ("regressed forming volume",regression,20,"同一未收盘K线成交量倒退"),
+    ]
+    for name,mutate,index,label in diagnoses:
+        p,r=fixture()
+        mutate(p)
+        out=check_live_recording(p,r)
+        assert not out["ready"] and not out["publish"],(name,out)
+        assert out["reason"]==f"第 {index} 条WebSocket消息核验失败 · {label}",(name,out)
+        assert "SECRET_TEST_ONLY" not in json.dumps(out,ensure_ascii=False),out
+        results["diagnostic "+name]=out
+    # Failure details cannot survive a newly opened connection.
+    from live_observation import Observation
+    o=Observation()
+    clock[0]=AT
+    sid=o.opened(lambda _:None)
+    assert not o.feed(sid,"SECRET_TEST_ONLY") and o.last_failure=="WebSocket消息不是合法JSON"
+    assert not o.records and not o.cache and not o.acks and o.ws is None
+    sid=o.opened(lambda _:None)
+    assert o.last_failure is None
+    assert o.feed(sid,"Ping")
+    results["new connection clears failure"]="passed"
     # A finite scheduling wait is useful only if the final raw evidence
     # itself passes the unchanged strict gate. No synthetic price injection in app.
     def later(p,ms):
