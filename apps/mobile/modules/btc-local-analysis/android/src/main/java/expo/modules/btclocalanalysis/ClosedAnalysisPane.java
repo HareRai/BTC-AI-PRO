@@ -1,6 +1,8 @@
 package expo.modules.btclocalanalysis;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.provider.Settings;
 import android.graphics.Color;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -50,8 +52,38 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private static final AtomicBoolean OWNER = new AtomicBoolean(false);
     private static long lastStart = -60000;
     private static long rateLimitedUntil;
-    private static synchronized void pauseAfterRateLimit(long now,long duration) {
-        rateLimitedUntil=ClosedPairPolicy.cooldownUntil(now,rateLimitedUntil,duration);
+    private static boolean cooldownLoaded;
+    private static int bootCount(Context context){
+        try{return Settings.Global.getInt(context.getContentResolver(),Settings.Global.BOOT_COUNT,-1);}
+        catch(RuntimeException failure){return -1;}
+    }
+    private static SharedPreferences cooldownPrefs(Context context){
+        return context.getApplicationContext().getSharedPreferences("public_analysis_quota_v1",Context.MODE_PRIVATE);
+    }
+    private static synchronized void restoreRateLimit(Context context){
+        if(cooldownLoaded)return;
+        cooldownLoaded=true;
+        try{
+            SharedPreferences prefs=cooldownPrefs(context);
+            int boot=bootCount(context);
+            long now=SystemClock.elapsedRealtime(),duration=prefs.getLong("duration",0L);
+            rateLimitedUntil=ClosedPairPolicy.restoreCooldown(now,boot,prefs.getInt("boot",-1),
+                prefs.getLong("deadline",0L),duration);
+            if(rateLimitedUntil>now && boot>=0)
+                prefs.edit().putInt("boot",boot).putLong("deadline",rateLimitedUntil).commit();
+            else if(rateLimitedUntil<=now)prefs.edit().clear().commit();
+        }catch(RuntimeException failure){
+            rateLimitedUntil=ClosedPairPolicy.cooldownUntil(SystemClock.elapsedRealtime(),0L,ClosedPairPolicy.MIN_RATE_COOLDOWN_MS);
+        }
+    }
+    private synchronized void pauseAfterRateLimit(long now,long duration) {
+        synchronized(ClosedAnalysisPane.class){
+            rateLimitedUntil=ClosedPairPolicy.cooldownUntil(now,rateLimitedUntil,duration);
+            try{
+                cooldownPrefs(getContext()).edit().putInt("boot",bootCount(getContext()))
+                    .putLong("deadline",rateLimitedUntil).putLong("duration",Math.max(ClosedPairPolicy.MIN_RATE_COOLDOWN_MS,rateLimitedUntil-now)).commit();
+            }catch(RuntimeException failure){/* Keep in-process cooldown even if persistence fails. */}
+        }
     }
     private static synchronized long rateWait(long now) { return Math.max(0L,rateLimitedUntil-now); }
     private static synchronized boolean claim(long now) {
@@ -72,6 +104,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
 
     public ClosedAnalysisPane(Context context) {
         super(context);
+        restoreRateLimit(context);
         setOrientation(VERTICAL);
         status = new TextView(context);
         status.setText("正在加载本地分析引擎。");
@@ -253,7 +286,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     // Display only: never a publication/market admission input. A completed
     // receipt is shown above the scrollable WebView even after the old
     // observation expires, and explicitly identified as historical evidence.
-    private void showLiveReceipt(int id,int run,long at){
+    private void showLiveReceipt(int id,int run,long at,String stage,int attempts){
         if(id!=generation||run!=job||web==null)return;
         status.setText("实时核验结束，正在显示本次采集结果（不发布）。");
         web.evaluateJavascript("window.liveDiagnosticReceipt?.("+run+")",raw->{
@@ -267,7 +300,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 }
             }catch(Exception ignored){}
             String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date(at));
-            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n"+receipt);
+            String build=getContext().getPackageName();
+            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt);
         });
     }
     private String jsResult(int id,String expression,long until) throws InterruptedException {
@@ -389,7 +423,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         final boolean hold=live&&!selectedRisk.isEmpty();
         enable(false);
         long waiting=live?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
-        status.setText(live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约40秒起）。");
+        status.setText(live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约53秒起）。");
         send("window.beginClosedFeed?.("+run+")");
         if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+")");
         try{
@@ -399,6 +433,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 String livePacket=null;
                 String rehearsalState=null;
                 String liveReason="实时连接或证据未就绪";
+                String stage="初始前检（未读 REST）";
+                ClosedPairPolicy sampler=null;
                 JSONObject riskInputs=new JSONObject();
                 try {
                     ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
@@ -431,7 +467,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         }
                     }
                     final PublicObservationSocket transport=observer;
-                    ClosedPairPolicy sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
+                    sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
+                    stage="收盘及公开风控采集";
                     ClosedPairPolicy.Reason stopped=null;
                     long minuteEnd=0;
                     for(int i=0;i<PERIODS.length;i++){
@@ -488,6 +525,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
                         if(snapshot!=null){
                             livePacket=encode(snapshot,riskInputs);
+                            stage=hold?"同连接影子核验":"完整采集复核";
                             if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
                             }
@@ -511,6 +549,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     final boolean finished=complete;
                     final String captured=livePacket,reason=liveReason,held=rehearsalState;
                     final long at=System.currentTimeMillis();
+                    final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
                     ui.post(()->{
                         if(id!=generation||web==null)return;
                         enable(ready);
@@ -521,7 +560,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         }
                         // Ask the renderer for this run's bounded terminal receipt.
                         // Queue before closed-feed rendering expiry can clear the web panel.
-                        if(live)showLiveReceipt(id,run,at);
+                        if(live)showLiveReceipt(id,run,at,finalStage,attempts);
                         if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
                             if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
                         else if(!live){send("window.cancelClosedFeed?.()");

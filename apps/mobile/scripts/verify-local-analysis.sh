@@ -16,6 +16,7 @@ PY
 export PYTHONPATH="$temp/pure:$lab/assets"
 bash "$lab/verify-closed-pair.sh"
 python3 "$lab/closed-feed-check.py"
+python3 "$lab/history-cache-check.py"
 python3 "$repo/tools/runtime-risk-proof/live_replay_check.py"
 python3 - "$repo/tools/runtime-risk-proof" "$temp/live-fixture.json" <<'PY'
 import sys,json,ast,pathlib

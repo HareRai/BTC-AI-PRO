@@ -29,7 +29,7 @@ public final class ClosedBarReader {
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept","application/json");
             int code=connection.getResponseCode();
-            if(code==418||code==429) throw ClosedPairPolicy.rateLimit("HTTP "+code,connection.getHeaderField("Retry-After"),null,System.currentTimeMillis());
+            if(code==418||code==429) throw ClosedPairPolicy.rateLimit("HTTP "+code,connection.getHeaderField("Retry-After"),null,System.currentTimeMillis(),connection.getHeaderField("X-RateLimit-Requests-Remain"),connection.getHeaderField("X-RateLimit-Requests-Expire"));
             if(code>=500&&code<=599) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.NETWORK);
             if(code!=200) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.HTTP);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -44,7 +44,7 @@ public final class ClosedBarReader {
             }
             long received = System.currentTimeMillis();
             JSONObject o = new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
-            if ("100410".equals(String.valueOf(o.get("code")))) throw ClosedPairPolicy.rateLimit("100410",connection.getHeaderField("Retry-After"),o.optString("msg",""),received);
+            if ("100410".equals(String.valueOf(o.get("code")))) throw ClosedPairPolicy.rateLimit("100410",connection.getHeaderField("Retry-After"),o.optString("msg",""),received,connection.getHeaderField("X-RateLimit-Requests-Remain"),connection.getHeaderField("X-RateLimit-Requests-Expire"));
             if (!"0".equals(String.valueOf(o.get("code")))) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
             JSONArray list = o.getJSONArray("data");
             if (list.length() == 0 || list.length() > 500) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);

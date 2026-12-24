@@ -27,9 +27,13 @@ public final class ClosedPairPolicy {
         public final Reason reason;
         public final long cooldownMs;
         public final String limitCode;
+        public final String quotaHint;
         public Failure(Reason reason) { this(reason, reason==Reason.RATE_LIMIT?MIN_RATE_COOLDOWN_MS:0L, ""); }
         private Failure(Reason reason,long cooldownMs,String limitCode) {
-            super(reason.label);this.reason=reason;this.cooldownMs=cooldownMs;this.limitCode=limitCode;
+            this(reason,cooldownMs,limitCode,"");
+        }
+        private Failure(Reason reason,long cooldownMs,String limitCode,String quotaHint) {
+            super(reason.label);this.reason=reason;this.cooldownMs=cooldownMs;this.limitCode=limitCode;this.quotaHint=quotaHint;
         }
     }
     // BingX 100410 specifies a 300s endpoint block. For ambiguous HTTP limits
@@ -66,17 +70,34 @@ public final class ClosedPairPolicy {
         return delay;
     }
     public static Failure rateLimit(String code,String retryAfter,String message,long wall) {
+        return rateLimit(code,retryAfter,message,wall,null,null);
+    }
+    private static String quotaNumber(String value){
+        if(value==null||!value.trim().matches("[0-9]{1,9}"))return "未知";
+        return Long.toString(Long.parseLong(value.trim()));
+    }
+    public static Failure rateLimit(String code,String retryAfter,String message,long wall,String remain,String expire) {
         String bounded=("HTTP 418".equals(code)||"HTTP 429".equals(code)||"100410".equals(code))?code:"";
-        return new Failure(Reason.RATE_LIMIT,rateDelay(retryAfter,message,wall),bounded);
+        return new Failure(Reason.RATE_LIMIT,rateDelay(retryAfter,message,wall),bounded,
+            "额度余量 "+quotaNumber(remain)+" · 窗口毫秒 "+quotaNumber(expire));
     }
     public static long cooldownUntil(long now,long prior,long duration) {
         long wait=Math.max(MIN_RATE_COOLDOWN_MS,duration);
         return Math.max(prior,now>Long.MAX_VALUE-wait?Long.MAX_VALUE:now+wait);
     }
+    /** Restore only same-boot monotonic deadlines; never believe a changed wall clock. */
+    public static long restoreCooldown(long now,int boot,int savedBoot,long deadline,long duration) {
+        if(deadline==0L&&duration==0L)return 0L;
+        if(deadline<=0L||duration<=0L)return cooldownUntil(now,0L,MIN_RATE_COOLDOWN_MS);
+        if(boot>=0&&savedBoot==boot)return deadline;
+        // A reboot or unavailable boot identity may have reset the monotonic
+        // clock. Conservatively start the last confirmed wait again.
+        return cooldownUntil(now,0L,duration);
+    }
     // Rate-limit headers are advisory observations, never authorize a faster
     // request or a bypass. A known depleted window pauses all local analysis
     // routes conservatively (IP group visibility may be shared). No polling
-    // to check whether the quota returned; preserve the original 2.5s pacing.
+    // to check whether the quota returned; keep the conservative bounded pacing.
     public static final class QuotaGuard {
         private long until;
         public synchronized long remaining(long now) { return Math.max(0L,until-now); }
@@ -115,6 +136,7 @@ public final class ClosedPairPolicy {
         public final int requests;
         public final long cooldownMs;
         public final String limitCode;
+        public final String quotaHint;
         Result(List<T> pages,Reason reason,int requests) {this(pages,reason,requests,null);}
         Result(List<T> pages,Reason reason,int requests,Failure failure) {
             this.pages=Collections.unmodifiableList(new ArrayList<>(pages));
@@ -122,6 +144,7 @@ public final class ClosedPairPolicy {
             this.cooldownMs=reason==Reason.RATE_LIMIT?(failure==null?MIN_RATE_COOLDOWN_MS:failure.cooldownMs):
                 reason==Reason.QUOTA_WAIT&&failure!=null?failure.cooldownMs:0L;
             this.limitCode=failure==null?"":failure.limitCode;
+            this.quotaHint=failure==null?"":failure.quotaHint;
         }
         public String rateLabel(String input) {
             if(reason==Reason.QUOTA_WAIT){
@@ -130,7 +153,7 @@ public final class ClosedPairPolicy {
             }
             if(reason!=Reason.RATE_LIMIT)return reason==null?"":reason.label;
             long mins=cooldownMs/60000L+(cooldownMs%60000L==0?0L:1L);
-            return input+" · "+reason.label+(limitCode.isEmpty()?"":"（"+limitCode+"）")+"，至少等待"+mins+"分钟";
+            return input+" · "+reason.label+(limitCode.isEmpty()?"":"（"+limitCode+"）")+"，至少等待"+mins+"分钟"+(quotaHint.isEmpty()?"":" · "+quotaHint);
         }
     }
 
@@ -138,6 +161,10 @@ public final class ClosedPairPolicy {
     private final long deadline;
     private long lastStarted;
     private boolean started;
+    private int attempts;
+    // Reduce bursts without lengthening the original 95-second admission window.
+    public static final long REQUEST_GAP_MS=3500L;
+    public int attempts(){return attempts;}
     public ClosedPairPolicy(Clock clock,long deadline){this.clock=clock;this.deadline=deadline;}
     private static long boundary(long wall,long step,long offset){return Math.floorDiv(wall-offset,step)*step+offset;}
     private Reason availability(BooleanSupplier active) {
@@ -172,10 +199,10 @@ public final class ClosedPairPolicy {
     /** For same-session public metadata; same global pacing/deadline, never retries. */
     public <T> Result<T> readOne(String name,Reader<T> reader,BooleanSupplier active)throws InterruptedException {
         Reason reason=availability(active);
-        if(reason==null&&started)clock.sleep(Math.max(0,2500L-(clock.elapsed()-lastStarted)));
+        if(reason==null&&started)clock.sleep(Math.max(0,REQUEST_GAP_MS-(clock.elapsed()-lastStarted)));
         if(reason==null)reason=availability(active);
         if(reason!=null)return new Result<>(Collections.emptyList(),reason,0);
-        lastStarted=clock.elapsed();started=true;
+        lastStarted=clock.elapsed();started=true;attempts++;
         try {
             T row=reader.read(name,0);
             reason=availability(active);
@@ -199,11 +226,11 @@ public final class ClosedPairPolicy {
             for(int page=0;page<2;page++){
                 reason=availability(active);
                 if(reason!=null)break;
-                if(started)clock.sleep(Math.max(0,2500L-(clock.elapsed()-lastStarted)));
+                if(started)clock.sleep(Math.max(0,REQUEST_GAP_MS-(clock.elapsed()-lastStarted)));
                 reason=availability(active);
                 if(reason!=null)break;
                 if(boundary(clock.wall(),step,offset)!=end){reason=Reason.BOUNDARY;break;}
-                lastStarted=clock.elapsed();started=true;requests++;
+                lastStarted=clock.elapsed();started=true;requests++;attempts++;
                 try {
                     T response=reader.read(period,end);
                     reason=availability(active);

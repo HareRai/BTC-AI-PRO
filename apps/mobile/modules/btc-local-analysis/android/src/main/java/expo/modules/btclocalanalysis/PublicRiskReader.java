@@ -27,7 +27,7 @@ final class PublicRiskReader {
             connection.setInstanceFollowRedirects(false);connection.setUseCaches(false);
             connection.setRequestProperty("Accept","application/json");
             int status=connection.getResponseCode();
-            if(status==418||status==429)throw ClosedPairPolicy.rateLimit("HTTP "+status,connection.getHeaderField("Retry-After"),null,System.currentTimeMillis());
+            if(status==418||status==429)throw ClosedPairPolicy.rateLimit("HTTP "+status,connection.getHeaderField("Retry-After"),null,System.currentTimeMillis(),connection.getHeaderField("X-RateLimit-Requests-Remain"),connection.getHeaderField("X-RateLimit-Requests-Expire"));
             if(status!=200)throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.HTTP);
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(InputStream in=connection.getInputStream()){
@@ -41,7 +41,7 @@ final class PublicRiskReader {
             long received=System.currentTimeMillis();
             JSONObject raw=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
             Object code=raw.get("code");
-            if("100410".equals(String.valueOf(code)))throw ClosedPairPolicy.rateLimit("100410",connection.getHeaderField("Retry-After"),raw.optString("msg",""),received);
+            if("100410".equals(String.valueOf(code)))throw ClosedPairPolicy.rateLimit("100410",connection.getHeaderField("Retry-After"),raw.optString("msg",""),received,connection.getHeaderField("X-RateLimit-Requests-Remain"),connection.getHeaderField("X-RateLimit-Requests-Expire"));
             if(!Integer.valueOf(0).equals(code)||!raw.has("data"))
                 throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
             ClosedPairPolicy.PUBLIC_QUOTA.observeSuccess(connection.getHeaderField("X-RateLimit-Requests-Remain"),

@@ -23,7 +23,7 @@ public class ClosedPairPolicyCheck {
             return n[0];
         },()->true);
         check(retry.pages.equals(List.of(3,4))&&retry.requests==4&&retry.reason==null,"retry must discard first pair");
-        for(int i=1;i<starts.size();i++)check(starts.get(i)-starts.get(i-1)>=2500,"pace");
+        for(int i=1;i<starts.size();i++)check(starts.get(i)-starts.get(i-1)>=ClosedPairPolicy.REQUEST_GAP_MS,"pace");
 
         // Pick a clock 2 seconds before a minute boundary; the second request
         // must not go out for the old minute, and the replacement is wholly new.
@@ -49,7 +49,7 @@ public class ClosedPairPolicyCheck {
         check(both.read("5m",300000,0,(p,e)->{shared.add(k.elapsed());return 1;},()->true).reason==null,"metadata follows pair");
         check(both.readOne("contracts",(p,e)->{shared.add(k.elapsed());return 1;},()->true).reason==null,"metadata read");
         check(both.read("1m",60000,0,(p,e)->{shared.add(k.elapsed());return 1;},()->true).reason==null,"minute after metadata");
-        for(int i=1;i<shared.size();i++)check(shared.get(i)-shared.get(i-1)>=2500,"shared pacing");
+        for(int i=1;i<shared.size();i++)check(shared.get(i)-shared.get(i-1)>=ClosedPairPolicy.REQUEST_GAP_MS,"shared pacing");
         var failed=both.readOne("fundingRate",(p,e)->{throw failure(ClosedPairPolicy.Reason.RATE_LIMIT);},()->true);
         check(failed.requests==1&&failed.pages.isEmpty()&&failed.reason==ClosedPairPolicy.Reason.RATE_LIMIT,"single no retry");
         var stopped=both.readOne("premiumIndex",(p,e)->1,()->false);
@@ -69,6 +69,13 @@ public class ClosedPairPolicyCheck {
         check(ClosedPairPolicy.cooldownUntil(1000,0,1)==301000L,"monotonic lower bound");
         check(ClosedPairPolicy.cooldownUntil(1000,999999,300000)==999999L,"never shorten previous block");
         check(ClosedPairPolicy.cooldownUntil(1000,0,Long.MAX_VALUE)==Long.MAX_VALUE,"saturate endpoint deadline");
+        check(ClosedPairPolicy.restoreCooldown(2000,4,4,301000,300000)==301000,"same boot restore");
+        check(ClosedPairPolicy.restoreCooldown(400000,4,4,301000,300000)==301000,"same boot expiry");
+        check(ClosedPairPolicy.restoreCooldown(1000,5,4,301000,300000)==301000,"new boot conservatively rearm");
+        check(ClosedPairPolicy.restoreCooldown(1000,-1,-1,301000,450000)==451000,"unknown boot rearm");
+        check(ClosedPairPolicy.restoreCooldown(1000,5,4,0,0)==0,"no historical limit");
+        check(ClosedPairPolicy.restoreCooldown(1000,5,4,301000,0)==301000,"partial persistence fails closed");
+        check(ClosedPairPolicy.restoreCooldown(1000,-1,4,Long.MAX_VALUE,Long.MAX_VALUE)==Long.MAX_VALUE,"restore saturated");
         for(String code:List.of("HTTP 418","HTTP 429","100410")){
             Fake lc=new Fake(1000);var stop=new ClosedPairPolicy(lc,95000).read("1m",60000,0,(p,e)->{
                 throw ClosedPairPolicy.rateLimit(code,"450",msg,BASE);
@@ -88,6 +95,45 @@ public class ClosedPairPolicyCheck {
         },()->true);
         check(meta.requests==1&&meta.pages.isEmpty()&&meta.cooldownMs==601000L&&meta.rateLabel("fundingRate").contains("11分钟"),"metadata honors wait");
         System.out.println("Rate limit: 15 checks passed; no retries, five-minute minimum, Retry-After and bounded error code.");
+        // Device receipt 21:41:51 JST: 15m business code 100410.
+        // Exercise every possible failure position in the actual collection order.
+        String[] periods={"1w","1d","4h","1h","30m","15m","5m","1m"};
+        long[] steps={604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L,60000L};
+        long safe=BASE-Math.floorMod(BASE,300000L)+8000-BASE;
+        for(int failAt=0;failAt<=19;failAt++){
+            final int failing=failAt; Fake c0=new Fake(safe);
+            var policy=new ClosedPairPolicy(c0,c0.elapsed()+95000);
+            var times=new ArrayList<Long>();
+            ClosedPairPolicy.Reader<Integer> reader=(period,end)->{
+                times.add(c0.elapsed());
+                if(times.size()==failing)throw ClosedPairPolicy.rateLimit("100410",null,null,c0.wall());
+                c0.sleep(1400);
+                return times.size();
+            };
+            ClosedPairPolicy.Result<Integer> r=null;
+            for(int i=0;i<periods.length;i++){
+                if(i==7){
+                    for(String name:List.of("contracts","premiumIndex","fundingRate")){
+                        r=policy.readOne(name,reader,()->true);
+                        if(r.reason!=null)break;
+                    }
+                    if(r.reason!=null)break;
+                }
+                r=policy.read(periods[i],steps[i],i==0?345600000L:0L,reader,()->true);
+                if(r.reason!=null)break;
+            }
+            check(times.size()==(failAt==0?19:failAt),"stop at precise call "+failAt);
+            check(policy.attempts()==times.size(),"receipt attempts");
+            check(r!=null&&(failAt==0?r.reason==null:r.reason==ClosedPairPolicy.Reason.RATE_LIMIT&&r.pages.isEmpty()),"full schedule result");
+            for(int i=1;i<times.size();i++)check(times.get(i)-times.get(i-1)>=3500,"new 3.5s minimum");
+            for(long t:times)check(times.stream().filter(v->v>=t&&v<t+10000).count()<=3,"rolling 10s peak at most three");
+        }
+        var safeHint=ClosedPairPolicy.rateLimit("100410",null,"untrusted",BASE,"0","1500");
+        check(safeHint.quotaHint.equals("额度余量 0 · 窗口毫秒 1500"),"bounded quota diagnostic");
+        var badHint=ClosedPairPolicy.rateLimit("100410",null,"untrusted",BASE,"token-not-a-number","9999999999999999");
+        check(badHint.quotaHint.equals("额度余量 未知 · 窗口毫秒 未知"),"invalid quota fields not echoed");
+        System.out.println("19 synthetic full-capture request positions: one positive 19-call path, 19 exact 100410 stops, max 3 starts/10s, no retry.");
+
         // The official docs expose remaining quota and remaining window
         // milliseconds. Success with explicit zero must NOT cause one more
         // request just to learn whether the exchange has blocked us.
