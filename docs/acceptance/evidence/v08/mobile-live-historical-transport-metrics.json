@@ -1,0 +1,58 @@
+[
+  {
+    "record": "live-boundary-public-probe",
+    "frames": 1635,
+    "raw_bytes": 249356,
+    "span_ms": 63573,
+    "ack_complete_ms": 285,
+    "first_ping_ms": 5000,
+    "max_ping_gap_ms": 5035,
+    "trade_rows": 485,
+    "trade_age_min_ms": 140,
+    "trade_age_p50_ms": 149,
+    "trade_age_p95_ms": 156,
+    "trade_age_max_ms": 246,
+    "trade_future_rows": 0,
+    "forming_rows": 1197,
+    "kline_rows_within_first_1s": 2,
+    "channel_counts": {
+      "BTC-USDT@trade": 417,
+      "BTC-USDT@kline_1w": 152,
+      "BTC-USDT@kline_1d": 152,
+      "BTC-USDT@kline_15m": 152,
+      "BTC-USDT@kline_1m": 152,
+      "BTC-USDT@kline_30m": 152,
+      "BTC-USDT@kline_1h": 152,
+      "BTC-USDT@kline_4h": 152,
+      "BTC-USDT@kline_5m": 133
+    }
+  },
+  {
+    "record": "live-boundary-guarded-probe",
+    "frames": 1461,
+    "raw_bytes": 219820,
+    "span_ms": 58701,
+    "ack_complete_ms": 274,
+    "first_ping_ms": 4998,
+    "max_ping_gap_ms": 5026,
+    "trade_rows": 353,
+    "trade_age_min_ms": 129,
+    "trade_age_p50_ms": 131,
+    "trade_age_p95_ms": 192,
+    "trade_age_max_ms": 293,
+    "trade_future_rows": 0,
+    "forming_rows": 1105,
+    "kline_rows_within_first_1s": 1,
+    "channel_counts": {
+      "BTC-USDT@kline_1m": 139,
+      "BTC-USDT@kline_1w": 138,
+      "BTC-USDT@kline_30m": 138,
+      "BTC-USDT@kline_5m": 138,
+      "BTC-USDT@kline_15m": 138,
+      "BTC-USDT@kline_1h": 138,
+      "BTC-USDT@kline_4h": 138,
+      "BTC-USDT@kline_1d": 138,
+      "BTC-USDT@trade": 336
+    }
+  }
+]

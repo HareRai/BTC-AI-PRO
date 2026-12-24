@@ -1,6 +1,6 @@
 {
   "name": "btc-ai-pro",
-  "version": "0.7.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {

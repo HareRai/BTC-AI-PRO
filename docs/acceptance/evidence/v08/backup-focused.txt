@@ -1,0 +1,36 @@
+47abdcc5e13f7a6713bb5391626c2bbdae4732d9
+Python 3.12.16
+SQLite 3.55.0
++ ruff check app/backup.py tests/test_backup.py
+All checks passed!
++ ruff format --check app/backup.py tests/test_backup.py
+2 files already formatted
++ mypy app
+Success: no issues found in 61 source files
++ pytest -v tests/test_backup.py --cov=app.backup --cov-report=term-missing --cov-precision=2
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- <test-venv>/bin/python
+cachedir: .pytest_cache
+rootdir: <checkout>/backend
+configfile: pyproject.toml
+plugins: cov-7.1.0, anyio-4.16.0
+collecting ... collected 8 items
+
+tests/test_backup.py::test_live_wal_backup_preserves_data_and_restored_delivery_dedup PASSED [ 12%]
+tests/test_backup.py::test_cli_old_revision_restore_then_migrate_isolated_copy PASSED [ 25%]
+tests/test_backup.py::test_invalid_foreign_keys_and_nonproject_database_fail_closed PASSED [ 37%]
+tests/test_backup.py::test_bad_archive_sidecars_and_corruption_never_write_destination PASSED [ 50%]
+tests/test_backup.py::test_create_rejects_existing_paths_missing_database_and_timeout PASSED [ 62%]
+tests/test_backup.py::test_publication_refuses_to_clobber_concurrently_created_target PASSED [ 75%]
+tests/test_backup.py::test_direct_cli_outcomes_and_invalid_migration_record PASSED [ 87%]
+tests/test_backup.py::test_verify_reports_change_between_archive_reads PASSED [100%]
+
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+
+Name            Stmts   Miss   Cover   Missing
+----------------------------------------------
+app/backup.py     138      5  96.38%   59, 63, 67, 132, 183
+----------------------------------------------
+TOTAL             138      5  96.38%
+============================== 8 passed in 2.35s ===============================

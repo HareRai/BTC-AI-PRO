@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import { endpoint } from "./quote";
+import { backendBase, endpoint } from "./quote";
 
 const key = "btc.private.origin.v6";
 export const fixed = process.env.EXPO_PUBLIC_API_URL?.trim() ?? "";
@@ -17,8 +17,7 @@ function load() {
 export const origin = load();
 export async function storeOrigin(input: string) {
   if (fixed) throw Error("此版本已绑定服务地址");
-  const value = input.trim().replace(/\/$/, "");
-  endpoint(value);
+  const value = input.trim() ? backendBase(input.trim()) : "";
   if (!value) await SecureStore.deleteItemAsync(key);
   else await SecureStore.setItemAsync(key, value);
 }

@@ -1,0 +1,621 @@
+package expo.modules.btclocalanalysis;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.provider.Settings;
+import android.graphics.Color;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONTokener;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.net.Uri;
+import android.view.MotionEvent;
+import android.view.ViewParent;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.ByteArrayInputStream;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Isolated closed-bar observer. It does not open a ticker socket or publish plans. */
+public final class ClosedAnalysisPane extends LinearLayout {
+    private static final String ORIGIN = "appassets.androidplatform.net";
+    private static final String ENTRY = "https://" + ORIGIN + "/index.html";
+    private static final String[] PERIODS = {"1w","1d","4h","1h","30m","15m","5m","1m"};
+    private static final long[] PERIOD_MS = {604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L,60000L};
+    private static final Set<String> FILES = new HashSet<>(Arrays.asList(
+        "index.html","lab.css","lab.js","live-pane.js","risk-worker.js","lab.py","closed_feed.py","source-subset.json","risk-subset.json",
+        "annotated_types-0.7.0-py3-none-any.whl","typing_extensions-4.15.0-py3-none-any.whl",
+        "typing_inspection-0.4.2-py3-none-any.whl","pydantic_core-2.41.5-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+        "pydantic-2.12.5-py3-none-any.whl",
+        "pyodide.js","pyodide.mjs","pyodide.asm.mjs","pyodide.asm.wasm","python_stdlib.zip","pyodide-lock.json"));
+    private static final AtomicBoolean OWNER = new AtomicBoolean(false);
+    private static long lastStart = -60000;
+    private static long rateLimitedUntil;
+    private static boolean cooldownLoaded;
+    private static int bootCount(Context context){
+        try{return Settings.Global.getInt(context.getContentResolver(),Settings.Global.BOOT_COUNT,-1);}
+        catch(RuntimeException failure){return -1;}
+    }
+    private static SharedPreferences cooldownPrefs(Context context){
+        return context.getApplicationContext().getSharedPreferences("public_analysis_quota_v1",Context.MODE_PRIVATE);
+    }
+    private static synchronized void restoreRateLimit(Context context){
+        if(cooldownLoaded)return;
+        cooldownLoaded=true;
+        try{
+            SharedPreferences prefs=cooldownPrefs(context);
+            int boot=bootCount(context);
+            long now=SystemClock.elapsedRealtime(),duration=prefs.getLong("duration",0L);
+            rateLimitedUntil=ClosedPairPolicy.restoreCooldown(now,boot,prefs.getInt("boot",-1),
+                prefs.getLong("deadline",0L),duration);
+            if(rateLimitedUntil>now && boot>=0)
+                prefs.edit().putInt("boot",boot).putLong("deadline",rateLimitedUntil).commit();
+            else if(rateLimitedUntil<=now)prefs.edit().clear().commit();
+        }catch(RuntimeException failure){
+            rateLimitedUntil=ClosedPairPolicy.cooldownUntil(SystemClock.elapsedRealtime(),0L,ClosedPairPolicy.MIN_RATE_COOLDOWN_MS);
+        }
+    }
+    private synchronized void pauseAfterRateLimit(long now,long duration) {
+        synchronized(ClosedAnalysisPane.class){
+            rateLimitedUntil=ClosedPairPolicy.cooldownUntil(now,rateLimitedUntil,duration);
+            try{
+                cooldownPrefs(getContext()).edit().putInt("boot",bootCount(getContext()))
+                    .putLong("deadline",rateLimitedUntil).putLong("duration",Math.max(ClosedPairPolicy.MIN_RATE_COOLDOWN_MS,rateLimitedUntil-now)).commit();
+            }catch(RuntimeException failure){/* Keep in-process cooldown even if persistence fails. */}
+        }
+    }
+    private static synchronized long rateWait(long now) { return Math.max(0L,rateLimitedUntil-now); }
+    private static synchronized boolean claim(long now) {
+        if (now < rateLimitedUntil || now - lastStart < 60000 || !OWNER.compareAndSet(false,true)) return false;
+        lastStart=now;return true;
+    }
+    private static synchronized void markAcquisitionStart(long now) { lastStart=now; }
+    private static synchronized long lastAcquisitionStart(){return lastStart;}
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private ExecutorService executor;
+    private WebView web;
+    private final Button refresh, liveRefresh, storageCheck;
+    private volatile PublicObservationSocket liveSocket;
+    private String riskDraft="";
+    // UI-thread only, never serialized or carried into a new acquisition.
+    private LiveRecoveryWindow pendingRecovery;
+    private final TextView status;
+    private boolean dark, ready;
+    private volatile int generation;
+    private int job;
+
+    public ClosedAnalysisPane(Context context) {
+        super(context);
+        restoreRateLimit(context);
+        setOrientation(VERTICAL);
+        status = new TextView(context);
+        status.setText("正在加载本地分析引擎。");
+        refresh = new Button(context);
+        refresh.setText("读取真实收盘 K 线");
+        refresh.setEnabled(false);
+        refresh.setOnClickListener(v -> poll(false));
+        liveRefresh=new Button(context);
+        liveRefresh.setText("实时行情准入核验（不发布）");
+        liveRefresh.setEnabled(false);
+        liveRefresh.setOnClickListener(v -> {
+            if(pendingRecovery!=null){
+                cancelPendingRecovery();enable(ready);
+                status.setText("已取消自动复核；上次异常仍有效，不发布策略。");
+            }else poll(true);
+        });
+        storageCheck=new Button(context);
+        storageCheck.setText("存储自检（模拟，独立数据库）");
+        storageCheck.setEnabled(false);
+        storageCheck.setOnClickListener(v->runStorageSelfTest());
+        addView(refresh,new LayoutParams(-1,-2));
+        addView(liveRefresh,new LayoutParams(-1,-2));
+        addView(storageCheck,new LayoutParams(-1,-2));
+        addView(status,new LayoutParams(-1,-2));
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        executor=Executors.newSingleThreadExecutor();
+        ready=false;enable(false);
+        web=new WebView(getContext()) {
+            // The RN page also scrolls. Give gestures within the report to its
+            // WebView, and release the parent on completion/cancellation.
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                ViewParent parent=getParent();
+                int action=event.getActionMasked();
+                if(parent!=null&&(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE))
+                    parent.requestDisallowInterceptTouchEvent(true);
+                boolean handled=super.dispatchTouchEvent(event);
+                if(parent!=null&&(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL))
+                    parent.requestDisallowInterceptTouchEvent(false);
+                return handled;
+            }
+        };
+        web.setVerticalScrollBarEnabled(true);
+        web.setScrollbarFadingEnabled(false);
+        WebSettings s=web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSupportMultipleWindows(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request) {return true;}
+            @Override public void onPageFinished(WebView v,String url) {
+                if(web!=v || !ENTRY.equals(url))return;
+                applyTheme();
+                ready=true;enable(true);
+                status.setText("本地观察，需等待行情核对。不会生成真实策略单。");
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request) {
+                Uri u=request.getUrl();String f=u.getPath();
+                if(!"GET".equals(request.getMethod())||!"https".equals(u.getScheme())||
+                    !ORIGIN.equals(u.getEncodedAuthority())||u.getEncodedQuery()!=null||
+                    f==null||f.length()<2||!FILES.contains(f.substring(1)))return denied();
+                f=f.substring(1);
+                try {
+                    // Each served script/worker has its own restrictive policy.
+                    // Worker scripts do not necessarily inherit document CSP.
+                    Map<String,String> headers=new HashMap<>();
+                    headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'");
+                    headers.put("X-Content-Type-Options","nosniff");
+                    headers.put("Cache-Control","no-store");
+                    return new WebResourceResponse(mime(f),f.endsWith(".wasm")||f.endsWith(".zip")||f.endsWith(".whl")?null:"UTF-8",
+                        200,"OK",headers,getContext().getAssets().open("btc-local/"+f));
+                }
+                catch(Exception e){return denied();}
+            }
+        });
+        addView(web,new LayoutParams(-1,0,1));
+        setDark(dark);
+        web.loadUrl(ENTRY);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        generation++;cancelPendingRecovery();closeLive();riskDraft="";ready=false;enable(false);
+        // shutdown (not shutdownNow): a claimed job which has not started yet
+        // must still run its finally and release the process-wide owner.
+        if(executor!=null){executor.shutdown();executor=null;}
+        ui.removeCallbacksAndMessages(null);
+        if(web!=null){WebView prior=web;web=null;removeView(prior);prior.stopLoading();prior.destroy();}
+        super.onDetachedFromWindow();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if(visibility!=VISIBLE) {
+            generation++;cancelPendingRecovery();closeLive();riskDraft="";
+            send("window.cancelClosedFeed?.()");
+            if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(false);
+            if(status!=null)status.setText("页面不可见，已清除分析结果。");
+        } else if(refresh!=null&&liveRefresh!=null&&storageCheck!=null) enable(ready);
+    }
+    public void setRiskDraft(String value){
+        // In-memory only. Empty string means no explicit reference profile.
+        if(value==null||value.length()>4096)value="";
+        if(!riskDraft.equals(value)){
+            riskDraft=value;generation++;cancelPendingRecovery();closeLive();
+            send("window.cancelClosedFeed?.()");
+            if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(ready);
+        }
+    }
+    public void setDark(boolean value) {
+        dark=value;
+        setBackgroundColor(Color.parseColor(dark?"#111F30":"#FFFFFF"));
+        status.setTextColor(Color.parseColor(dark?"#E2EAF6":"#263A51"));
+        if(web!=null){web.setBackgroundColor(Color.parseColor(dark?"#111F30":"#FFFFFF"));applyTheme();}
+    }
+    private void applyTheme(){send("document.documentElement.dataset.theme="+JSONObject.quote(dark?"dark":"light"));}
+    private void send(String js){if(web!=null)web.evaluateJavascript(js,null);}
+    private static String mime(String f) {
+        if(f.endsWith(".wasm"))return "application/wasm";
+        if(f.endsWith(".zip")||f.endsWith(".whl"))return "application/zip";
+        if(f.endsWith(".js")||f.endsWith(".mjs"))return "application/javascript";
+        if(f.endsWith(".html"))return "text/html";
+        if(f.endsWith(".css"))return "text/css";
+        if(f.endsWith(".json"))return "application/json";
+        return "text/plain";
+    }
+    private static WebResourceResponse denied(){
+        return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+    }
+
+    private void enable(boolean value){
+        if(pendingRecovery!=null){refresh.setEnabled(false);liveRefresh.setEnabled(true);storageCheck.setEnabled(false);return;}
+        refresh.setEnabled(value);liveRefresh.setEnabled(value);
+        storageCheck.setEnabled(value&&NativeJournalSelfTest.available(getContext()));
+    }
+    private void runStorageSelfTest(){
+        final ExecutorService pool=executor;
+        if(!ready||pool==null||pendingRecovery!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!OWNER.compareAndSet(false,true)){status.setText("已有核验任务，请完成后再试。");return;}
+        final int id=generation;
+        ++job; // Do not let an earlier asynchronous display receipt overwrite this self-test.
+        enable(false);
+        status.setText("正在运行明确模拟数据的本机独立存储自检…");
+        try{
+            pool.execute(()->{
+                String result;
+                try{result=NativeJournalSelfTest.run(getContext());}
+                catch(Exception|LinkageError failure){
+                    result="存储自检未通过。未启用真实策略；需检查本机存储兼容性。";
+                }
+                finally{OWNER.set(false);}
+                final String message=result;
+                ui.post(()->{
+                    if(id!=generation||web==null)return;
+                    enable(ready);status.setText(message);
+                });
+            });
+        }catch(RuntimeException e){OWNER.set(false);enable(ready);status.setText("存储自检未能启动。");}
+    }
+    private void cancelPendingRecovery(){
+        if(pendingRecovery!=null){pendingRecovery.cancel();pendingRecovery=null;}
+        if(liveRefresh!=null)liveRefresh.setText("实时行情准入核验（不发布）");
+    }
+    private void closeLive(){PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
+    private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs) throws org.json.JSONException {
+        JSONArray frames=new JSONArray();
+        for(LiveFrameBuffer.Frame f:snapshot.frames)
+            frames.put(new JSONObject().put("wall",f.wall).put("elapsed",f.elapsed).put("raw",f.raw));
+        JSONObject packet=new JSONObject().put("session",snapshot.session).put("startWall",snapshot.startWall)
+            .put("startElapsed",snapshot.startElapsed).put("wall",snapshot.wall).put("elapsed",snapshot.elapsed)
+            .put("frames",frames).put("riskInputs",riskInputs);
+        byte[] bytes=packet.toString().getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>12*1024*1024)throw new IllegalArgumentException("采集证据过大");
+        return Base64.encodeToString(bytes,Base64.NO_WRAP);
+    }
+    private void chunks(int run,String captured,boolean second){
+        if(second)send("window.beginLiveFinalize?.("+run+")");
+        int count=(captured.length()+32767)/32768;
+        if(count<1||count>512)return;
+        for(int n=0;n<count;n++){
+            String chunk=captured.substring(n*32768,Math.min(captured.length(),(n+1)*32768));
+            send((second?"window.pushLiveFinalizeChunk?.(":"window.pushLiveEvidenceChunk?.(")+
+                run+","+n+","+count+","+JSONObject.quote(chunk)+")");
+        }
+        send((second?"window.finishLiveFinalize?.(":"window.finishLiveEvidence?.(")+run+")");
+    }
+    // Display only: never a publication/market admission input. A completed
+    // receipt is shown above the scrollable WebView even after the old
+    // observation expires, and explicitly identified as historical evidence.
+    private void showLiveReceipt(int id,int run,long at,String stage,int attempts,
+            LiveRecoveryWindow planned,LiveRecoveryWindow previous){
+        if(id!=generation||run!=job||web==null)return;
+        status.setText(planned!=null?"成交量异常已阻断；前台静候5分钟后最多独立复核一次，可取消。":"实时核验结束，正在显示本次采集结果（不发布）。");
+        web.evaluateJavascript("window.liveDiagnosticReceipt?.("+run+")",raw->{
+            if(id!=generation||run!=job||web==null||getWindowVisibility()!=VISIBLE)return;
+            // A cancelled or already-started recovery must not be overwritten
+            // by the old asynchronous WebView receipt.
+            if(planned!=null&&pendingRecovery!=planned)return;
+            String receipt="实时核验结果未能显示，未验证通过。";
+            try{
+                if(raw!=null&&raw.length()<=4096){
+                    Object value=new JSONTokener(raw).nextValue();
+                    if(value instanceof String&&((String)value).length()>0&&((String)value).length()<=600)
+                        receipt=(String)value;
+                }
+            }catch(Exception ignored){}
+            String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date(at));
+            String build=getContext().getPackageName();
+            String extra=planned!=null?"\n成交量倒退已阻断；前台静候至少5分钟且等到安全收盘窗口后，最多重新完整采集一次。离开页面或点击取消即停止。":
+                previous!=null?"\n第2次独立采集；第1次因成交量倒退阻断（读取尝试 "+previous.firstAttempts+"）："+previous.firstFailure+"；未复用旧行情。":"";
+            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra);
+        });
+    }
+    private String jsResult(int id,String expression,long until) throws InterruptedException {
+        if(id!=generation||SystemClock.elapsedRealtime()>=until)return null;
+        CompletableFuture<String> value=new CompletableFuture<>();
+        ui.post(()->{
+            if(id!=generation||web==null){value.complete(null);return;}
+            web.evaluateJavascript(expression,value::complete);
+        });
+        try{return value.get(Math.min(1000L,Math.max(1L,until-SystemClock.elapsedRealtime())),TimeUnit.MILLISECONDS);}
+        catch(java.util.concurrent.TimeoutException|java.util.concurrent.ExecutionException e){return null;}
+    }
+    // Use the exact bundled independent parser on the already observed
+    // initial frames before spending any REST quota. This is an extra deny
+    // gate, never authority to publish or to skip the subsequent full replay.
+    private String checkInitialFrames(int id,int run,PublicObservationSocket observer,long deadline)throws Exception{
+        long until=Math.min(deadline,SystemClock.elapsedRealtime()+6000L);
+        LiveFrameBuffer.Snapshot prefix=observer.snapshot(observer.currentSession());
+        if(prefix==null)return "初始实时会话已失效";
+        String encoded=encode(prefix,new JSONObject());
+        int count=(encoded.length()+32767)/32768;
+        if(count<1||count>512)return "初始消息证据过大";
+        ui.post(()->{
+            if(id!=generation||run!=job||web==null)return;
+            send("window.beginLivePrefix?.("+run+")");
+            for(int n=0;n<count;n++){
+                String chunk=encoded.substring(n*32768,Math.min(encoded.length(),(n+1)*32768));
+                send("window.pushLivePrefixChunk?.("+run+","+n+","+count+","+JSONObject.quote(chunk)+")");
+            }
+            send("window.finishLivePrefix?.("+run+")");
+        });
+        while(id==generation&&observer.readyForReads()&&SystemClock.elapsedRealtime()<until){
+            String raw=jsResult(id,"window.livePrefixReceipt?.("+run+")",until);
+            if(raw!=null&&raw.length()<=2048){
+                Object v=new JSONTokener(raw).nextValue();
+                if(v instanceof String&&((String)v).length()>0&&((String)v).length()<=120){
+                    if(SystemClock.elapsedRealtime()>=until||!observer.readyForReads()||id!=generation)break;
+                    return (String)v;
+                }
+            }
+            Thread.sleep(100L);
+        }
+        String timing=observer.timingFailure();
+        return timing==null?"初始消息核验超时或会话失效，未读取行情":timing;
+    }
+    private String waitPhase(int id,int run,PublicObservationSocket observer,long until,String expected) throws InterruptedException{
+        while(id==generation&&observer.currentSession()!=0&&SystemClock.elapsedRealtime()<until){
+            String state=jsResult(id,"window.liveHandshakeState?.("+run+")",until);
+            if(JSONObject.quote(expected).equals(state))return expected;
+            if(JSONObject.quote("failed").equals(state)||JSONObject.quote("done").equals(state))return "blocked";
+            Thread.sleep(150);
+        }
+        return "timeout";
+    }
+    private static BigDecimal decimal(JSONObject obj,String name)throws org.json.JSONException{
+        return new BigDecimal(obj.getString(name));
+    }
+    /** Private rollback rehearsal, never a real strategy write or user-visible ticket. */
+    private String rehearse(int id,int run,long start,PublicObservationSocket observer,JSONObject riskInputs,String first,String selectedRisk){
+        try{
+            long deadline=start+95000L;
+            ui.post(()->{if(id==generation&&web!=null)chunks(run,first,false);});
+            String firstState=waitPhase(id,run,observer,Math.min(deadline,SystemClock.elapsedRealtime()+8000),"prepared");
+            if(!"prepared".equals(firstState))return "blocked".equals(firstState)?"无候选或已阻断":"核验超时或失败";
+            LiveFrameBuffer.Snapshot chosen=observer.snapshot(observer.currentSession());
+            if(chosen==null)return "行情或会话已变化";
+            String captured=encode(chosen,riskInputs);
+            ui.post(()->{if(id==generation&&web!=null)chunks(run,captured,true);});
+            String finalState=waitPhase(id,run,observer,Math.min(deadline,SystemClock.elapsedRealtime()+8000),"done");
+            if(!"done".equals(finalState))return "核验超时或失败";
+            String raw=jsResult(id,"window.takePrivateRehearsal?.("+run+")",deadline);
+            if(raw==null)return "核验超时或失败";
+            if("null".equals(raw))return "无候选或已阻断";
+            if(raw.length()>256000)return "核验超时或失败";
+            Object decoded=new JSONTokener(raw).nextValue();
+            if(!(decoded instanceof String)||((String)decoded).length()>120000)return "核验超时或失败";
+            JSONObject out=new JSONObject((String)decoded),ticket=out.getJSONObject("ticket"),quote=out.getJSONObject("quote");
+            long at=out.getLong("at"),marketTime=quote.getLong("time");
+            if(!"BTC-USDT".equals(quote.getString("symbol"))||!"BingX WS".equals(ticket.getString("source"))||
+                ticket.getLong("market_time")!=marketTime||ticket.getLong("created")!=at||
+                decimal(ticket,"price").compareTo(decimal(quote,"price"))!=0)
+                return "核验超时或失败";
+            JSONObject local=new JSONObject(selectedRisk),claimed=out.getJSONObject("limits");
+            BigDecimal capital=decimal(local,"capital");
+            BigDecimal budget=decimal(local,"cap").min(capital.multiply(decimal(local,"risk")).divide(new BigDecimal("100")));
+            BigDecimal notional=decimal(local,"notional").min(capital.multiply(decimal(local,"leverage")));
+            int maxActive=local.getInt("max_active");
+            if(budget.compareTo(decimal(claimed,"budget"))!=0||notional.compareTo(decimal(claimed,"notional"))!=0||maxActive!=claimed.getInt("max_active"))
+                return "核验超时或失败";
+            LocalPublicationGate.Limits limits=new LocalPublicationGate.Limits(budget,notional,maxActive);
+            if(id!=generation||!DecisionSessionGuard.current(chosen,observer.snapshot(observer.currentSession()),marketTime,at))
+                return "行情或会话已变化";
+            LocalStrategyJournal journal=new LocalStrategyJournal(getContext());
+            try{
+                // The real publish method is never called by this pane.
+                String denial=journal.rehearseAfterIndependentValidation(ticket.toString(),limits,at);
+                if(id!=generation||!DecisionSessionGuard.current(chosen,observer.snapshot(observer.currentSession()),marketTime,at))
+                    return "行情或会话已变化";
+                return denial==null?"私有事务回滚演练通过":"私有累计风控拒绝";
+            }finally{journal.close();}
+        }catch(InterruptedException e){Thread.currentThread().interrupt();return "核验超时或失败";}
+        catch(Exception e){return "核验超时或失败";}
+    }
+    private void armRecovery(int id,int run,LiveRecoveryWindow plan,long expectedStart){
+        pendingRecovery=plan;
+        enable(false);liveRefresh.setText("取消自动复核");liveRefresh.setEnabled(true);
+        long delay=Math.max(0L,plan.notBefore-SystemClock.elapsedRealtime());
+        ui.postDelayed(()->{
+            if(pendingRecovery!=plan)return;
+            long now=SystemClock.elapsedRealtime();
+            boolean active=id==generation&&run==job&&ready&&web!=null&&getWindowVisibility()==VISIBLE&&isAttachedToWindow()&&riskDraft.isEmpty();
+            boolean retry=plan.take(now,active&&lastAcquisitionStart()==expectedStart,rateWait(now),ClosedPairPolicy.PUBLIC_QUOTA.remaining(now));
+            cancelPendingRecovery();
+            if(!active)return;
+            if(!retry){
+                enable(ready);status.setText("自动复核未启动：冷却、限额或等待状态不满足；未发请求。上次："+plan.firstFailure+"；不发布策略。");return;
+            }
+            // Normal claim, window, ACK/prefix and original full validation.
+            // No carried socket, pages, metadata, quote or risk profile.
+            enable(ready); // if the normal claim refuses, leave controls usable
+            poll(true,plan);
+        },delay);
+    }
+    private void poll(boolean live){poll(live,null);}
+    private void poll(boolean live,LiveRecoveryWindow previous){
+        final ExecutorService pool=executor;
+        final long clickedAt=SystemClock.elapsedRealtime();
+        if(!ready||pool==null||pendingRecovery!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        long quotaWait=ClosedPairPolicy.PUBLIC_QUOTA.remaining(clickedAt);
+        if(quotaWait>0){
+            status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。"+(previous!=null?" 上次："+previous.firstFailure:""));return;
+        }
+        if(!claim(clickedAt)){
+            long wait=rateWait(clickedAt);
+            status.setText((wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。")+(previous!=null?" 上次："+previous.firstFailure:""));
+            return;
+        }
+        final int id=generation, run=++job;
+        final String selectedRisk=riskDraft;
+        final boolean hold=live&&!selectedRisk.isEmpty();
+        enable(false);
+        long waiting=live?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
+        status.setText(live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约53秒起）。");
+        send("window.beginClosedFeed?.("+run+")");
+        if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+")");
+        try{
+            pool.execute(()->{
+                boolean complete=false;
+                PublicObservationSocket observer=null;
+                String livePacket=null;
+                String rehearsalState=null;
+                String liveReason="实时连接或证据未就绪";
+                String stage="初始前检（未读 REST）";
+                ClosedPairPolicy sampler=null;
+                boolean volumeCause=false;
+                JSONObject riskInputs=new JSONObject();
+                try {
+                    ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
+                        public long wall(){return System.currentTimeMillis();}
+                        public long elapsed(){return SystemClock.elapsedRealtime();}
+                        public void sleep(long duration) throws InterruptedException {Thread.sleep(duration);}
+                    };
+                    if(live&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
+                        liveReason="等待收盘边界时任务取消或时钟异常";return;
+                    }
+                    final long start=live?clock.elapsed():clickedAt;
+                    if(live){
+                        markAcquisitionStart(start);
+                        ui.post(()->{if(id==generation)status.setText("正在连接策略行情九频道，随后核对八周期。");});
+                        observer=new PublicObservationSocket();
+                        liveSocket=observer;
+                        if(id!=generation)return;
+                        observer.start();
+                        while(id==generation&&!observer.readyForReads()&&SystemClock.elapsedRealtime()-start<25000){
+                            if(observer.isClosed())break;
+                            Thread.sleep(100);
+                        }
+                        if(!observer.readyForReads()||id!=generation){
+                            liveReason="九频道或心跳未确认";return;
+                        }
+                        ui.post(()->{if(id==generation)status.setText("正在核验初始实时消息，尚未读取收盘行情。");});
+                        String prefix=checkInitialFrames(id,run,observer,start+ClosedPairPolicy.LIVE_BUDGET_MS);
+                        if(!"继续读取".equals(prefix)||!observer.readyForReads()||id!=generation){
+                            liveReason="继续读取".equals(prefix)?"初始实时会话已失效":prefix;return;
+                        }
+                    }
+                    final PublicObservationSocket transport=observer;
+                    sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
+                    stage="收盘及公开风控采集";
+                    ClosedPairPolicy.Reason stopped=null;
+                    long minuteEnd=0;
+                    for(int i=0;i<PERIODS.length;i++){
+                        if(id!=generation||(live&&!transport.readyForReads()))return;
+                        // Read all three public risk inputs before the final 1m pair,
+                        // using the same sampler and the same connected session.
+                        if(live&&"1m".equals(PERIODS[i])){
+                            for(String name:PublicRiskReader.INPUTS){
+                                ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,PublicRiskReader::read,()->id==generation&&transport.readyForReads());
+                                if(input.reason!=null){
+                                    if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT){
+                                        pauseAfterRateLimit(SystemClock.elapsedRealtime(),input.cooldownMs);
+                                        liveReason=input.rateLabel(name);
+                                    }else if(input.reason==ClosedPairPolicy.Reason.QUOTA_WAIT)liveReason=input.rateLabel(name);
+                                    else liveReason=name+" · "+input.reason.label;
+                                    return;
+                                }
+                                riskInputs.put(name,input.pages.get(0));
+                            }
+                        }
+                        String period=PERIODS[i];long step=PERIOD_MS[i];
+                        long offset="1w".equals(period)?345600000L:0L;
+                        JSONArray pair=new JSONArray();
+                        ClosedPairPolicy.Reason reason=stopped;
+                        if(reason==null){
+                            ClosedPairPolicy.Result<JSONObject> read=sampler.read(period,step,offset,
+                                ClosedBarReader::readCandles,()->id==generation&&(!live||transport.readyForReads()));
+                            reason=read.reason;
+                            if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
+                            if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
+                                pauseAfterRateLimit(SystemClock.elapsedRealtime(),read.cooldownMs);
+                                stopped=reason;
+                                if(live){liveReason=read.rateLabel(period);return;}
+                            } else if(reason==ClosedPairPolicy.Reason.QUOTA_WAIT){
+                                stopped=reason;
+                                if(live){liveReason=read.rateLabel(period);return;}
+                            } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
+                            if(live&&reason!=null){liveReason=reason.label;return;}
+                            for(JSONObject row:read.pages)pair.put(row);
+                            if(live&&"1m".equals(period)&&reason==null&&read.pages.size()==2)
+                                minuteEnd=read.pages.get(0).getLong("end");
+                        }
+                        final int done=i+1;final String packet=pair.toString();
+                        final String failure=reason==null?"":reason.label;
+                        ui.post(()->{
+                            if(id!=generation||web==null)return;
+                            send("window.pushClosedFeed?.("+run+","+JSONObject.quote(period)+","+JSONObject.quote(packet)+","+JSONObject.quote(failure)+")");
+                            status.setText("已读取 "+done+"/8 个周期。缺失或不一致会标为不可用。");
+                        });
+                    }
+                    complete=id==generation;
+                    if(live&&complete){
+                        LiveFrameBuffer.Snapshot snapshot=observer.awaitFreshCapture(observer.currentSession(),minuteEnd,
+                            start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
+                        if(snapshot!=null){
+                            livePacket=encode(snapshot,riskInputs);
+                            stage=hold?"同连接影子核验":"完整采集复核";
+                            if(hold){
+                                rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
+                            }
+                        }
+                        else liveReason="实时会话中断或采集超时";
+                    }
+                } catch(InterruptedException e){Thread.currentThread().interrupt();}
+                catch(Exception e){liveReason="实时证据读取异常";}
+                finally {
+                    if(observer!=null){
+                        String timing=observer.timingFailure();
+                        // Preserve more-specific REST rate limits, quotas and
+                        // other actual failures rather than overwrite them.
+                        if(timing!=null&&livePacket==null&&(liveReason.equals("实时连接或证据未就绪")
+                            ||liveReason.equals("九频道或心跳未确认")||liveReason.equals("实时会话中断或采集超时")
+                            ||liveReason.equals("读取已取消")||liveReason.equals("初始实时会话已失效"))){
+                            liveReason=timing;volumeCause=observer.volumeRegression();
+                        }
+                        observer.close();
+                    }
+                    liveSocket=null;
+                    final long expectedStart=lastAcquisitionStart();
+                    OWNER.set(false);
+                    final boolean finished=complete;
+                    final String captured=livePacket,reason=liveReason,held=rehearsalState;
+                    final long at=System.currentTimeMillis();
+                    final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
+                    final long finishedElapsed=SystemClock.elapsedRealtime();
+                    final LiveRecoveryWindow recovery=live&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
+                        ?LiveRecoveryWindow.plan(previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason):null;
+                    ui.post(()->{
+                        if(id!=generation||run!=job||web==null)return;
+                        enable(ready);
+                        if(live){
+                            if(held!=null)send("window.finishNativeRehearsal?.("+run+","+JSONObject.quote(held)+")");
+                            else if(captured==null)send("window.failLiveEvidence?.("+run+","+JSONObject.quote(reason)+")");
+                            else chunks(run,captured,false);
+                        }
+                        // Ask the renderer for this run's bounded terminal receipt.
+                        // Queue before closed-feed rendering expiry can clear the web panel.
+                        if(live&&recovery!=null&&run==job&&getWindowVisibility()==VISIBLE&&isAttachedToWindow())armRecovery(id,run,recovery,expectedStart);
+                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous);
+                        if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
+                            if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
+                        else if(!live){send("window.cancelClosedFeed?.()");
+                            status.setText("读取已中断，请重试。");}
+                    });
+                }
+            });
+        }catch(RuntimeException e){OWNER.set(false);closeLive();send("window.cancelClosedFeed?.()");enable(ready);status.setText("本地读取任务未能启动。");}
+    }
+}

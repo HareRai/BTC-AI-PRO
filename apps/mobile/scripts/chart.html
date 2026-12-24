@@ -32,20 +32,38 @@
     /*LIB*/
   </script>
   <script>
-    const lib = LightweightCharts,
-      up = "#59ddb6",
-      down = "#ff7286";
+    const lib = LightweightCharts;
+    const themes = {
+      dark: {
+        background: "#0a111c", text: "#9eb3cd", grid: "#243750",
+        up: "#59ddb6", down: "#ff7286", volumeUp: "#26816c", volumeDown: "#9c4457",
+        gold: "#eebb63", blue: "#6edfff", purple: "#a899fa", pink: "#ff88ba",
+        vwap: "#96ecbe", amber: "#ffba72", structure: "#9bafff", hist: "#b9a4ff",
+      },
+      light: {
+        background: "#f1f5f9", text: "#465e75", grid: "#d0dcea",
+        up: "#006c54", down: "#ad2340", volumeUp: "#25846e", volumeDown: "#b53b52",
+        gold: "#875400", blue: "#00668a", purple: "#593ab3", pink: "#9c2860",
+        vwap: "#167942", amber: "#885001", structure: "#3642a0", hist: "#6636a9",
+      },
+    };
+    let palette = themes.dark;
+    function appearance(p) {
+      return {
+        layout: {
+          background: { color: p.background },
+          textColor: p.text,
+          attributionLogo: true,
+        },
+        grid: { vertLines: { color: p.grid }, horzLines: { color: p.grid } },
+      };
+    }
+    function candleColors(p) {
+      return { upColor: p.up, downColor: p.down, wickUpColor: p.up, wickDownColor: p.down };
+    }
     const chart = lib.createChart(document.querySelector("#plot"), {
       autoSize: true,
-      layout: {
-        background: { color: "#0a111c" },
-        textColor: "#9eb3cd",
-        attributionLogo: true,
-      },
-      grid: {
-        vertLines: { color: "#142133" },
-        horzLines: { color: "#1c293a" },
-      },
+      ...appearance(palette),
       rightPriceScale: { scaleMargins: { top: 0.09, bottom: 0.27 } },
       timeScale: {
         timeVisible: true,
@@ -58,10 +76,7 @@
       crosshair: { mode: lib.CrosshairMode.Normal },
     });
     const price = chart.addSeries(lib.CandlestickSeries, {
-      upColor: up,
-      downColor: down,
-      wickUpColor: up,
-      wickDownColor: down,
+      ...candleColors(palette),
       borderVisible: false,
     });
     const volume = chart.addSeries(
@@ -134,13 +149,13 @@
           ),
         );
       }
-      if (layers.includes("SMA")) plot("sma" + ma, "#eebb63");
+      if (layers.includes("SMA")) plot("sma" + ma, palette.gold);
       if (layers.includes("EMA"))
-        plot("ema" + (ma === 20 ? 21 : ma), "#6edfff");
+        plot("ema" + (ma === 20 ? 21 : ma), palette.blue);
       if (layers.includes("布林带"))
-        ["bbHigh", "bbMid", "bbLow"].forEach((k) => plot(k, "#a899fa"));
-      if (layers.includes("Supertrend")) plot("supertrend", "#ff88ba");
-      if (layers.includes("VWAP")) plot("vwap", "#96ecbe");
+        ["bbHigh", "bbMid", "bbLow"].forEach((k) => plot(k, palette.purple));
+      if (layers.includes("Supertrend")) plot("supertrend", palette.pink);
+      if (layers.includes("VWAP")) plot("vwap", palette.vwap);
       if (layers.includes("区域"))
         for (const [lo, hi, j] of zones)
           for (const value of [lo, hi])
@@ -148,7 +163,7 @@
               price.createPriceLine({
                 price: value,
                 title: j ? "当前阻力" : "当前支撑",
-                color: j ? down : up,
+                color: j ? palette.down : palette.up,
                 lineWidth: 1,
                 lineStyle: 2,
               }),
@@ -178,7 +193,7 @@
               price: value,
               title: labels[j],
               color:
-                j === 2 ? down : j < 2 ? "#ffba72" : j >= 6 ? "#9bafff" : up,
+                j === 2 ? palette.down : j < 2 ? palette.amber : j >= 6 ? palette.structure : palette.up,
               lineWidth: 1,
               lineStyle: j <= 2 ? 0 : 2,
             }),
@@ -196,17 +211,17 @@
             time,
             text,
             position: d ? "belowBar" : "aboveBar",
-            color: d ? "#eebb63" : "#6edfff",
+            color: d ? palette.gold : palette.blue,
             shape: "circle",
             size: 0.4,
           })),
       );
       if (pane !== "成交量") {
         volume.applyOptions({ visible: false });
-        plot(pane.toLowerCase(), "#6edfff", 1);
+        plot(pane.toLowerCase(), palette.blue, 1);
         if (pane === "MACD") {
-          plot("signal", "#eebb63", 1);
-          plot("hist", "#b9a4ff", 1);
+          plot("signal", palette.gold, 1);
+          plot("hist", palette.hist, 1);
         }
       }
     }
@@ -241,9 +256,21 @@
       return {
         time: r.time,
         value: r.volume,
-        color: r.close >= r.open ? "#26816c" : "#9c4457",
+        color: r.close >= r.open ? palette.volumeUp : palette.volumeDown,
       };
     }
+    window.setChartTheme = (mode) => {
+      if (mode !== "light" && mode !== "dark") return;
+      const next = themes[mode];
+      if (palette === next) return;
+      palette = next;
+      document.body.style.backgroundColor = next.background;
+      document.body.style.color = next.text;
+      chart.applyOptions(appearance(next));
+      price.applyOptions(candleColors(next));
+      volume.setData(rows.map(vol));
+      draw();
+    };
     window.renderBars = (op, batch, version = "") => {
       if (op !== "home" && version !== marketVersion) {
         overlay = null;

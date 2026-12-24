@@ -1,75 +1,83 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
-import { endpoint, fresh, parse, type Tick } from "./quote";
-
+import { requireOptionalNativeModule } from "expo";
+import { marketReader, type PriceSnapshot } from "./connection";
+import { fresh } from "./quote";
 import { origin } from "./origin";
+import { marketSocket, type StreamStatus } from "./marketSocket";
+import { openPublicPrice } from "./publicMarketSocket";
+
 export const direct = !origin;
-type Snapshot = {
-  tick?: Tick;
-  error?: string;
-  clock: number;
-  lag?: number;
-  health?: string;
-};
-export const Feed = createContext<Snapshot>({ clock: 0 });
+type Snapshot = PriceSnapshot & { stream?: StreamStatus; transport?: "REST" | "WSS" };
+const initial = (): Snapshot => ({
+  mode: direct ? "direct" : "backend",
+  clock: Date.now(),
+});
+export const Feed = createContext<Snapshot>(initial());
 
 export function Provider({ children }: { children: ReactNode }) {
-  const [snapshot, set] = useState<Snapshot>({ clock: Date.now() });
+  const [snapshot, set] = useState<Snapshot>(initial);
   useEffect(() => {
     let generation = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending: AbortController | undefined;
+    let read = marketReader(origin);
+    let closeSocket: (() => void) | undefined;
+    let closePublic: (() => void) | undefined;
+    let publicSeenAt: number | undefined;
+    const gzip = direct ? requireOptionalNativeModule<{decode(bytes: number[]): string | null}>("BtcQuoteCodec") : null;
+    const fallbackDelay = () => Math.min(60000, 5000 * 2 ** failures);
+    const freshPublic = () => publicSeenAt !== undefined && Date.now() - publicSeenAt < 8000;
     let failures = 0;
     async function poll(id: number) {
+      if (pending) return;
+      if (direct && freshPublic()) {
+        timer = setTimeout(() => void poll(id), 5000);
+        return;
+      }
       const ctrl = new AbortController();
       pending = ctrl;
-
-      let health = direct ? "未配置 · 直连模式" : "检查中";
-      const timeout = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const url = endpoint(origin);
-        if (!direct) {
-          const status = await fetch(origin.replace(/\/$/, "") + "/health", {
-            signal: ctrl.signal,
-            headers: { "Cache-Control": "no-cache" },
-          });
-          if (!status.ok || (await status.json())?.status !== "up")
-            throw Error("后端健康检查失败");
-          health = "运行中";
-        }
-        const requested = Date.now();
-        const response = await fetch(url, {
-          signal: ctrl.signal,
-          headers: { "Cache-Control": "no-cache" },
-        });
-        if (!response.ok)
-          throw Error(
-            response.status === 503 ? "后端行情未就绪" : "服务暂不可用",
-          );
-        const body = await response.json();
-        const clock = Date.now();
-        const tick = parse(body, direct, clock);
+        const next = await read(ctrl.signal);
         if (id !== generation) return;
-        set({ tick, clock, health, lag: clock - requested });
-        failures = 0;
-      } catch (e) {
+        failures = next.tick ? 0 : failures + 1;
+        if (next.mode !== "backend") {
+          closeSocket?.();
+          closeSocket = undefined;
+          if (direct) set((old) => {
+            if (freshPublic() && old.transport === "WSS" && old.tick) return old;
+            if (old.tick && fresh(old.tick.time, next.clock) && (!next.tick || next.tick.time < old.tick.time))
+              return { ...old, stream: old.stream, clock: next.clock };
+            return { ...next, stream: old.stream, transport: next.tick ? "REST" : undefined };
+          });
+          else set({ ...next, transport: next.tick ? "REST" : undefined });
+        } else {
+          set((old) => {
+            if (old.mode === "backend" && old.tick && next.tick && old.tick.time > next.tick.time)
+              return { ...old, clock: Math.max(old.clock, next.clock) };
+            return { ...next, stream: old.stream, transport: "REST" };
+          });
+          closeSocket ??= marketSocket(origin, ({ status, tick }) => {
+            if (id !== generation) return;
+            set((old) => {
+              if (old.mode !== "backend") return old;
+              if (!tick || (old.tick && tick.time <= old.tick.time)) return { ...old, stream: status };
+              return { ...old, stream: status, transport: "WSS", tick, clock: Date.now(), lag: undefined, error: undefined };
+            });
+          });
+        }
+      } catch {
         if (id !== generation) return;
         failures++;
-        const error =
-          e instanceof Error && /[\u4e00-\u9fa5]/.test(e.message)
-            ? e.message
-            : "网络或接口异常";
-        set({
-          clock: Date.now(),
-          error,
-          health: health === "检查中" ? "无法确认" : health,
-        });
+        closeSocket?.();
+        closeSocket = undefined;
+        set((old) => direct && freshPublic() ? old : { ...initial(), stream: direct ? old.stream : undefined, error: "网络或接口异常" });
       } finally {
-        clearTimeout(timeout);
+        if (pending === ctrl) pending = undefined;
         if (id === generation)
           timer = setTimeout(
-            () => poll(id),
-            Math.min(60000, 5000 * 2 ** failures),
+            () => void poll(id),
+            fallbackDelay(),
           );
       }
     }
@@ -77,16 +85,45 @@ export function Provider({ children }: { children: ReactNode }) {
       generation++;
       clearTimeout(timer);
       pending?.abort();
+      pending = undefined;
+      closeSocket?.();
+      closeSocket = undefined;
+      closePublic?.();
+      closePublic = undefined;
+      publicSeenAt = undefined;
     }
     function change(active: boolean) {
       stop();
-      set({ clock: Date.now() });
-      if (active) void poll(generation);
+      set(initial());
+      if (active) {
+        read = marketReader(origin);
+        failures = 0;
+        const id = generation;
+        if (gzip) closePublic = openPublicPrice((bytes) => gzip.decode(bytes), ({status, tick, clock}) => {
+          if (id !== generation) return;
+          if (status === "rest") {
+            const wasLive = publicSeenAt !== undefined;
+            publicSeenAt = undefined;
+            if (wasLive) {
+              clearTimeout(timer);
+              void poll(id);
+            }
+          } else if (tick && clock !== undefined) {
+            publicSeenAt = clock;
+          }
+          set((old) => {
+            if (!tick || clock === undefined) return { ...old, stream: status };
+            if (old.tick && old.tick.time > tick.time) return { ...old, stream: status };
+            return { mode: "direct", stream: status, transport: "WSS", tick, clock };
+          });
+        });
+        void poll(id);
+      }
     }
     const sub = AppState.addEventListener("change", (s) =>
       change(s === "active"),
     );
-    change(AppState.currentState !== "background");
+    change(AppState.currentState === "active" || AppState.currentState == null);
     const clock = setInterval(
       () =>
         set((prev) => {
@@ -94,7 +131,7 @@ export function Provider({ children }: { children: ReactNode }) {
           if (!prev.tick) return prev;
           return fresh(prev.tick.time, now)
             ? { ...prev, clock: now }
-            : { clock: now, error: "行情已过期" };
+            : { ...prev, tick: undefined, lag: undefined, transport: undefined, clock: now, error: "行情已过期" };
         }),
       1000,
     );

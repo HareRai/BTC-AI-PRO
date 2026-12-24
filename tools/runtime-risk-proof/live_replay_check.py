@@ -1,0 +1,197 @@
+"""Native-shaped recording mutations. All frames and candles simulated."""
+import copy
+import json
+from app.market import STEPS
+import live_core as core
+from live_check import AT,clock,fresh_pair,kline,trade
+from live_replay import check_live_recording, check_live_prefix
+
+def fixture():
+    clock[0]=AT
+    start=AT-9000
+    mono=100000
+    frames=[]
+    def frame(wall,raw):
+        frames.append(dict(wall=wall,elapsed=mono+wall-start,raw=raw))
+    for topic in core.TOPICS:
+        frame(AT-8500,json.dumps(dict(code=0,id=topic)))
+    frame(AT-8000,"Ping")
+    frame(AT,trade())
+    for period in STEPS:
+        frame(AT,kline(period))
+    raw={
+      "contracts":{"code":0,"data":[dict(symbol="BTC-USDT",asset="BTC",currency="USDT",status=1,pricePrecision=1,
+        quantityPrecision=4,size="0.0001",tradeMinQuantity="0.0001",tradeMinUSDT="2",maintainTime=0,offTime=0)]},
+      "premiumIndex":{"code":0,"data":dict(symbol="BTC-USDT",markPrice="100",indexPrice="100",lastFundingRate="-0.0001",time=AT-100,nextFundingTime=AT+3600000)},
+      "fundingRate":{"code":0,"data":[dict(symbol="BTC-USDT",fundingTime=AT-60000,fundingRate="0.0001")]}}
+    inputs={k:dict(requested=AT-600,received=AT-100,raw=v) for k,v in raw.items()}
+    packet=dict(riskInputs=inputs,session=1,startWall=start,startElapsed=mono,wall=AT,elapsed=mono+9000,frames=frames)
+    return packet,{p:fresh_pair(p) for p in STEPS}
+
+
+def check():
+    packet,pairs=fixture()
+    good=check_live_recording(packet,pairs)
+    assert good["ready"] and not good["publish"] and good["subscriptions"]==9 and good["periods"]==8,good
+    mutations={
+        "missing ack":lambda p,r:p["frames"].pop(0),
+        "missing heartbeat":lambda p,r:p["frames"].pop(9),
+        "epoch adjusted":lambda p,r:p.update(wall=AT+1000),
+        "message out of order":lambda p,r:p["frames"][-1].update(wall=AT-1),
+        "wrong session":lambda p,r:p.update(session=0),
+        "early REST":lambda p,r:r["1m"][0].update(requested=AT-8800),
+        "missing second pair":lambda p,r:r["1m"].pop(),
+        "old 5m close at capture":lambda p,r:r["5m"][0].update(end=r["5m"][0]["end"]-300000),
+        "bad OHLC":lambda p,r:r["1m"][1]["rows"][-1].update(volume="99"),
+        "future trade":lambda p,r:p["frames"][10].update(raw=trade(AT+1)),
+        "stale trade":lambda p,r:p["frames"][10].update(raw=trade(AT-10001)),
+        "missing WS period":lambda p,r:p["frames"].pop(),
+        "missing funding endpoint":lambda p,r:p["riskInputs"].pop("fundingRate"),
+        "early contract request":lambda p,r:p["riskInputs"]["contracts"].update(requested=AT-8800),
+        "changed precision":lambda p,r:p["riskInputs"]["contracts"]["raw"]["data"][0].update(pricePrecision=2),
+        "invalid mark":lambda p,r:p["riskInputs"]["premiumIndex"]["raw"]["data"].update(markPrice="0"),
+        "funding future":lambda p,r:p["riskInputs"]["fundingRate"]["raw"]["data"][0].update(fundingTime=AT+1),
+        "business error":lambda p,r:p["riskInputs"]["fundingRate"]["raw"].update(code=100410),
+        "expired acquisition":lambda p,r:p.update(wall=AT+90000,elapsed=p["elapsed"]+90000),
+    }
+    results={"valid":good}
+    for name,change in mutations.items():
+        p,r=copy.deepcopy(packet),copy.deepcopy(pairs)
+        change(p,r)
+        out=check_live_recording(p,r)
+        assert not out["ready"] and not out["publish"],(name,out)
+        if name=="future trade":
+            assert out["reason"]=="实时行情未就绪 · 逐笔成交时间比采集时间晚 1 毫秒，禁止使用未来报价",out
+        if name=="stale trade":
+            assert out["reason"]=="实时行情未就绪 · 逐笔成交已过去 10001 毫秒，超过 10 秒策略时效",out
+        if name=="old 5m close at capture":
+            assert out["reason"]=="5m 采集期间已出现新收盘，旧K线不可用于当前策略",out
+        results[name]=out
+    # Diagnostic-only replay: exactly the previously rejected inputs still
+    # fail closed. A correct session is the positive control. No raw network
+    # text may leave this validator as part of the error label.
+    def raw_at(p,index,raw):
+        p["frames"][index]["raw"]=raw
+    def append_frame(p,raw,delta=0):
+        p["wall"]+=delta
+        p["elapsed"]+=delta
+        p["frames"].append(dict(wall=p["wall"],elapsed=p["elapsed"],raw=raw))
+    def late_ack(p):
+        p["startWall"]-=20001
+        p["startElapsed"]-=20001
+    def regression(p):
+        obj=json.loads(kline("1m"))
+        obj["data"][0]["v"]="9"
+        append_frame(p,json.dumps(obj))
+    def modify_trade(p,key,value):
+        obj=json.loads(trade())
+        obj["data"][0][key]=value
+        raw_at(p,10,json.dumps(obj))
+    def modify_kline(p,key,value):
+        obj=json.loads(kline("1m"))
+        obj["data"][0][key]=value
+        raw_at(p,11,json.dumps(obj))
+    diagnoses=[
+        ("late ack",late_ack,1,"订阅确认超过20秒"),
+        ("heartbeat timeout",lambda p:append_frame(p,"Ping",17001),20,"距上次心跳超过25秒"),
+        ("malformed JSON",lambda p:raw_at(p,10,"SECRET_TEST_ONLY_not_json"),11,"WebSocket消息不是合法JSON"),
+        ("nonzero business code",lambda p:raw_at(p,10,json.dumps(dict(code=100410,msg="SECRET_TEST_ONLY"))),11,"WebSocket业务响应异常"),
+        ("unsubscribed channel",lambda p:raw_at(p,10,json.dumps(dict(code=0,dataType="UNKNOWN",data=[{}]))),11,"消息频道尚未确认订阅"),
+        ("duplicate ack",lambda p:raw_at(p,10,json.dumps(dict(code=0,id=core.TOPIC))),11,"未知或重复订阅确认"),
+        ("bad trade type",lambda p:modify_trade(p,"T",str(AT)),11,"逐笔成交字段类型不合法"),
+        ("stale trade frame",lambda p:modify_trade(p,"T",AT-30001),11,"逐笔成交时间超出消息校验范围"),
+        ("future trade frame",lambda p:modify_trade(p,"T",AT+5001),11,"逐笔成交时间超出消息校验范围"),
+        ("bad trade symbol",lambda p:modify_trade(p,"s","ETH-USDT"),11,"逐笔成交品种或价格不合法"),
+        ("missing trade field",lambda p:raw_at(p,10,json.dumps(dict(code=0,dataType=core.TOPIC,data=[{}]))),11,"行情消息缺少必需字段"),
+        ("invalid number",lambda p:modify_trade(p,"q","SECRET_TEST_ONLY"),11,"行情数值格式不合法"),
+        ("bad kline opening instant",lambda p:modify_kline(p,"T",AT+1),12,"K线时间不在周期边界或晚于接收时间"),
+        ("invalid kline OHLC",lambda p:modify_kline(p,"h","90"),12,"K线开高低收关系不合法"),
+        ("regressed forming volume",regression,20,"同一未收盘K线成交量倒退"),
+    ]
+    for name,mutate,index,label in diagnoses:
+        p,r=fixture()
+        mutate(p)
+        out=check_live_recording(p,r)
+        assert not out["ready"] and not out["publish"],(name,out)
+        assert out["reason"]==f"第 {index} 条WebSocket消息核验失败 · {label}",(name,out)
+        assert "SECRET_TEST_ONLY" not in json.dumps(out,ensure_ascii=False),out
+        results["diagnostic "+name]=out
+    # Prefix gate uses the identical raw parser but never asserts readiness.
+    p,r=fixture()
+    p["frames"]=p["frames"][:10]  # 9 ACKs and actual Ping, no trade/bar yet
+    p["riskInputs"]={}
+    initial=check_live_prefix(p)
+    assert initial["prefix_ok"] and initial["ready"] is False and initial["publish"] is False,initial
+    assert not check_live_recording(p,r)["ready"]
+    results["prefix positive: no full admission"]=initial
+    p,r=fixture()
+    for key in ("riskInputs",):p.pop(key)
+    assert check_live_prefix(p)["prefix_ok"] and not check_live_recording(p,r)["ready"]
+    results["prefix cannot replace risk inputs"]="passed"
+    for name,mutate,index,label in diagnoses:
+        p,r=fixture()
+        mutate(p)
+        out=check_live_prefix(p)
+        assert not out["prefix_ok"] and not out["ready"] and not out["publish"],(name,out)
+        assert out["reason"]==f"第 {index} 条WebSocket消息核验失败 · {label}",(name,out)
+        assert "SECRET_TEST_ONLY" not in json.dumps(out,ensure_ascii=False)
+        results["prefix diagnostic "+name]=out
+    p,r=fixture()
+    p["frames"].pop(9)
+    assert not check_live_prefix(p)["prefix_ok"]
+    results["prefix missing Ping"]="blocked"
+    p,r=fixture()
+    p["wall"]+=17001;p["elapsed"]+=17001
+    assert not check_live_prefix(p)["prefix_ok"]
+    results["prefix heartbeat expires before capture"]="blocked"
+    p,r=fixture()
+    assert check_live_prefix(p)["prefix_ok"]
+    p["frames"][-1]["raw"]="bad_after_prefix"
+    assert not check_live_recording(p,r)["ready"]
+    results["full replay still rejects later invalid frame"]="passed"
+    # Failure details cannot survive a newly opened connection.
+    from live_observation import Observation
+    o=Observation()
+    clock[0]=AT
+    sid=o.opened(lambda _:None)
+    assert not o.feed(sid,"SECRET_TEST_ONLY") and o.last_failure=="WebSocket消息不是合法JSON"
+    assert not o.records and not o.cache and not o.acks and o.ws is None
+    sid=o.opened(lambda _:None)
+    assert o.last_failure is None
+    assert o.feed(sid,"Ping")
+    results["new connection clears failure"]="passed"
+    # A finite scheduling wait is useful only if the final raw evidence
+    # itself passes the unchanged strict gate. No synthetic price injection in app.
+    def later(p,ms):
+        p["wall"]+=ms;p["elapsed"]+=ms
+    p,r=fixture()
+    p["frames"][10]["raw"]=trade(AT-10000)
+    assert check_live_recording(p,r)["ready"],"exact 10 second limit"
+    p["frames"][10]["raw"]=trade(AT-10001)
+    assert not check_live_recording(p,r)["ready"]
+    later(p,250)
+    new=json.loads(trade(p["wall"]))
+    new["data"][0]["t"]="2"
+    p["frames"].append(dict(wall=p["wall"],elapsed=p["elapsed"],raw=json.dumps(new)))
+    recovered=check_live_recording(p,r)
+    assert recovered["ready"] and not recovered["publish"],recovered
+    results["same session fresh trade after stale receipt"]=recovered
+    p,r=fixture()
+    p["frames"][10]["raw"]=trade(AT+250)
+    assert not check_live_recording(p,r)["ready"],"future quote before actual wait"
+    later(p,250)
+    recovered=check_live_recording(p,r)
+    assert recovered["ready"] and not recovered["publish"],recovered
+    results["same raw future timestamp reaches actual capture time"]=recovered
+    p,r=fixture()
+    p["frames"][10]["raw"]=trade(AT+4000)
+    later(p,3000)
+    blocked=check_live_recording(p,r)
+    assert not blocked["ready"] and not blocked["publish"] and "晚 1000 毫秒" in blocked["reason"],blocked
+    results["still future after bounded wait"]=blocked
+    print(json.dumps(results,ensure_ascii=False))
+    return results
+
+
+if __name__=="__main__":
+    check()

@@ -1,0 +1,4 @@
+{"cases": 296, "accepted": 9, "denied": 287, "sqlite": {"transaction_rollback": true, "update_ticket": true, "delete_ticket": true, "replace_ticket": true, "update_event": true, "delete_event": true, "orphan_event": true, "restart_snapshot_immutable": true, "restart_duplicate_blocked": true, "append_pause_restore": true}, "host_sqlite": "3.55.0"}
+Exact native Java/original Python gate parity: 296 cases; 9 accepted / 287 denied. Missing config blocked.
+Native buffer: order, snapshot copy, old-session rejection, disconnect, clock shift, deadline, frame size/count and aggregate size guards passed.
+Native final-handoff guard: 8 cases, 1 current + 7 rejected; no publication.

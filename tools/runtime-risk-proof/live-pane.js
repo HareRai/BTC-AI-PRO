@@ -1,0 +1,224 @@
+"use strict";
+// This script is bundled only into the integrated private app-assets page.
+// It consumes native-supplied, bounded captured evidence; cannot fetch network.
+const livePanel=document.querySelector("#live-diagnostic");
+let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt,prefixEvidence,prefixReceipt;
+// Terminal UI receipt only: no prices, private rehearsal payloads, or new
+// authority. The native header can display this even on a short screen.
+function reportCapture(id,text){
+  livePanel.textContent=text;
+  liveReceipt={id,text:String(text).slice(0,600)};
+}
+window.liveDiagnosticReceipt=id=>liveReceipt?.id===id?liveReceipt.text:null;
+const riskPanel=document.querySelector("#risk-shadow");
+function stopRisk(){
+  clearTimeout(riskTimer);
+  if(riskWorker)riskWorker.terminate();
+  riskWorker=undefined;
+  handshake=undefined;
+}
+function resetRisk(){
+  stopRisk();
+  riskPanel.textContent="未选择参考方案，未运行；不发布真实策略。";
+}
+function evaluateShadow(id,packet,periods,profile){
+  stopRisk();
+  riskPanel.textContent="正在使用本次明确选择的参考方案进行只读影子核验…";
+  try{
+    const w=new Worker("risk-worker.js",{type:"module"});
+    riskWorker=w;
+    riskTimer=setTimeout(()=>{
+      if(riskWorker!==w)return;
+      stopRisk();riskPanel.textContent="影子计算超时，未发布策略。";
+    },30000);
+    w.onmessage=e=>{
+      if(riskWorker!==w||e.data?.id!==id||e.data?.publish!==false)return;
+      const states=new Set(["未配置或配置无效","行情准入未通过","风险输入未通过","无合格候选或风控拒绝","影子候选校验通过但未发布","影子计算异常"]);
+      riskPanel.textContent=states.has(e.data.state)?"采集时影子核验："+e.data.state+"。真实策略发布仍关闭。":"影子核验结果无效，未发布策略。";
+      stopRisk();
+    };
+    w.onerror=()=>{
+      if(riskWorker!==w)return;
+      stopRisk();riskPanel.textContent="本地风险引擎不可用，未发布策略；收盘观察不受影响。";
+    };
+    w.postMessage({id,packet,periods,profile});
+  }catch{
+    stopRisk();riskPanel.textContent="本地影子核验未启动，未发布策略。";
+  }
+}
+function startHandshake(id){
+  stopRisk();
+  try{
+    const w=new Worker("risk-worker.js",{type:"module"});
+    riskWorker=w;
+    handshake={id,phase:"working",worker:w,finalChunks:null,rehearsal:null};
+    w.onmessage=e=>{
+      if(riskWorker!==w||handshake?.id!==id||e.data?.id!==id||e.data?.publish!==false)return;
+      if(e.data.stage==="prepared"&&e.data.state==="等待第二次实时核验"){
+        handshake.phase="prepared";riskPanel.textContent="初次核验通过，等待同连接第二次核验。";
+      }else if(e.data.stage==="done"){
+        const st=e.data.state;
+        const allowed=new Set(["未配置或配置无效","行情准入未通过","风险输入未通过","无合格候选或风控拒绝",
+          "已确认行情分析无效","参考方案或计算条件无效","未取得首次核验","会话、历史或风险证据变化",
+          "证据结构异常","第二次行情准入未通过","二次风险复核无效","行情或结构变化","独立风控验证未通过","候选通过二次独立校验"]);
+        if(!allowed.has(st)){handshake.phase="failed";return;}
+        const r=e.data.rehearsal;
+        if(st==="候选通过二次独立校验"){
+          if(!r||typeof r!=="object"||JSON.stringify(r).length>120000){handshake.phase="failed";return;}
+          handshake.rehearsal=r;
+        }
+        handshake.phase="done";
+        riskPanel.textContent="同连接影子核验："+st+"。未发布真实策略。";
+      }else{
+        handshake.phase="failed";riskPanel.textContent="本地风控核验失败，未发布策略。";
+      }
+    };
+    w.onerror=()=>{if(handshake?.id===id){handshake.phase="failed";riskPanel.textContent="本地风险引擎不可用，未发布策略。";}};
+    w.postMessage({mode:"warm",id});
+  }catch{stopRisk();riskPanel.textContent="本地风险引擎未启动。";}
+}
+window.liveHandshakeState=id=>handshake?.id===id?handshake.phase:"failed";
+window.beginLiveFinalize=id=>{
+  if(handshake?.id!==id||handshake.phase!=="prepared")return;
+  handshake.phase="working";
+  handshake.finalChunks={id,chunks:[],size:0,total:null};
+};
+function chunkInto(state,id,index,total,chunk){
+  if(!state||state.id!==id)return false;
+  if(!Number.isInteger(total)||total<1||total>512||index!==state.chunks.length||
+    (state.total!==null&&state.total!==total)||typeof chunk!=="string"||
+    chunk.length>32768||state.size+chunk.length>16*1024*1024||
+    !/^[A-Za-z0-9+/=]+$/.test(chunk))return false;
+  state.total=total;state.chunks.push(chunk);state.size+=chunk.length;return true;
+}
+function readChunks(state){
+  if(!state||state.total!==state.chunks.length)throw Error("chunks");
+  const bytes=Uint8Array.from(atob(state.chunks.join("")),x=>x.charCodeAt(0));
+  return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+}
+window.pushLiveFinalizeChunk=(id,index,total,chunk)=>{
+  if(handshake?.id===id&&!chunkInto(handshake.finalChunks,id,index,total,chunk))handshake.phase="failed";
+};
+window.finishLiveFinalize=id=>{
+  if(handshake?.id!==id||handshake.phase!=="working")return;
+  try{
+    const packet=readChunks(handshake.finalChunks);handshake.finalChunks=null;
+    if(activeFeed?.id!==id||!Number.isSafeInteger(packet.wall)||packet.wall>Date.now()||Date.now()-packet.wall>10000)throw Error();
+    handshake.worker.postMessage({id,mode:"finalize",packet,periods:activeFeed.periods});
+  }catch{handshake.phase="failed";}
+};
+window.takePrivateRehearsal=id=>{
+  if(handshake?.id!==id||handshake.phase!=="done")return null;
+  const rehearsal=handshake.rehearsal;
+  handshake.rehearsal=null;
+  return rehearsal?JSON.stringify(rehearsal):null;
+};
+window.finishNativeRehearsal=(id,state)=>{
+  if(handshake?.id!==id)return;
+  const allowed=new Set(["无候选或已阻断","私有事务回滚演练通过","私有累计风控拒绝","行情或会话已变化","核验超时或失败"]);
+  stopRisk();
+  riskPanel.textContent+="\n"+(allowed.has(state)?"采集结束："+state:"核验失败")+"。未发布真实策略。";
+  reportCapture(id,livePanel.textContent+"\n本次同连接核验已结束，连接关闭。"+ 
+    (allowed.has(state)?"\n"+state:"\n核验失败")+"。未发布真实策略。");
+};
+const previousBegin=window.beginClosedFeed;
+window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;prefixEvidence=undefined;prefixReceipt=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
+const previousCancel=window.cancelClosedFeed;
+window.cancelClosedFeed=()=>{
+  previousCancel();
+  liveEvidence=undefined;
+  liveReceipt=undefined;
+  prefixEvidence=undefined;prefixReceipt=undefined;
+  resetRisk();
+  livePanel.textContent="未进行实时准入核验。";
+};
+window.beginLiveEvidence=(id,profileText="",hold=false)=>{
+  let profile;
+  if(typeof profileText==="string"&&profileText.length>0&&profileText.length<=4096){
+    try{const p=JSON.parse(profileText);if(p&&typeof p==="object"&&!Array.isArray(p))profile=p;}catch{}
+  }
+  liveReceipt=undefined;
+  prefixEvidence=undefined;prefixReceipt=undefined;
+  liveEvidence={id,chunks:[],size:0,total:null,profile,hold:hold===true&&!!profile};
+  if(liveEvidence.hold)startHandshake(id);
+  livePanel.textContent="正在核验同一会话的逐笔成交、八周期订阅及收盘数据。";
+};
+// Advisory budget gate, separate from the full evidence and strategy worker.
+// A successful prefix NEVER marks the market or strategy ready.
+window.beginLivePrefix=id=>{
+  if(liveEvidence?.id!==id||activeFeed?.id!==id||prefixEvidence||prefixReceipt)return;
+  prefixEvidence={id,chunks:[],size:0,total:null};
+};
+window.pushLivePrefixChunk=(id,index,total,chunk)=>{
+  if(prefixEvidence?.id!==id)return;
+  if(!chunkInto(prefixEvidence,id,index,total,chunk)){
+    prefixEvidence=undefined;prefixReceipt={id,text:"初始消息证据缺失或越界"};
+  }
+};
+window.finishLivePrefix=id=>{
+  const state=prefixEvidence;
+  if(state?.id!==id)return;
+  prefixEvidence=undefined;
+  let installed=false;
+  try{
+    if(!pythonRuntime||liveEvidence?.id!==id||activeFeed?.id!==id)throw Error();
+    const packet=readChunks(state);
+    if(!Number.isSafeInteger(packet.wall)||packet.wall>Date.now()||Date.now()-packet.wall>6000)throw Error();
+    pythonRuntime.globals.set("_prefix_native_text",JSON.stringify(packet));installed=true;
+    const output=JSON.parse(pythonRuntime.runPython(
+      "import json\nfrom live_replay import check_live_prefix\njson.dumps(check_live_prefix(json.loads(_prefix_native_text)),ensure_ascii=False,allow_nan=False)"
+    ));
+    if(output.publish!==false||output.ready!==false||typeof output.prefix_ok!=="boolean"||
+        typeof output.reason!=="string"||output.reason.length>120)throw Error();
+    prefixReceipt={id,text:output.prefix_ok?"继续读取":output.reason};
+  }catch{prefixReceipt={id,text:"初始消息证据不完整或超时"};}
+  finally {if(installed)pythonRuntime.globals.delete("_prefix_native_text");}
+};
+window.livePrefixReceipt=id=>liveEvidence?.id===id&&prefixReceipt?.id===id?prefixReceipt.text:null;
+window.pushLiveEvidenceChunk=(id,index,total,chunk)=>{
+  if(liveEvidence?.id!==id)return;
+  if(!chunkInto(liveEvidence,id,index,total,chunk)){
+    liveEvidence=undefined;stopRisk();reportCapture(id,"实时采集证据缺失或越界，已阻断。");
+  }
+};
+window.failLiveEvidence=(id,reason)=>{
+  if(liveEvidence?.id!==id)return;
+  liveEvidence=undefined;prefixEvidence=undefined;prefixReceipt=undefined;
+  previousCancel();stopRisk();
+  reportCapture(id,"实时准入未通过： "+String(reason).slice(0,120)+"。不会生成策略单。");
+};
+window.finishLiveEvidence=id=>{
+  const state=liveEvidence;
+  if(state?.id!==id)return;
+  liveEvidence=undefined;prefixEvidence=undefined;prefixReceipt=undefined;
+  if(!pythonRuntime||activeFeed?.id!==id||state.total!==state.chunks.length){
+    reportCapture(id,"实时证据不完整或本地引擎未就绪，已阻断。");return;
+  }
+  try {
+    const packet=readChunks(state);
+    // Frozen capture is an observation, not a claim a socket is still running.
+    if(!Number.isSafeInteger(packet.wall)||packet.wall>Date.now()||Date.now()-packet.wall>15000)
+      throw Error("stale capture");
+    pythonRuntime.globals.set("_live_native_text",JSON.stringify({packet,periods:activeFeed.periods}));
+    const output=JSON.parse(pythonRuntime.runPython(
+      "import json\nfrom live_replay import check_live_recording\n_x=json.loads(_live_native_text)\njson.dumps(check_live_recording(_x['packet'],_x['periods']),ensure_ascii=False,allow_nan=False)"
+    ));
+    if(output.publish!==false||typeof output.ready!=="boolean")throw Error("invalid output");
+    if(state.hold){
+      if(output.ready&&handshake?.id===id){
+        handshake.worker.postMessage({id,mode:"prepare",packet,periods:activeFeed.periods,profile:state.profile});
+        livePanel.textContent="首次准入通过；待同连接二次核验，不发布策略。";return;
+      }
+      if(handshake?.id===id)handshake.phase="failed";
+    }else if(output.ready&&state.profile)evaluateShadow(id,packet,activeFeed.periods,state.profile);
+    else if(state.profile)riskPanel.textContent="行情未通过；不运行影子策略核验。";
+    reportCapture(id,(output.ready?"采集时准入通过：":"实时准入未通过：")+output.reason+
+      (output.ready?"\n九频道 "+output.subscriptions+"/9 · 八周期 "+output.periods+"/8 · 消息 "+output.frames:"")+
+      "\n仅为本次采集证据；真实策略发布未开放。");
+  } catch {
+    reportCapture(id,"采集证据超时或校验失败，已阻断。");
+    if(handshake?.id===id)handshake.phase="failed";
+  } finally {
+    pythonRuntime.globals.delete("_live_native_text");
+  }
+};

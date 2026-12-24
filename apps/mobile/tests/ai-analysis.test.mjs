@@ -1,3 +1,4 @@
+import { makeThemeFixture } from "./theme-fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -144,6 +145,7 @@ function setup(external = false, saved = new Map(), device = defaultDevice, stud
         return new Promise((resolve, reject) => requests.push({ path, ctrl, body, resolve, reject }));
       }},
       "./aiAnalysis": ai,
+      "./theme": makeThemeFixture(),
       "./aiPending": pending,
     }[name]),
   });

@@ -1,0 +1,200 @@
+package expo.modules.btclocalanalysis;
+
+import android.os.SystemClock;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.charset.CodingErrorAction;
+import java.nio.ByteBuffer;
+import java.util.HashSet;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.zip.GZIPInputStream;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
+import org.json.JSONObject;
+
+/**
+ * Foreground-only bounded public strategy evidence transport. This is separate
+ * from the existing React Native quote feed and never paints a ticker, polls
+ * in the background, creates notifications or sends trades. Currently not
+ * instantiated by any shipped screen. Raw events still require original Python
+ * collector/REST validation and complete risk/journal integration.
+ */
+final class PublicObservationSocket implements AutoCloseable {
+    static final String URL="wss://open-api-swap.bingx.com/swap-market";
+    static final String[] TOPICS={"BTC-USDT@trade","BTC-USDT@kline_1m","BTC-USDT@kline_5m",
+        "BTC-USDT@kline_15m","BTC-USDT@kline_30m","BTC-USDT@kline_1h","BTC-USDT@kline_4h",
+        "BTC-USDT@kline_1d","BTC-USDT@kline_1w"};
+    private final OkHttpClient client=new OkHttpClient.Builder()
+        .connectTimeout(10,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).build();
+    private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
+    private final LiveFrameBuffer buffer=new LiveFrameBuffer();
+    private volatile long session;
+    private volatile boolean opened,closed;
+    private LiveReadGate preReadGate;
+    private final FormingVolumeStop formingVolumeStop=new FormingVolumeStop();
+    private int frameNumber;
+    // A scheduling hint only (never passed as authoritative quote evidence).
+    private volatile long latestTradeHint;
+    private final Set<String> acknowledgements=new HashSet<>();
+    private WebSocket socket;
+    synchronized void start() {
+        if(socket!=null || session!=0 || closed)throw new IllegalStateException("same-session only");
+        socket=client.newWebSocket(new Request.Builder().url(URL).build(),new WebSocketListener(){
+            @Override public void onOpen(WebSocket ws,Response response) {
+                synchronized(PublicObservationSocket.this){
+                    if(closed){ws.cancel();return;}
+                    long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+                    session=buffer.begin(wall,elapsed);
+                    preReadGate=new LiveReadGate(wall,elapsed);
+                    for(String topic:TOPICS){
+                        try {
+                            String msg=new JSONObject().put("id",topic).put("dataType",topic).put("reqType","sub").toString();
+                            if(!ws.send(msg)){close();return;}
+                        }catch(Exception e){close();return;}
+                    }
+                    opened=true;
+                }
+            }
+            @Override public void onMessage(WebSocket ws,String text){record(ws,text);}
+            @Override public void onMessage(WebSocket ws,ByteString bytes){
+                try{record(ws,decode(bytes));}catch(IOException | RuntimeException e){close();}
+            }
+            @Override public void onFailure(WebSocket ws,Throwable t,Response r){close();}
+            @Override public void onClosing(WebSocket ws,int code,String reason){close();}
+            @Override public void onClosed(WebSocket ws,int code,String reason){close();}
+        });
+        // Bound the entire attempt including connection setup, not just WS time.
+        timer.schedule(this::close,LiveFrameBuffer.DURATION_MS,TimeUnit.MILLISECONDS);
+        // Callers wait for currentSession() rather than inventing an opened session.
+    }
+    long currentSession(){return opened&&!closed?session:0;}
+    boolean isClosed(){return closed;}
+    synchronized boolean readyForReads(){
+        if(currentSession()==0||preReadGate==null)return false;
+        boolean ready=preReadGate.ready(System.currentTimeMillis(),SystemClock.elapsedRealtime());
+        if(preReadGate.failure()!=null)close();
+        return ready;
+    }
+    synchronized boolean volumeRegression(){return formingVolumeStop.failure()!=null;}
+    synchronized String timingFailure(){
+        String early=formingVolumeStop.failure();
+        return early!=null?early:preReadGate==null?null:preReadGate.failure();
+    }
+    private synchronized void record(WebSocket ws,String raw) {
+        long id=currentSession();
+        long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        if(id==0 || preReadGate==null || !preReadGate.check(wall,elapsed) || !buffer.append(id,wall,elapsed,raw)){
+            close();return;
+        }
+        frameNumber++;
+        // Native reply is recorded in the raw trace for later Python replay;
+        // no incoming market field is trusted here.
+        if("Ping".equals(raw)){
+            if(!ws.send("Pong")){close();return;}
+            preReadGate.heartbeat();
+        } else {
+            try {
+                JSONObject obj=new JSONObject(raw);
+                Object code=obj.opt("code"),value=obj.opt("id"),data=obj.opt("data");
+                if(Integer.valueOf(0).equals(code)&&value instanceof String&&
+                    Arrays.asList(TOPICS).contains(value)&&(data==null||data==JSONObject.NULL||
+                    (data instanceof org.json.JSONArray&&((org.json.JSONArray)data).length()==0))){
+                    if(!acknowledgements.add((String)value)){close();return;}
+                    if(acknowledgements.size()==TOPICS.length)preReadGate.acknowledge();
+                } else if(Integer.valueOf(0).equals(code)&&acknowledgements.contains(TOPICS[0])
+                    &&TOPICS[0].equals(obj.opt("dataType"))&&data instanceof org.json.JSONArray){
+                    org.json.JSONArray rows=(org.json.JSONArray)data;
+                    for(int i=0;i<rows.length();i++){
+                        JSONObject trade=rows.optJSONObject(i);
+                        if(trade==null||!"BTC-USDT".equals(trade.opt("s")))continue;
+                        Object t=trade.opt("T");
+                        if(t instanceof Long||t instanceof Integer){
+                            long timestamp=((Number)t).longValue();
+                            if(timestamp>0)latestTradeHint=Math.max(latestTradeHint,timestamp);
+                        }
+                    }
+                } else if(Integer.valueOf(0).equals(code)&&obj.opt("dataType") instanceof String
+                    &&acknowledgements.contains((String)obj.opt("dataType"))
+                    &&((String)obj.opt("dataType")).startsWith("BTC-USDT@kline_")
+                    &&"BTC-USDT".equals(obj.opt("s"))&&data instanceof org.json.JSONArray){
+                    String period=((String)obj.opt("dataType")).substring("BTC-USDT@kline_".length());
+                    org.json.JSONArray rows=(org.json.JSONArray)data;
+                    for(int i=0;i<rows.length();i++){
+                        JSONObject row=rows.optJSONObject(i);
+                        if(row==null)continue;
+                        Object t=row.opt("T"),v=row.opt("v");
+                        if((t instanceof Long||t instanceof Integer)&&v instanceof String){
+                            formingVolumeStop.observe(period,((Number)t).longValue(),(String)v,wall,frameNumber);
+                            // Fail-only early stop. Subsequent REST reads are
+                            // cancelled; nothing from this session is reused.
+                            if(formingVolumeStop.failure()!=null){close();return;}
+                        }
+                    }
+                }
+            } catch(Exception ignored){ /* original parser will reject invalid evidence */ }
+        }
+    }
+    LiveFrameBuffer.Snapshot snapshot(long expected) {
+        if(expected==0 || expected!=currentSession() || !readyForReads())return null;
+        LiveFrameBuffer.Snapshot value=buffer.snapshot(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
+        if(value==null)close();
+        return value;
+    }
+    LiveFrameBuffer.Snapshot awaitFreshCapture(long expected,long minuteEnd,long deadline,
+            BooleanSupplier active)throws InterruptedException{
+        long until=Math.min(deadline,SystemClock.elapsedRealtime()+3000L);
+        // Stay on the same existing WS; no reconnect, additional REST read,
+        // retiming or new price source. If a valid timing hint never appears,
+        // freeze real evidence for the replay's exact failure diagnostic.
+        while(active.getAsBoolean()&&expected!=0&&expected==currentSession()){
+            long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+            if(LiveFrameBuffer.freshTradeHint(wall,latestTradeHint))break;
+            long wait=LiveFrameBuffer.freshWaitSlice(wall,elapsed,until,minuteEnd);
+            if(wait<=0)break;
+            Thread.sleep(wait);
+        }
+        if(!active.getAsBoolean()||SystemClock.elapsedRealtime()>=deadline)return null;
+        LiveFrameBuffer.Snapshot result=snapshot(expected);
+        return result!=null&&result.elapsed<deadline?result:null;
+    }
+    @Override public synchronized void close(){
+        if(closed)return;
+        closed=true;opened=false;buffer.invalidate(session);
+        if(socket!=null)socket.cancel();
+        timer.shutdownNow();
+        client.dispatcher().cancelAll();
+        client.connectionPool().evictAll();
+        client.dispatcher().executorService().shutdown();
+    }
+    private static String utf8(byte[] bytes)throws IOException{
+        return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+    }
+    static String decode(ByteString message)throws IOException{
+        if(message.size()>LiveFrameBuffer.MAX_FRAME_BYTES)throw new IOException("oversize");
+        byte[] bytes=message.toByteArray();
+        if(bytes.length<2 || (bytes[0]&255)!=31 || (bytes[1]&255)!=139)
+            return utf8(bytes);
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(GZIPInputStream in=new GZIPInputStream(new ByteArrayInputStream(bytes))){
+            byte[] chunk=new byte[4096];int n;
+            while((n=in.read(chunk))!=-1){
+                if(out.size()+n>LiveFrameBuffer.MAX_FRAME_BYTES)throw new IOException("oversize");
+                out.write(chunk,0,n);
+            }
+        }
+        return utf8(out.toByteArray());
+    }
+}

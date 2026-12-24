@@ -1,0 +1,5 @@
+Rate limit: 15 checks passed; no retries, five-minute minimum, Retry-After and bounded error code.
+Quota advice: zero remaining proactively blocks network reads, partial pair discarded, reset honored, unknown and overflow tested.
+Live 5m boundary: all 2190 start positions, settle, cancellation and clock jump checks passed.
+Closed pair policy: 8 original plus metadata shared pacing, cancellation and no-retry checks passed; two fresh successes required, no partial reuse, paced, 429/invalid/deadline/cancel fail closed.
+Live preread gate: late ack / first and recurring heartbeat deadlines, zero REST, pair discard, clock shift, timely later Ping, inclusive boundaries and new socket passed (synthetic).

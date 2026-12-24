@@ -1,0 +1,117 @@
+name: Integrated local analysis ARM64 preview APK
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    # Trigger only an intentional preview candidate, not follow-up evidence pushes.
+    paths: ['.github/workflows/phase8-ticker-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: bash scripts/prepare-local-analysis.sh
+      - run: bash scripts/verify-local-analysis.sh
+      - run: npm run check && npm test
+      - run: npm audit --audit-level=moderate
+      - run: npx expo install --check
+      - run: npx expo prebuild -p android --no-install
+      - name: Isolate the test package, embed JS and verify a disposable test signature
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret"
+          export TEST_STORE_PASS="$secret"
+          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewfreshretry'/" \
+                 -e "s/file('debug.keystore')/file('temporary.keystore')/" \
+                 -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
+          grep -q 'com.btcaipro.app.previewfreshretry' app/build.gradle
+          grep -q 'temporary.keystore' app/build.gradle
+          sed -i 's/>BTC AI Pro</>BTC AI Pro 独立复核</' app/src/main/res/values/strings.xml
+          grep -q 'BTC AI Pro 独立复核' app/src/main/res/values/strings.xml
+          trap 'rm -f app/temporary.keystore' EXIT
+          keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
+            -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
+            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro fresh recovery preview'
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+          apk=app/build/outputs/apk/release/app-release.apk
+          # No secrets used in the remaining verification steps. Print the exact failing check.
+          trap 'echo "::error::APK verification failed at line $LINENO: $BASH_COMMAND"' ERR
+          test -s "$apk"
+          sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$sdk" verify --print-certs "$apk"
+          aapt="$(dirname "$sdk")/aapt"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
+          grep -E "^package: name='com.btcaipro.app.previewfreshretry'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
+          echo "Check React Native bundle and ARM64 libraries"
+          grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
+          grep -q '^lib/arm64-v8a/' "$RUNNER_TEMP/contents"
+          echo "Check local engine assets and byte-for-byte provenance"
+          assetroot=../modules/btc-local-analysis/android/src/main/assets/btc-local
+          for name in index.html lab.js lab.css lab.py closed_feed.py live-pane.js risk-worker.js source-subset.json risk-subset.json synthetic-journal-fixtures.json pyodide.asm.wasm pyodide.asm.mjs pyodide.js pyodide.mjs pyodide-lock.json python_stdlib.zip NOTICE.txt annotated_types-0.7.0-py3-none-any.whl typing_extensions-4.15.0-py3-none-any.whl typing_inspection-0.4.2-py3-none-any.whl pydantic_core-2.41.5-cp314-cp314-pyemscripten_2026_0_wasm32.whl pydantic-2.12.5-py3-none-any.whl; do
+            test -s "$assetroot/$name"
+            grep -Fxq "assets/btc-local/$name" "$RUNNER_TEMP/contents"
+            unzip -p "$apk" "assets/btc-local/$name" | cmp - "$assetroot/$name"
+          done
+          test "$(unzip -p "$apk" assets/btc-local/synthetic-journal-fixtures.json | sha256sum | cut -d' ' -f1)" = '782910de17d7d553e2e1deb6f099100cd7d7895fedcfa87583f551d16584c1de'
+          if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/contents"; then exit 1; fi
+          if grep -Fxq assets/btc-local/socket-check.js "$RUNNER_TEMP/contents"; then exit 1; fi
+          echo "Check manifest for background watch permissions"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/watch-manifest.txt"
+          if grep -Eq 'expo.modules.btcshortwatch|android.permission.FOREGROUND_SERVICE_DATA_SYNC' "$RUNNER_TEMP/watch-manifest.txt"; then
+            echo "The superseded background price watch must not be included"
+            exit 1
+          fi
+          grep -Fxq classes.dex "$RUNNER_TEMP/contents"
+          mkdir "$RUNNER_TEMP/ticker-dex"
+          unzip -jq "$apk" 'classes*.dex' -d "$RUNNER_TEMP/ticker-dex"
+          # Both module libraries export their consumer R8 rules; verify exact classes after minification.
+          echo "Check preserved native codec and local-analysis registration classes"
+          grep -al 'expo/modules/btcquotecodec/BtcQuoteCodecModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/codec-files"
+          grep -al 'expo/modules/btclocalanalysis/BtcLocalAnalysisModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/local-files"
+          for name in NativeJournalSelfTest LocalStrategyJournal DecisionSessionGuard PublicObservationSocket ClosedAnalysisPane; do
+            grep -al "expo/modules/btclocalanalysis/$name" "$RUNNER_TEMP/ticker-dex"/*.dex > "$RUNNER_TEMP/native-$name"
+          done
+          # The integrated recovery action must survive R8; it is a display/cancel label, not a strategy input.
+          grep -al '取消自动复核' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/native-recovery-label"
+          echo "Check bundled secrets and credentials filenames"
+          unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/js-bundle"
+          if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
+          if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
+          mkdir "$RUNNER_TEMP/preview"
+          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-fresh-recovery-arm64.apk"
+          cd "$RUNNER_TEMP/preview"
+          echo "$GITHUB_SHA" > commit.txt
+          sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > apk-info.txt
+          "$sdk" verify --print-certs *.apk >> apk-info.txt
+          stat -c '%s bytes' *.apk | tee -a apk-info.txt
+          sha256sum *.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BTC-AI-Pro-fresh-recovery-${{ github.sha }}
+          path: ${{ runner.temp }}/preview/
+          if-no-files-found: error
+          retention-days: 7
+

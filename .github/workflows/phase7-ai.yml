@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'backend/app/ai/**'
+      - 'backend/app/main.py'
+      - 'backend/app/deployment.py'
       - 'backend/tests/test_ai*.py'
       - 'backend/migrations/**'
       - '.github/workflows/phase7-ai.yml'

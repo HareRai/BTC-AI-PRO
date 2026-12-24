@@ -1,3 +1,4 @@
+import { makeThemeFixture } from "./theme-fixture.mjs";
 // Synthetic API payloads drive the real ReportView. This is not native-device evidence.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -28,6 +29,7 @@ const modules = {
     Pressable: host,
   },
   "./aiAnalysis": ai,
+  "./theme": makeThemeFixture(),
 };
 const ui = {};
 runInNewContext(code, {
