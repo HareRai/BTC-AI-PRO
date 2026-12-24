@@ -31,6 +31,13 @@ test("native observer uses bounded public reader and has no publication or JavaS
   assert.match(pane,/pauseAfterRateLimit\(SystemClock\.elapsedRealtime\(\),input\.cooldownMs\)/);
   assert.match(reader,/getHeaderField\("Retry-After"\)/);
   assert.match(read(base+"PublicRiskReader.java"),/getHeaderField\("Retry-After"\)/);
+  assert.match(pane,/PUBLIC_QUOTA.remaining\(clickedAt\)/);
+  for (const source of [reader,read(base+"PublicRiskReader.java")]) {
+    assert.match(source,/PUBLIC_QUOTA.requireReady/);
+    assert.match(source,/X-RateLimit-Requests-Remain/);
+    assert.match(source,/X-RateLimit-Requests-Expire/);
+    assert.match(source,/PUBLIC_QUOTA.observeSuccess/);
+  }
   assert.match(pane,/getWindowVisibility\(\)!=VISIBLE/);
   assert.match(pane,/setAllowFileAccess\(false\)/);
   assert.doesNotMatch(pane,/addJavascriptInterface|WebSocket|publishPlan/);

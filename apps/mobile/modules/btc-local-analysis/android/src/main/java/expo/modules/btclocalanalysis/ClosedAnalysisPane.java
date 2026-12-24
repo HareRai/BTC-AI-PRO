@@ -342,6 +342,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
         final ExecutorService pool=executor;
         final long clickedAt=SystemClock.elapsedRealtime();
         if(!ready||pool==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        long quotaWait=ClosedPairPolicy.PUBLIC_QUOTA.remaining(clickedAt);
+        if(quotaWait>0){
+            status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。");return;
+        }
         if(!claim(clickedAt)){
             long wait=rateWait(clickedAt);
             status.setText(wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。");
@@ -402,7 +406,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                     if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT){
                                         pauseAfterRateLimit(SystemClock.elapsedRealtime(),input.cooldownMs);
                                         liveReason=input.rateLabel(name);
-                                    }else liveReason=name+" · "+input.reason.label;
+                                    }else if(input.reason==ClosedPairPolicy.Reason.QUOTA_WAIT)liveReason=input.rateLabel(name);
+                                    else liveReason=name+" · "+input.reason.label;
                                     return;
                                 }
                                 riskInputs.put(name,input.pages.get(0));
@@ -419,6 +424,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
                             if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
                                 pauseAfterRateLimit(SystemClock.elapsedRealtime(),read.cooldownMs);
+                                stopped=reason;
+                                if(live){liveReason=read.rateLabel(period);return;}
+                            } else if(reason==ClosedPairPolicy.Reason.QUOTA_WAIT){
                                 stopped=reason;
                                 if(live){liveReason=read.rateLabel(period);return;}
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;

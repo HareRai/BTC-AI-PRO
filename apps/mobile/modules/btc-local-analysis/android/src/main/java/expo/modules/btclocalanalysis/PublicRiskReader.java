@@ -17,6 +17,7 @@ final class PublicRiskReader {
     static JSONObject read(String name,long ignored)throws ClosedPairPolicy.Failure {
         if(!java.util.Arrays.asList(INPUTS).contains(name))
             throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
+        ClosedPairPolicy.PUBLIC_QUOTA.requireReady(SystemClock.elapsedRealtime());
         long requested=System.currentTimeMillis(),started=SystemClock.elapsedRealtime();
         HttpsURLConnection connection=null;
         try {
@@ -43,6 +44,8 @@ final class PublicRiskReader {
             if("100410".equals(String.valueOf(code)))throw ClosedPairPolicy.rateLimit("100410",connection.getHeaderField("Retry-After"),raw.optString("msg",""),received);
             if(!Integer.valueOf(0).equals(code)||!raw.has("data"))
                 throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
+            ClosedPairPolicy.PUBLIC_QUOTA.observeSuccess(connection.getHeaderField("X-RateLimit-Requests-Remain"),
+                connection.getHeaderField("X-RateLimit-Requests-Expire"),SystemClock.elapsedRealtime());
             // Preserve the source payload and both clocks for independent validation.
             return new JSONObject().put("requested",requested).put("received",received).put("raw",raw);
         } catch(SSLException|JSONException e){

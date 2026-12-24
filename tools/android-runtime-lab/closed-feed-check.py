@@ -79,6 +79,9 @@ def selftest():
     partial["failures"]={"1m":"网络异常或超时"}
     hint=analyze(partial)
     assert not hint["periods"]["1m"]["ready"] and hint["gate"] and "网络异常或超时" in hint["periods"]["1m"]["reason"]
+    partial["failures"]={"1m":"行情额度已用尽，主动停止读取"}
+    hint=analyze(partial)
+    assert not hint["periods"]["1m"]["ready"] and hint["gate"] and "行情额度已用尽，主动停止读取" in hint["periods"]["1m"]["reason"]
     partial["failures"]={"1m":"伪造成功"}
     hint=analyze(partial)
     assert not hint["periods"]["1m"]["ready"] and hint["gate"] and "伪造成功" not in hint["periods"]["1m"]["reason"]

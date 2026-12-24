@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 public final class ClosedPairPolicy {
     public enum Reason {
         NETWORK("网络异常或超时"), RATE_LIMIT("行情接口限流，已暂停读取"),
+        QUOTA_WAIT("行情额度已用尽，主动停止读取"),
         HTTP("行情HTTP响应异常"), RESPONSE("行情响应异常"),
         BOUNDARY("收盘边界已变化"), DEADLINE("读取时间上限"),
         CANCELLED("读取已取消");
@@ -72,6 +73,34 @@ public final class ClosedPairPolicy {
         long wait=Math.max(MIN_RATE_COOLDOWN_MS,duration);
         return Math.max(prior,now>Long.MAX_VALUE-wait?Long.MAX_VALUE:now+wait);
     }
+    // Rate-limit headers are advisory observations, never authorize a faster
+    // request or a bypass. A known depleted window pauses all local analysis
+    // routes conservatively (IP group visibility may be shared). No polling
+    // to check whether the quota returned; preserve the original 2.5s pacing.
+    public static final class QuotaGuard {
+        private long until;
+        public synchronized long remaining(long now) { return Math.max(0L,until-now); }
+        public synchronized void observeSuccess(String remain,String expire,long now) {
+            if(remain==null||!remain.trim().matches("0{1,12}"))return;
+            long wait=10000L; // documented IP window when reset hint is unavailable
+            if(expire!=null&&expire.trim().matches("[0-9]{1,30}")){
+                try{wait=Long.parseLong(expire.trim());}
+                catch(NumberFormatException e){wait=Long.MAX_VALUE;}
+            }
+            // Allow for response and window-clock granularity. Saturate rather
+            // than overflow into permitting a request too early.
+            wait=wait>Long.MAX_VALUE-1000L?Long.MAX_VALUE:wait+1000L;
+            long target=now>Long.MAX_VALUE-wait?Long.MAX_VALUE:now+wait;
+            until=Math.max(until,target);
+        }
+        public synchronized void requireReady(long now)throws Failure {
+            long left=remaining(now);
+            if(left>0)throw new Failure(Reason.QUOTA_WAIT,left,"Remain=0");
+        }
+    }
+    // Same Android process only; not a claim about the exchange's current IP
+    // quota, other app installs, or background activity outside this app.
+    static final QuotaGuard PUBLIC_QUOTA=new QuotaGuard();
     public interface Clock {
         long wall();
         long elapsed();
@@ -90,10 +119,15 @@ public final class ClosedPairPolicy {
         Result(List<T> pages,Reason reason,int requests,Failure failure) {
             this.pages=Collections.unmodifiableList(new ArrayList<>(pages));
             this.reason=reason;this.requests=requests;
-            this.cooldownMs=reason==Reason.RATE_LIMIT?(failure==null?MIN_RATE_COOLDOWN_MS:failure.cooldownMs):0L;
+            this.cooldownMs=reason==Reason.RATE_LIMIT?(failure==null?MIN_RATE_COOLDOWN_MS:failure.cooldownMs):
+                reason==Reason.QUOTA_WAIT&&failure!=null?failure.cooldownMs:0L;
             this.limitCode=failure==null?"":failure.limitCode;
         }
         public String rateLabel(String input) {
+            if(reason==Reason.QUOTA_WAIT){
+                long secs=cooldownMs/1000L+(cooldownMs%1000L==0?0:1);
+                return input+" · "+reason.label+"（"+limitCode+"），至少等待"+secs+"秒";
+            }
             if(reason!=Reason.RATE_LIMIT)return reason==null?"":reason.label;
             long mins=cooldownMs/60000L+(cooldownMs%60000L==0?0L:1L);
             return input+" · "+reason.label+(limitCode.isEmpty()?"":"（"+limitCode+"）")+"，至少等待"+mins+"分钟";

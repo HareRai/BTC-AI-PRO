@@ -88,6 +88,40 @@ public class ClosedPairPolicyCheck {
         },()->true);
         check(meta.requests==1&&meta.pages.isEmpty()&&meta.cooldownMs==601000L&&meta.rateLabel("fundingRate").contains("11分钟"),"metadata honors wait");
         System.out.println("Rate limit: 15 checks passed; no retries, five-minute minimum, Retry-After and bounded error code.");
+        // The official docs expose remaining quota and remaining window
+        // milliseconds. Success with explicit zero must NOT cause one more
+        // request just to learn whether the exchange has blocked us.
+        var quota=new ClosedPairPolicy.QuotaGuard();
+        quota.observeSuccess(null,null,1000);
+        quota.observeSuccess("not numeric","10000",1000);
+        quota.observeSuccess("1","10000",1000);
+        check(quota.remaining(1001)==0,"absent/positive advice is not an authorization change");
+        quota.observeSuccess("0","4000",1000);
+        check(quota.remaining(1000)==5000,"reset plus safety margin");
+        quota.observeSuccess("5","1",2000);
+        quota.observeSuccess("0","1",2000);
+        check(quota.remaining(2000)==4000,"later advice never shortens hold");
+        try{quota.requireReady(5999);throw new AssertionError("zero quota request");}
+        catch(ClosedPairPolicy.Failure e){check(e.reason==ClosedPairPolicy.Reason.QUOTA_WAIT&&e.cooldownMs==1&&e.limitCode.equals("Remain=0"),"preemptive block is not HTTP limit");}
+        quota.requireReady(6000);
+        var fallbackQuota=new ClosedPairPolicy.QuotaGuard();
+        fallbackQuota.observeSuccess("0",null,1000);
+        check(fallbackQuota.remaining(1000)==11000,"unknown reset uses full IP window and safety margin");
+        var hugeQuota=new ClosedPairPolicy.QuotaGuard();
+        hugeQuota.observeSuccess("0","999999999999999999999999999",1000);
+        check(hugeQuota.remaining(1000)==Long.MAX_VALUE-1000,"quota expiry saturates");
+        Fake exhausted=new Fake(1000);var guard=new ClosedPairPolicy.QuotaGuard();int[] actualCalls={0};
+        var result=new ClosedPairPolicy(exhausted,95000).read("1m",60000,0,(p,e)->{
+            guard.requireReady(exhausted.elapsed());actualCalls[0]++;
+            guard.observeSuccess("0","10000",exhausted.elapsed());return 7;
+        },()->true);
+        check(actualCalls[0]==1&&result.pages.isEmpty()&&result.reason==ClosedPairPolicy.Reason.QUOTA_WAIT
+            &&result.rateLabel("1m").contains("Remain=0"),"no second HTTP call or replacement pair");
+        var noMeta=new ClosedPairPolicy(exhausted,95000).readOne("contracts",(p,e)->{
+            guard.requireReady(exhausted.elapsed());actualCalls[0]++;return 8;
+        },()->true);
+        check(actualCalls[0]==1&&noMeta.reason==ClosedPairPolicy.Reason.QUOTA_WAIT,"pause applies across local analysis routes");
+        System.out.println("Quota advice: zero remaining proactively blocks network reads, partial pair discarded, reset honored, unknown and overflow tested.");
         // The phone finished at 09:20:07 after reading 5m before the
         // 09:20 close. Any start within the last 95 seconds is deferred.
         long aligned=BASE-Math.floorMod(BASE,300000L);

@@ -16,6 +16,7 @@ import org.json.JSONArray;
 public final class ClosedBarReader {
     private static final String KLINES = "https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=BTC-USDT";
     public static JSONObject readCandles(String period,long end) throws ClosedPairPolicy.Failure {
+        ClosedPairPolicy.PUBLIC_QUOTA.requireReady(SystemClock.elapsedRealtime());
         final long requested = System.currentTimeMillis();
         final long started = SystemClock.elapsedRealtime();
         HttpsURLConnection connection = null;
@@ -47,6 +48,8 @@ public final class ClosedBarReader {
             if (!"0".equals(String.valueOf(o.get("code")))) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
             JSONArray list = o.getJSONArray("data");
             if (list.length() == 0 || list.length() > 500) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
+            ClosedPairPolicy.PUBLIC_QUOTA.observeSuccess(connection.getHeaderField("X-RateLimit-Requests-Remain"),
+                connection.getHeaderField("X-RateLimit-Requests-Expire"),SystemClock.elapsedRealtime());
             return new JSONObject().put("requested",requested).put("received",received)
                 .put("end",end).put("rows",list);
         } catch(SSLException | JSONException invalid) {

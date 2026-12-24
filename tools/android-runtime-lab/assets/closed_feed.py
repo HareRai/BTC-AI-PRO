@@ -11,7 +11,7 @@ import app.analysis.service as svc
 SOURCE = "BingX REST"
 MIN_ROWS = 200
 MAX_ROWS = 500
-READ_FAILURES = frozenset({"网络异常或超时", "行情接口限流，已暂停读取", "行情HTTP响应异常",
+READ_FAILURES = frozenset({"网络异常或超时", "行情接口限流，已暂停读取", "行情额度已用尽，主动停止读取", "行情HTTP响应异常",
                            "行情响应异常", "收盘边界已变化", "读取时间上限", "读取已取消"})
 
 
