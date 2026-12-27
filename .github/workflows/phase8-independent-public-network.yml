@@ -1,0 +1,24 @@
+name: Phase 8 independent public network diagnostic
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-independent-public-network.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase8-independent-public-network
+  cancel-in-progress: false
+jobs:
+  independent-public-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Original closed-pair offline checks
+        run: python3 tools/runtime-risk-proof/independent_network_probe.py --self-test
+      - name: Bounded public network diagnostic (not live readiness)
+        run: python3 tools/runtime-risk-proof/independent_network_probe.py "${RUNNER_TEMP}/btc-public-network"
