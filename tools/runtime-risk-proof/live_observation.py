@@ -41,6 +41,8 @@ _FRAME_ERRORS = {
     "range": "行情数值超出合法范围",
     "timestamp": "K线时间戳不合法",
     "boundary": "K线时间不在周期边界或晚于接收时间",
+    "1m过早帧未及时获得独立合法更新": "1m过早帧未及时获得独立合法更新",
+    "1m过早帧重复或超过本轮隔离上限": "1m过早帧重复或超过本轮隔离上限",
     "OHLC": "K线开高低收关系不合法",
     "candle identity": "K线周期或品种不合法",
     "abnormal range": "K线高低价格范围异常",
@@ -177,3 +179,4 @@ class Observation(core.Core):
         return {"ready": True, "at": at, "session": session,
                 "records": deepcopy(self.records), "quote": deepcopy(quote),
                 "publish": False}
+

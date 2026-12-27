@@ -4,9 +4,10 @@ This produces only a historical acquisition diagnostic, never a current
 tradable signal. The native connection is closed when the diagnostic appears.
 """
 from types import SimpleNamespace
+import json
 import live_core as core
 from live_observation import Observation
-from app.market import Invalid, STEPS, timestamp
+from app.market import Invalid, STEPS, SYMBOL, number, timestamp
 from app.archive import boundary
 from public_contract import contract
 import public_fields
@@ -14,6 +15,72 @@ import public_fields
 MAX_FRAME=1048576
 MAX_BYTES=8*1024*1024
 MAX_FRAMES=4096
+
+
+# A narrowly bounded, read-only collection diagnostic. A future frame is
+# discarded, never re-timed or passed to the original market parser. The
+# independent, later actual frame is the only possible forming evidence.
+EARLY_1M_MS=500
+EARLY_CONFIRM_MS=3000
+MAX_EARLY_1M_PER_SESSION=2  # at most two minute boundaries in a 95s recording
+
+
+class _CollectionObservation(Observation):
+    def reset(self):
+        super().reset()
+        self.early_open=None
+        self.early_count=0
+        self.early_confirmed=0
+
+    def _early_candidate(self, raw, at):
+        topic=SYMBOL+"@kline_1m"
+        if not isinstance(raw,str) or topic not in raw or topic not in self.acks:
+            return None
+        try:
+            msg=json.loads(raw)
+            if (not isinstance(msg,dict) or type(msg.get("code")) is not int or msg["code"]!=0
+                or msg.get("dataType")!=topic or msg.get("s")!=SYMBOL or msg.get("id") is not None):
+                return None
+            rows=msg.get("data")
+            if not isinstance(rows,list) or len(rows)!=1 or not isinstance(rows[0],dict):
+                return None
+            row=rows[0]
+            t=timestamp(row.get("T"),at)
+            if not 0<t-at<=EARLY_1M_MS or t%STEPS["1m"]:
+                return None
+            # Do not hide invalid structure/OHLC under a timing exception.
+            # Validate bounded public values, then discard every value.
+            fields=[row.get(k) for k in ("o","h","l","c","v")]
+            if not all(isinstance(v,str) and 0<len(v)<=128 for v in fields):
+                return None
+            o,h,low,c=(number(v) for v in fields[:4])
+            number(fields[4],zero=True)
+            if not low<=min(o,c)<=max(o,c)<=h or h>low*2:
+                return None
+            return t
+        except (ValueError,KeyError,TypeError,ArithmeticError):
+            return None
+
+    def accept(self, raw):
+        at=core.now()
+        if self.early_open is not None and at>self.early_open+EARLY_CONFIRM_MS:
+            raise Invalid("1m过早帧未及时获得独立合法更新")
+        t=self._early_candidate(raw,at)
+        if t is not None:
+            if self.early_open is not None or self.early_count>=MAX_EARLY_1M_PER_SESSION:
+                raise Invalid("1m过早帧重复或超过本轮隔离上限")
+            self.early_open=t
+            self.early_count+=1
+            return  # no original candle, cache, records, trade or heartbeat mutation
+        super().accept(raw)
+        if self.early_open is not None and at>=self.early_open:
+            # Only the original parser's current, actually received, valid
+            # forming row can resolve the isolation. No saved early payload.
+            latest=self.forming.get("1m")
+            if (latest and latest["time"]==self.early_open and latest["updated"]==at
+                and latest["source"]=="BingX WS" and latest["closed"] is False):
+                self.early_open=None
+                self.early_confirmed+=1
 
 
 def check_live_prefix(packet):
@@ -74,7 +141,9 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
         core.now=lambda: clock[0]
         core.time=SimpleNamespace(time=lambda:clock[0]/1000)
         public_fields.now=core.now
-        o=Observation()
+        # Strict private-profile/inspection paths are unchanged. Prefix
+        # never authorizes a strategy; it only permits bounded public reads.
+        o=_CollectionObservation() if profile is None and inspection is None else Observation()
         sid=o.opened(lambda _:None)
         ack_at=None
         wall_prev,mono_prev=start,mono
@@ -101,12 +170,15 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             wall_prev,mono_prev=wall,offset
         if ack_at is None:
             return fail("九频道订阅未全部确认")
+        isolated=getattr(o,"early_count",0)
+        if getattr(o,"early_open",None) is not None or getattr(o,"early_confirmed",0)!=isolated:
+            return fail("1m过早帧尚未获得独立合法更新")
         clock[0]=end
         if prefix_only:
             if not o.last_ping or not 0<=end-o.last_ping<=25000:
                 return fail("初始连接心跳缺失或超时")
             # Even this positive result is explicitly not admission. The full
-            # replay still rechecks every original frame, all REST pairs,
+            # replay rechecks the complete recording (including isolation), all REST pairs,
             # required risk inputs and exact strategy freshness.
             return {"prefix_ok":True,"ready":False,"publish":False,
                     "reason":"初始消息核验通过，仅允许继续读取"}
@@ -154,6 +226,9 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
         output={"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
                 "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,
                 "as_of":end,"publish":False}
+        if isolated:
+            output["isolated_1m_frames"]=isolated
+            output["reason"]+=f"；已隔离{isolated}条提前到达的1m帧，并取得独立合法更新"
         if inspection is not None:
             # Trusted local module callback only, never an input-provided callable.
             output["inspection"]=inspection(o,sid,inputs,clock)

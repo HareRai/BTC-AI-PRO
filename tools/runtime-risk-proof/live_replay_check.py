@@ -202,6 +202,137 @@ def check():
     p,r=fixture()
     assert check_live_recording(p,r)["ready"] and core.candle is original_candle
     results["clean capture after boundary rejection"]="ready"
+    # Reproduce the observed 383ms ahead condition using synthetic OHLC
+    # and real minute alignment. Never use the actual user's market values.
+    # A deliberately different early volume/price must NOT leak into the
+    # independent later valid update or produce a false regression.
+    def early_case(ahead=383, replacement=100, edit=None, duplicate=False,
+                   replacement_edit=None, include_early=True):
+        p,r=fixture()
+        opening=boundary("1m",AT)
+        start=opening-9000;mono=100000
+        p.update(startWall=start,startElapsed=mono,wall=AT,elapsed=mono+AT-start)
+        p["frames"]=[]
+        def emit(at,raw):
+            p["frames"].append(dict(wall=at,elapsed=mono+at-start,raw=raw))
+        for topic in core.TOPICS:emit(start,json.dumps(dict(code=0,id=topic)))
+        emit(start+200,"Ping")
+        early=json.loads(kline("1m"))
+        early["data"][0].update(T=opening,o="900",h="905",l="890",c="900",v="99999")
+        if edit:edit(early)
+        if include_early:
+            emit(opening-ahead,json.dumps(early))
+            if duplicate:emit(opening-ahead+1,json.dumps(early))
+        if replacement is not None:
+            later=json.loads(kline("1m"))
+            later["data"][0]["T"]=opening
+            if replacement_edit:replacement_edit(later)
+            emit(opening+replacement,json.dumps(later))
+        emit(opening+10000,"Ping");emit(opening+25000,"Ping")
+        emit(AT,trade())
+        for period in STEPS:emit(AT,kline(period))
+        p["frames"].sort(key=lambda f:f["wall"])
+        return p,r
+    for ahead in (1,383,500):
+        p,r=early_case(ahead)
+        frozen=json.dumps(p,sort_keys=True)
+        out=check_live_recording(p,r)
+        assert out["ready"] and out["publish"] is False and out["isolated_1m_frames"]==1,out
+        pre=check_live_prefix(p)
+        assert pre["prefix_ok"] and not pre["ready"] and not pre["publish"],pre
+        assert json.dumps(p,sort_keys=True)==frozen and core.candle is original_candle
+        results[f"isolated {ahead}ms early with independent valid update"]=out
+    p,r=early_case(383)
+    assert not check_live_recording(p,r,profile={})["ready"]
+    assert not check_live_recording(p,r,inspection=lambda *_:None)["ready"]
+    results["private profile and inspection remain strictly rejected"]="blocked"
+    p,r=early_case(include_early=False)
+    assert check_live_recording(p,r)["ready"] and "isolated_1m_frames" not in check_live_recording(p,r)
+    results["normal capture unchanged"]="ready"
+    p,r=early_case(replacement=3000)
+    assert check_live_recording(p,r)["ready"]
+    results["exact 3s replacement deadline"]="ready"
+    def alter(key,value):return lambda obj:obj["data"][0].update({key:value})
+    rejected=[
+        ("501ms future",dict(ahead=501)),
+        ("no replacement",dict(replacement=None)),
+        ("late replacement",dict(replacement=3001)),
+        ("early replacement",dict(replacement=-1)),
+        ("duplicate early",dict(duplicate=True)),
+        ("bad replacement OHLC",dict(replacement_edit=alter("h","90"))),
+        ("bad replacement volume",dict(replacement_edit=alter("v","-1"))),
+        ("off grid early",dict(edit=alter("T",boundary("1m",AT)+1))),
+        ("wrong symbol early",dict(edit=lambda obj:obj.update(s="ETH-USDT"))),
+        ("wrong code early",dict(edit=lambda obj:obj.update(code=100410))),
+        ("wrong topic",dict(edit=lambda obj:obj.update(dataType=core.TOPIC))),
+        ("ack id with data",dict(edit=lambda obj:obj.update(id=core.TOPIC))),
+        ("multirow early",dict(edit=lambda obj:obj["data"].append(dict(obj["data"][0])))),
+        ("numeric timestamp string",dict(edit=alter("T",str(boundary("1m",AT))))),
+        ("early bad OHLC",dict(edit=alter("h","800"))),
+        ("early abnormal range",dict(edit=alter("h","2000"))),
+        ("early invalid volume",dict(edit=alter("v","NaN"))),
+        ("early missing price",dict(edit=lambda obj:obj["data"][0].pop("c"))),
+        ("early oversized decimal",dict(edit=alter("v","0"*129))),
+        ("early nonstring decimal",dict(edit=alter("v",1))),
+    ]
+    for name,params in rejected:
+        p,r=early_case(**params)
+        for out in (check_live_recording(p,r),check_live_prefix(p)):
+            assert not out["ready"] and not out["publish"] and not out.get("prefix_ok"),(name,out)
+        results["early isolation "+name]="blocked"
+    # Capture ends just before a replacement. Even a pending validly-shaped
+    # quarantine cannot satisfy prefix or full admission.
+    p,r=early_case(replacement=None)
+    p["frames"]=p["frames"][:11]
+    p["wall"]=p["frames"][-1]["wall"];p["elapsed"]=p["frames"][-1]["elapsed"]
+    for out in (check_live_prefix(p),check_live_recording(p,r)):
+        assert not out["ready"] and not out["publish"] and not out.get("prefix_ok"),out
+        assert "尚未获得" in out["reason"],out
+    results["pending before next actual frame"]="blocked"
+    # Observe actual parser state separately: no early OHLC, volume, stats,
+    # quote, or time can enter the forming cache. Later 1m values are the real
+    # simulated later frame, not an advanced copy of the early one.
+    from live_replay import _CollectionObservation
+    p,r=early_case()
+    old_now=core.now;old_time=core.time
+    try:
+        wall=[p["startWall"]]
+        core.now=lambda:wall[0]
+        from types import SimpleNamespace
+        core.time=SimpleNamespace(time=lambda:wall[0]/1000)
+        o=_CollectionObservation();sid=o.opened(lambda _:None)
+        for i,f in enumerate(p["frames"][:12]):
+            wall[0]=f["wall"]
+            assert o.feed(sid,f["raw"]),(i,o.last_failure)
+            if i==10:
+                assert o.early_count==1 and o.early_open==boundary("1m",AT)
+                assert "1m" not in o.forming and not o.cache and o.stats["1m"]==0
+            if i==11:
+                assert o.early_confirmed==1 and o.early_open is None
+                assert o.forming["1m"]["volume"]=="10" and o.forming["1m"]["close"]=="100"
+                assert o.forming["1m"]["updated"]==f["wall"] and o.stats["1m"]==1
+        # Advance through two distinct minute openings; the actual recording
+        # hard deadline limits coverage. Direct state also enforces a cap.
+        opening=boundary("1m",AT)
+        def ping(at):
+            wall[0]=at;assert o.feed(sid,"Ping")
+        def actual(opening,at):
+            wall[0]=at
+            obj=json.loads(kline("1m"));obj["data"][0]["T"]=opening
+            return o.feed(sid,json.dumps(obj))
+        for delta in (10000,30000,50000,59000):ping(opening+delta)
+        assert actual(opening+60000,opening+60000-383)
+        assert o.early_count==2 and o.early_open==opening+60000
+        assert actual(opening+60000,opening+60100)
+        assert o.early_confirmed==2 and o.early_open is None
+        for delta in (80000,100000,119000):ping(opening+delta)
+        assert not actual(opening+120000,opening+120000-383)
+        assert "超过本轮隔离上限" in o.last_failure
+        o.closed(sid);assert o.early_count==0 and o.early_open is None
+        results["two independent minute boundaries and session cap"]="passed"
+    finally:
+        core.now=old_now;core.time=old_time
+    results["future values discarded, real later row only"]="passed"
     # Failure details cannot survive a newly opened connection.
     from live_observation import Observation
     o=Observation()
