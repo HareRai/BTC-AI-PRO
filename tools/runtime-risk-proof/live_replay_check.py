@@ -104,7 +104,7 @@ def check():
         ("bad trade symbol",lambda p:modify_trade(p,"s","ETH-USDT"),11,"逐笔成交品种或价格不合法"),
         ("missing trade field",lambda p:raw_at(p,10,json.dumps(dict(code=0,dataType=core.TOPIC,data=[{}]))),11,"行情消息缺少必需字段"),
         ("invalid number",lambda p:modify_trade(p,"q","SECRET_TEST_ONLY"),11,"行情数值格式不合法"),
-        ("bad kline opening instant",lambda p:modify_kline(p,"T",AT+1),12,"K线时间不在周期边界或晚于接收时间"),
+        ("bad kline opening instant",lambda p:modify_kline(p,"T",AT+1),12,f"K线时间不在周期边界或晚于接收时间 · 1m 开盘{AT+1} 接收{AT} 周期偏{(AT+1)%60000}ms 超前1ms"),
         ("invalid kline OHLC",lambda p:modify_kline(p,"h","90"),12,"K线开高低收关系不合法"),
         ("regressed forming volume",regression,20,"同一未收盘K线成交量倒退"),
     ]
@@ -149,6 +149,59 @@ def check():
     p["frames"][-1]["raw"]="bad_after_prefix"
     assert not check_live_recording(p,r)["ready"]
     results["full replay still rejects later invalid frame"]="passed"
+    # Both strict boundary failure types for each period, including Monday
+    # offset for weekly candles. Verify the precise original failing row and
+    # both public paths, without accepting or re-timing any synthetic candle.
+    original_candle=core.candle
+    from app.archive import boundary
+    for period in STEPS:
+        opening=boundary(period,AT)
+        for case,stamp,received,remainder,ahead in [
+            ("aligned future",opening,opening-1,0,1),
+            ("off grid",opening+1,opening+2,1,0),
+            ("both",opening+1,opening,1,1),
+            ("too far",opening,opening-5001,0,5001),
+        ]:
+            p,r=fixture()
+            start=received-9000; mono=100000
+            p.update(startWall=start,startElapsed=mono,wall=received,elapsed=mono+9000)
+            p["frames"]=[dict(wall=start,elapsed=mono,raw=json.dumps(dict(code=0,id=topic)))
+                         for topic in core.TOPICS]
+            p["frames"].append(dict(wall=start+1000,elapsed=mono+1000,raw="Ping"))
+            obj=json.loads(kline(period))
+            obj["data"][0]["T"]=stamp
+            obj["data"][0]["extra"]="SECRET_TEST_ONLY"
+            # Later invalid time in same array must not replace the receipt.
+            obj["data"].append(dict(obj["data"][0],T=stamp+99))
+            p["frames"].append(dict(wall=received,elapsed=mono+9000,raw=json.dumps(obj)))
+            label="K线时间戳不合法" if case=="too far" else (
+                f"K线时间不在周期边界或晚于接收时间 · {period} 开盘{stamp} 接收{received} 周期偏{remainder}ms 超前{ahead}ms")
+            expected=f"第 11 条WebSocket消息核验失败 · {label}"
+            for out in (check_live_prefix(p),check_live_recording(p,r)):
+                assert not out["ready"] and not out["publish"] and not out.get("prefix_ok"),out
+                assert out["reason"]==expected and len(out["reason"])<=120,out
+                assert "SECRET_TEST_ONLY" not in str(out)
+                assert core.candle is original_candle
+            results[f"boundary detail {period} {case}"]="blocked"
+    # Outside the bounded displayable 13-digit epoch, retain the original
+    # generic failure rather than echoing unusually large timestamp numbers.
+    p,r=fixture()
+    received=10_000_000_000_000
+    start=received-9000; mono=100000
+    p.update(startWall=start,startElapsed=mono,wall=received,elapsed=mono+9000)
+    p["frames"]=[dict(wall=start,elapsed=mono,raw=json.dumps(dict(code=0,id=topic)))
+                 for topic in core.TOPICS]
+    p["frames"].append(dict(wall=start+1000,elapsed=mono+1000,raw="Ping"))
+    obj=json.loads(kline("1m"));obj["data"][0]["T"]=received+1
+    p["frames"].append(dict(wall=received,elapsed=mono+9000,raw=json.dumps(obj)))
+    for out in (check_live_prefix(p),check_live_recording(p,r)):
+        assert out["reason"]=="第 11 条WebSocket消息核验失败 · K线时间不在周期边界或晚于接收时间",out
+        assert not out["ready"] and not out["publish"] and core.candle is original_candle,out
+    results["oversized epoch receipt stays generic"]="blocked"
+    # A later clean capture must not inherit the rejected-row diagnostic.
+    p,r=fixture()
+    assert check_live_recording(p,r)["ready"] and core.candle is original_candle
+    results["clean capture after boundary rejection"]="ready"
     # Failure details cannot survive a newly opened connection.
     from live_observation import Observation
     o=Observation()
@@ -195,3 +248,4 @@ def check():
 
 if __name__=="__main__":
     check()
+

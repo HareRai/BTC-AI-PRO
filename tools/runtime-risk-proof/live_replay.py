@@ -6,7 +6,7 @@ tradable signal. The native connection is closed when the diagnostic appears.
 from types import SimpleNamespace
 import live_core as core
 from live_observation import Observation
-from app.market import STEPS, timestamp
+from app.market import Invalid, STEPS, timestamp
 from app.archive import boundary
 from public_contract import contract
 import public_fields
@@ -34,7 +34,30 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             result["shadow"]={"state":"行情准入未通过"}
         return result
     old_now,old_time,old_public=core.now,core.time,public_fields.now
+    old_candle=core.candle
+    boundary_detail=None
+
+    def diagnose_candle(period, row, received, source):
+        # Record just the exact row rejected by the original candle parser.
+        # Never infer the offending row by scanning the rest of the message.
+        # No clock adjustment, acceptance change, raw payload or quote export.
+        nonlocal boundary_detail
+        try:
+            return old_candle(period,row,received,source)
+        except Invalid as exc:
+            if exc.args==("boundary",) and period in STEPS:
+                t=row.get("time")
+                if (type(t) is int and type(received) is int
+                    and 1500000000000<=t<=min(received+5000,9999999999999)
+                    and 1500000000000<=received<=9999999999999):
+                    offset=345600000 if period=="1w" else 0
+                    remainder=(t-offset)%STEPS[period]
+                    ahead=max(0,t-received)
+                    boundary_detail=f"{period} 开盘{t} 接收{received} 周期偏{remainder}ms 超前{ahead}ms"
+            raise
+
     try:
+        core.candle=diagnose_candle
         start,mono,end,elapsed=(packet[k] for k in ("startWall","startElapsed","wall","elapsed"))
         if any(type(x) is not int for x in (start,mono,end,elapsed,packet["session"])):
             return fail("采集时间格式异常")
@@ -67,8 +90,12 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             if size>MAX_FRAME or bytes_>MAX_BYTES:
                 return fail("实时消息大小异常")
             clock[0]=wall
+            boundary_detail=None
             if not o.feed(sid,raw):
-                return fail(f"第 {index} 条WebSocket消息核验失败 · {o.last_failure or '会话不可用'}")
+                diagnostic=o.last_failure or "会话不可用"
+                if boundary_detail is not None:
+                    diagnostic+=" · "+boundary_detail
+                return fail(f"第 {index} 条WebSocket消息核验失败 · {diagnostic}")
             if ack_at is None and o.state=="connected":
                 ack_at=wall
             wall_prev,mono_prev=wall,offset
@@ -167,3 +194,5 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
         core.now=old_now
         core.time=old_time
         public_fields.now=old_public
+        core.candle=old_candle
+
