@@ -309,3 +309,15 @@ test("history renderer cannot turn partial recovery or tampered output into live
   assert.doesNotMatch(closed.textContent,/复核通过/);
   assert.doesNotMatch(live.textContent,/准入通过/);
 });
+
+test("historical recovery waits for actual wall receipts without changing live sampler pacing",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), guard=read(base+"HistoricalReadPacer.java"), sampler=read(base+"ClosedPairPolicy.java");
+  assert.match(pane,/historicalRecovery\s*\?new HistoricalReadPacer\(clock,start\+ClosedPairPolicy.LIVE_BUDGET_MS\):null/);
+  assert.match(pane,/historyPacer.beforeRead\(\(\)->id==generation\);\s*JSONObject row=ClosedBarReader.readCandles\(period,end\);\s*if\(historyPacer!=null\)historyPacer.afterRead/);
+  assert.match(pane,/if\(\(live\|\|historicalRecovery\)&&reason!=null\)\{liveReason=reason.label;return;\}/);
+  assert.match(guard,/REQUEST_GAP_MS-\(wall-previousRequested\),1L-\(wall-previousReceived\)/);
+  assert.match(guard,/requested-previousRequested<ClosedPairPolicy.REQUEST_GAP_MS\|\|requested<=previousReceived/);
+  assert.match(guard,/Math.abs\(\(wall-startWall\)-\(now-startElapsed\)\)>500L/);
+  assert.match(sampler,/REQUEST_GAP_MS=3500L/);
+});

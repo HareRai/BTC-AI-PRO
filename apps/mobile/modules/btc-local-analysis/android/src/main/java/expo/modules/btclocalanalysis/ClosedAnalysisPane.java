@@ -523,6 +523,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     }
                     final PublicObservationSocket transport=observer;
                     sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
+                    final HistoricalReadPacer historyPacer=historicalRecovery
+                        ?new HistoricalReadPacer(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS):null;
+                    final ClosedPairPolicy.Reader<JSONObject> candleReader=(period,end)->{
+                        if(historyPacer!=null)historyPacer.beforeRead(()->id==generation);
+                        JSONObject row=ClosedBarReader.readCandles(period,end);
+                        if(historyPacer!=null)historyPacer.afterRead(row.optLong("requested",-1L),
+                            row.optLong("received",-1L),()->id==generation);
+                        return row;
+                    };
                     stage="收盘及公开风控采集";
                     ClosedPairPolicy.Reason stopped=null;
                     long minuteEnd=0;
@@ -551,7 +560,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         ClosedPairPolicy.Reason reason=stopped;
                         if(reason==null){
                             ClosedPairPolicy.Result<JSONObject> read=sampler.read(period,step,offset,
-                                ClosedBarReader::readCandles,()->id==generation&&(!live||transport.readyForReads()));
+                                candleReader,()->id==generation&&(!live||transport.readyForReads()));
                             reason=read.reason;
                             if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
                             if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
@@ -562,7 +571,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 stopped=reason;
                                 if(live){liveReason=read.rateLabel(period);return;}
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
-                            if(live&&reason!=null){liveReason=reason.label;return;}
+                            if((live||historicalRecovery)&&reason!=null){liveReason=reason.label;return;}
                             for(JSONObject row:read.pages)pair.put(row);
                             if(live&&"1m".equals(period)&&reason==null&&read.pages.size()==2)
                                 minuteEnd=read.pages.get(0).getLong("end");
