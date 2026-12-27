@@ -20,6 +20,18 @@ public final class LiveRecoveryWindow {
             ||finished>Long.MAX_VALUE-QUIET_MS-WAKE_WINDOW_MS||firstAttempts<0||firstAttempts>21||firstFailure==null||firstFailure.isEmpty()||firstFailure.length()>120)return null;
         return new LiveRecoveryWindow(finished+QUIET_MS,firstAttempts,firstFailure);
     }
+    // Prefer an observed transport failure only when the acquisition did
+    // not obtain a complete recording and had no more specific read error.
+    // In particular a cancelled risk read carries its endpoint name in the UI
+    // reason, so comparing just the display string loses its typed cause.
+    public static boolean shouldPreferTransportFailure(String reason,boolean captured,
+            ClosedPairPolicy.Reason publicRiskFailure){
+        if(captured)return false;
+        if(publicRiskFailure!=null)return publicRiskFailure==ClosedPairPolicy.Reason.CANCELLED;
+        return "实时连接或证据未就绪".equals(reason)||"九频道或心跳未确认".equals(reason)
+            ||"实时会话中断或采集超时".equals(reason)||"读取已取消".equals(reason)
+            ||"初始实时会话已失效".equals(reason);
+    }
     // A stale callback, rate limit, depleted quota, or cancellation consumes
     // this one-shot opportunity without network activity; no polling/requeue.
     public synchronized boolean take(long now,boolean active,long rateWait,long quotaWait){

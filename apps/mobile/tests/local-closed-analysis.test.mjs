@@ -157,6 +157,10 @@ test("one-shot recovery is foreground-only and restarts the complete evidence fl
   assert.match(pane,/plan.take\(now,active&&lastAcquisitionStart\(\)==expectedStart,rateWait\(now\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(now\)\)/);
   assert.match(pane,/if\(!retry\)\{[\s\S]*?return;[\s\S]*?poll\(true,plan\)/);
   assert.match(pane,/volumeCause=observer.volumeRegression\(\)/);
+  assert.match(pane,/ClosedPairPolicy.Reason publicRiskFailure=null/);
+  assert.match(pane,/if\(input.reason!=null\)\{\s*publicRiskFailure=input.reason;/);
+  assert.match(pane,/timing!=null&&LiveRecoveryWindow.shouldPreferTransportFailure\(liveReason,\s*livePacket!=null,publicRiskFailure\)/);
+  assert.match(plan,/if\(publicRiskFailure!=null\)return publicRiskFailure==ClosedPairPolicy.Reason.CANCELLED/);
   assert.match(pane,/rateWait\(finishedElapsed\)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining\(finishedElapsed\)==0L/);
   assert.match(pane,/LiveRecoveryWindow.plan\(previous!=null,!selectedRisk.isEmpty\(\),\s*volumeCause,captured!=null/);
   assert.match(pane,/new PublicObservationSocket\(\)/);

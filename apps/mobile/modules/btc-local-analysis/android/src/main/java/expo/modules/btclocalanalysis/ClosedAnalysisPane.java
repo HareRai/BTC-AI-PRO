@@ -476,6 +476,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 String stage="初始前检（未读 REST）";
                 ClosedPairPolicy sampler=null;
                 boolean volumeCause=false;
+                ClosedPairPolicy.Reason publicRiskFailure=null;
                 JSONObject riskInputs=new JSONObject();
                 try {
                     ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
@@ -520,6 +521,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             for(String name:PublicRiskReader.INPUTS){
                                 ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,PublicRiskReader::read,()->id==generation&&transport.readyForReads());
                                 if(input.reason!=null){
+                                    publicRiskFailure=input.reason;
                                     if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT){
                                         pauseAfterRateLimit(SystemClock.elapsedRealtime(),input.cooldownMs);
                                         liveReason=input.rateLabel(name);
@@ -580,9 +582,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         String timing=observer.timingFailure();
                         // Preserve more-specific REST rate limits, quotas and
                         // other actual failures rather than overwrite them.
-                        if(timing!=null&&livePacket==null&&(liveReason.equals("实时连接或证据未就绪")
-                            ||liveReason.equals("九频道或心跳未确认")||liveReason.equals("实时会话中断或采集超时")
-                            ||liveReason.equals("读取已取消")||liveReason.equals("初始实时会话已失效"))){
+                        if(timing!=null&&LiveRecoveryWindow.shouldPreferTransportFailure(liveReason,
+                            livePacket!=null,publicRiskFailure)){
                             liveReason=timing;volumeCause=observer.volumeRegression();
                         }
                         observer.close();

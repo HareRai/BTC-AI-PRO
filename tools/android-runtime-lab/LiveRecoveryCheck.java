@@ -36,6 +36,39 @@ public final class LiveRecoveryCheck {
         check(LiveRecoveryWindow.plan(false,false,true,false,-1,19,FAILURE)==null,"bad monotonic");
         check(LiveRecoveryWindow.plan(false,false,true,false,Long.MAX_VALUE,19,FAILURE)==null,"saturated monotonic");
         check(plan(-1)==null&&plan(22)==null,"unexpected count rejected");
+        // Risk cancellation used to display "endpoint · 读取已取消", which
+        // the native finalizer did not recognize as a transport cancellation.
+        // Exercise each actual risk-reader position and its typed cause.
+        for(String meta:new String[]{"contracts","premiumIndex","fundingRate"}){
+            Clock riskClock=new Clock();FormingVolumeStop riskStop=new FormingVolumeStop();
+            ClosedPairPolicy riskSampler=new ClosedPairPolicy(riskClock,95000L);
+            int[] reads={0};
+            var stopped=riskSampler.readOne(meta,(p,e)->{
+                reads[0]++;
+                long b=Math.floorDiv(riskClock.wall(),3600000L)*3600000L;
+                riskStop.observe("1h",b,"10",riskClock.wall(),665);
+                riskStop.observe("1h",b,"9",riskClock.wall(),666);
+                return 1;
+            },()->riskStop.failure()==null);
+            check(stopped.reason==ClosedPairPolicy.Reason.CANCELLED&&stopped.pages.isEmpty()&&reads[0]==1,"in-flight "+meta+" discarded");
+            String named=meta+" · "+stopped.reason.label;
+            check(!LiveRecoveryWindow.shouldPreferTransportFailure(named,false,null),"named failure without typed evidence not inferred");
+            check(LiveRecoveryWindow.shouldPreferTransportFailure(named,false,stopped.reason),"typed "+meta+" cancellation recognizes transport cause");
+            String cause=riskStop.failure();
+            check(LiveRecoveryWindow.plan(false,false,true,false,riskClock.elapsed(),reads[0],cause)!=null,"one-shot recovery allowed for known cause");
+            check(!LiveRecoveryWindow.shouldPreferTransportFailure(named,true,stopped.reason),"complete evidence cannot be replaced");
+            for(ClosedPairPolicy.Reason error:ClosedPairPolicy.Reason.values()){
+                if(error!=ClosedPairPolicy.Reason.CANCELLED)
+                    check(!LiveRecoveryWindow.shouldPreferTransportFailure(meta+" · "+error.label,false,error),"specific "+meta+" "+error+" preserved");
+            }
+            check(riskSampler.readOne("next",(p,e)->++reads[0],()->riskStop.failure()==null).pages.isEmpty()&&reads[0]==1,"no further request after regression");
+        }
+        for(String fallback:new String[]{"实时连接或证据未就绪","九频道或心跳未确认","实时会话中断或采集超时","读取已取消","初始实时会话已失效"}){
+            check(LiveRecoveryWindow.shouldPreferTransportFailure(fallback,false,null),"original fallback retained");
+            check(!LiveRecoveryWindow.shouldPreferTransportFailure(fallback,true,null),"captured fallback unchanged");
+            check(!LiveRecoveryWindow.shouldPreferTransportFailure(fallback,false,ClosedPairPolicy.Reason.RATE_LIMIT),"typed limit outranks fallback text");
+        }
+        check(!LiveRecoveryWindow.shouldPreferTransportFailure("独立回放拒绝",false,null),"specific original parser failure preserved");
         // Integrate the original sampler, fail the first session after its
         // 7th request, and verify no further request until a clean full attempt.
         Clock clock=new Clock();FormingVolumeStop invalid=new FormingVolumeStop();
