@@ -19,11 +19,19 @@ public final class FormingVolumeStopCheck {
             check(g.failure()==null,p+" equality");checks++;
             g.observe(p,b,"10.0001",t,667);
             check(g.failure()==null,p+" increase");checks++;
+            check(g.regression()==null,p+" healthy stream exposes no failure receipt");checks++;
             g.observe(p,b,"9.99",t,668);
             check(g.failure()!=null&&g.failure().contains(p)&&g.failure().contains("668"),p+" regression");checks++;
             String first=g.failure();
+            FormingVolumeStop.Regression evidence=g.regression();
+            String receipt=evidence.receipt();
+            check(receipt.equals("BTC-USDT/"+p+" 开盘T="+b
+                +"\n前帧 #667 接收ms="+t+" v=10.0001"
+                +"\n异常帧 #668 接收ms="+t+" v=9.99"),p+" exact public-field diagnostic");checks++;
             g.observe(p,b,"20",t,669);
             check(g.failure().equals(first),p+" no later recovery");checks++;
+            check(g.regression()==evidence&&g.regression().receipt().equals(receipt),p+" immutable first evidence");checks++;
+            check(new FormingVolumeStop().regression()==null,p+" no leakage to a fresh lifetime");checks++;
             FormingVolumeStop fresh=new FormingVolumeStop();
             fresh.observe(p,b,"10",t,665);
             fresh.observe(p,b,"0",b+STEPS.get(p),666);
@@ -39,9 +47,24 @@ public final class FormingVolumeStopCheck {
             malformed.observe(p,b+STEPS.get(p),"0",t,666);
             malformed.observe("ETH",b,"0",t,666);
             check(malformed.failure()==null,p+" fail-only hint defers malformed rows to original parser");checks++;
+            check(malformed.regression()==null,p+" no fabricated diagnostic from malformed rows");checks++;
             malformed.observe(p,b,"9",t,667);
             check(malformed.failure()!=null,p+" malformed never overwrites prior");checks++;
+            check(malformed.regression().receipt().contains("前帧 #665 接收ms="+t+" v=10"),p+" previous valid value retained");checks++;
         }
+        long minute=boundary("1m",AT);
+        FormingVolumeStop precise=new FormingVolumeStop();
+        String big="1."+"9".repeat(126),small="1."+"8".repeat(126);
+        precise.observe("1m",minute,big,minute+1,100);
+        precise.observe("1m",minute,small,minute+2,100);
+        String exact=precise.regression().receipt();
+        check(exact.contains("前帧 #100 接收ms="+(minute+1)+" v="+big)&&
+            exact.contains("异常帧 #100 接收ms="+(minute+2)+" v="+small),"full precision with repeat frame number");checks++;
+        check(exact.length()<450,"diagnostic bounded, no raw payload");checks++;
+        FormingVolumeStop scientific=new FormingVolumeStop();
+        scientific.observe("1m",minute,"+1.00E+1",minute+1,1);
+        scientific.observe("1m",minute,"9.00",minute+2,2);
+        check(scientific.regression().receipt().contains("v=10.0")&&scientific.regression().receipt().contains("v=9.00"),"canonical exact decimal, no raw untrusted text");checks++;
         FormingVolumeStop fail=new FormingVolumeStop();
         final long[] elapsed={0};
         ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){public long wall(){return AT+elapsed[0];}public long elapsed(){return elapsed[0];}public void sleep(long d){elapsed[0]+=d;}};

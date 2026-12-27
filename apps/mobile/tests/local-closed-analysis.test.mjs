@@ -214,3 +214,24 @@ test("new diagnostic run clears old WebView evidence and rejects delayed old cal
   assert.equal(calls.length,1);
   assert.equal(w.liveDiagnosticReceipt(7),null);
 });
+
+
+test("volume failure receipt comes from bounded native fields, survives one-shot UI, never reaches the strategy bridge",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const guard=read(base+"FormingVolumeStop.java"), socket=read(base+"PublicObservationSocket.java"), plan=read(base+"LiveRecoveryWindow.java"), pane=read(base+"ClosedAnalysisPane.java");
+  assert.match(guard,/regression=new Regression\(period,old,current\);/);
+  assert.match(guard,/if\(failure!=null\|\|period==null\)return/);
+  assert.match(guard,/previous.volume.toString\(\)/);
+  assert.match(guard,/current.volume.toString\(\)/);
+  assert.match(socket,/synchronized FormingVolumeStop.Regression volumeRegressionReceipt\(\)\{return formingVolumeStop.regression\(\);\}/);
+  assert.match(pane,/observer.close\(\);\s*String timing=observer.timingFailure\(\)/);
+  assert.match(pane,/final FormingVolumeStop.Regression regression=observer==null\?null:observer.volumeRegressionReceipt\(\)/);
+  assert.match(plan,/final FormingVolumeStop.Regression firstRegression/);
+  assert.match(pane,/String diagnostic=pendingRecovery.firstDiagnostic\(\);\s*cancelPendingRecovery/);
+  assert.match(pane,/previous==null\?"":previous.firstDiagnostic\(\)/);
+  assert.match(pane,/regression==null\?"":.*regression.receipt\(\)/);
+  assert.match(pane,/status.setText\(\(planned!=null[\s\S]*?\+diagnostic\);\s*web.evaluateJavascript/);
+  assert.match(pane,/\+receipt\+extra\+diagnostic\)/);
+  assert.doesNotMatch(pane,/JSONObject.quote\((?:diagnostic|regression|previous.firstDiagnostic|plan.firstDiagnostic)/);
+  assert.doesNotMatch(pane,/put\("(?:diagnostic|regression|firstRegression)"/);
+});

@@ -95,7 +95,14 @@ public final class LiveRecoveryCheck {
         check(calls[0]==7&&first.attempts()==7&&old.snapshot(sid,clock.wall(),clock.elapsed())==null,"old recording irrevocably gone");
         var denied=first.readOne("contracts",(p,e)->++calls[0],()->invalid.failure()==null);
         check(denied.pages.isEmpty()&&calls[0]==7,"no residual calls");
-        long finished=clock.elapsed();var next=LiveRecoveryWindow.plan(false,false,true,false,finished,7,FAILURE);
+        long finished=clock.elapsed();var next=LiveRecoveryWindow.plan(false,false,true,false,finished,7,FAILURE,invalid.regression());
+        String firstReceipt=next.firstDiagnostic();
+        check(next.firstRegression==invalid.regression()&&firstReceipt.contains("v=10")&&firstReceipt.contains("v=9"),"first diagnostic retained independently from invalid buffer");
+        check(plan(0).firstDiagnostic().isEmpty(),"absent diagnostic never invented");
+        check(LiveRecoveryWindow.plan(true,false,true,false,finished,7,FAILURE,invalid.regression())==null,"diagnostic never admits a third attempt");
+        check(LiveRecoveryWindow.plan(false,true,true,false,finished,7,FAILURE,invalid.regression())==null,"diagnostic never bypasses private-profile block");
+        check(LiveRecoveryWindow.plan(false,false,false,false,finished,7,FAILURE,invalid.regression())==null,"diagnostic never replaces typed cause");
+        check(LiveRecoveryWindow.plan(false,false,true,true,finished,7,FAILURE,invalid.regression())==null,"diagnostic never bypasses captured guard");
         clock.sleep(LiveRecoveryWindow.QUIET_MS);
         check(next.take(clock.elapsed(),true,0,0)&&calls[0]==7,"five minutes zero new requests");
         check(ClosedPairPolicy.awaitLiveWindow(clock,()->true),"original safe boundary");
@@ -104,6 +111,7 @@ public final class LiveRecoveryCheck {
         LiveFrameBuffer fresh=new LiveFrameBuffer();long newId=fresh.begin(clock.wall(),clock.elapsed());
         check(fresh.snapshot(newId,clock.wall(),clock.elapsed()).frames.isEmpty(),"new object and empty buffer");
         FormingVolumeStop clean=new FormingVolumeStop();
+        check(clean.regression()==null&&next.firstDiagnostic().equals(firstReceipt),"new session is independent, old receipt display only");
         for(int i=0;i<periods.length;i++){
             if(i==7)for(String meta:new String[]{"contracts","premiumIndex","fundingRate"}){
                 var r=second.readOne(meta,(p,e)->{check(clock.elapsed()-prior[0]>=3500L,"same metadata spacing");prior[0]=clock.elapsed();return ++calls[0];},()->clean.failure()==null);
@@ -116,6 +124,7 @@ public final class LiveRecoveryCheck {
         }
         check(second.attempts()==19&&calls[0]==26&&clock.elapsed()-newStart<95000L,"full clean 19 new calls, unchanged 95s");
         check(!next.take(clock.elapsed(),true,0,0),"no further attempt");
+        check(next.firstDiagnostic().equals(firstReceipt)&&clean.regression()==null,"previous receipt remains display-only after second completion");
         System.out.println("One-shot recovery policy: "+checks+" synthetic assertions passed; all original sampling checks retained.");
     }
 }

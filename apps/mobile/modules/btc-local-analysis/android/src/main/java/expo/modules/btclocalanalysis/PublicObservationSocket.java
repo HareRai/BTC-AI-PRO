@@ -88,6 +88,7 @@ final class PublicObservationSocket implements AutoCloseable {
         return ready;
     }
     synchronized boolean volumeRegression(){return formingVolumeStop.failure()!=null;}
+    synchronized FormingVolumeStop.Regression volumeRegressionReceipt(){return formingVolumeStop.regression();}
     synchronized String timingFailure(){
         String early=formingVolumeStop.failure();
         return early!=null?early:preReadGate==null?null:preReadGate.failure();

@@ -19,12 +19,30 @@ public final class FormingVolumeStop {
         }
     }
     private static final class Sample {
-        final long open;final BigDecimal volume;
-        Sample(long open,BigDecimal volume){this.open=open;this.volume=volume;}
+        final long open,received;final int frame;final BigDecimal volume;
+        Sample(long open,BigDecimal volume,long received,int frame){
+            this.open=open;this.volume=volume;this.received=received;this.frame=frame;
+        }
+    }
+    /** Immutable, bounded public-field diagnostic, not accepted market evidence.
+     * The receive timestamps and frame numbers are local observations, not an
+     * upstream sequence or a proof of why the volume decreased.
+     */
+    public static final class Regression {
+        private final String period;private final Sample previous,current;
+        private Regression(String period,Sample previous,Sample current){
+            this.period=period;this.previous=previous;this.current=current;
+        }
+        public String receipt(){
+            return "BTC-USDT/"+period+" 开盘T="+current.open
+                +"\n前帧 #"+previous.frame+" 接收ms="+previous.received+" v="+previous.volume.toString()
+                +"\n异常帧 #"+current.frame+" 接收ms="+current.received+" v="+current.volume.toString();
+        }
     }
     private final Map<String,Sample> previous=new HashMap<>();
-    private String failure;
+    private String failure;private Regression regression;
     public String failure(){return failure;}
+    public Regression regression(){return regression;}
     public void observe(String period,long open,String volume,long received,int frame){
         if(failure!=null||period==null)return;
         long step=step(period);
@@ -38,10 +56,12 @@ public final class FormingVolumeStop {
         long exponent=(long)v.precision()-v.scale()-1L;
         if(v.signum()<0||exponent < -30 || exponent > 30)return;
         Sample old=previous.get(period);
+        Sample current=new Sample(open,v,received,frame);
         if(old!=null&&old.open==open&&v.compareTo(old.volume)<0){
+            regression=new Regression(period,old,current);
             failure="第 "+frame+" 条WebSocket消息提前阻断 · "+period+" 同一未收盘K线成交量倒退";
             return;
         }
-        previous.put(period,new Sample(open,v));
+        previous.put(period,current);
     }
 }

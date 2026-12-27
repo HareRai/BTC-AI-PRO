@@ -10,15 +10,27 @@ public final class LiveRecoveryWindow {
     public final long notBefore;
     public final int firstAttempts;
     public final String firstFailure;
+    public final FormingVolumeStop.Regression firstRegression;
     private boolean consumed;
-    private LiveRecoveryWindow(long notBefore,int firstAttempts,String firstFailure){
+    private LiveRecoveryWindow(long notBefore,int firstAttempts,String firstFailure,
+            FormingVolumeStop.Regression firstRegression){
         this.notBefore=notBefore;this.firstAttempts=firstAttempts;this.firstFailure=firstFailure;
+        this.firstRegression=firstRegression;
     }
     public static LiveRecoveryWindow plan(boolean alreadyRetried,boolean privateProfile,
             boolean knownVolumeCause,boolean captured,long finished,int firstAttempts,String firstFailure){
+        return plan(alreadyRetried,privateProfile,knownVolumeCause,captured,finished,firstAttempts,firstFailure,null);
+    }
+    public static LiveRecoveryWindow plan(boolean alreadyRetried,boolean privateProfile,
+            boolean knownVolumeCause,boolean captured,long finished,int firstAttempts,String firstFailure,
+            FormingVolumeStop.Regression firstRegression){
         if(alreadyRetried||privateProfile||!knownVolumeCause||captured||finished<0
             ||finished>Long.MAX_VALUE-QUIET_MS-WAKE_WINDOW_MS||firstAttempts<0||firstAttempts>21||firstFailure==null||firstFailure.isEmpty()||firstFailure.length()>120)return null;
-        return new LiveRecoveryWindow(finished+QUIET_MS,firstAttempts,firstFailure);
+        return new LiveRecoveryWindow(finished+QUIET_MS,firstAttempts,firstFailure,firstRegression);
+    }
+    // Display only. Carries no socket, raw frame, risk input or ready value.
+    public String firstDiagnostic(){
+        return firstRegression==null?"":"\n第1轮成交量证据（本机接收）\n"+firstRegression.receipt();
     }
     // Prefer an observed transport failure only when the acquisition did
     // not obtain a complete recording and had no more specific read error.

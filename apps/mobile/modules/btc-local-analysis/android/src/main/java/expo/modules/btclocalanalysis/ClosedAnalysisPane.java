@@ -120,8 +120,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
         liveRefresh.setEnabled(false);
         liveRefresh.setOnClickListener(v -> {
             if(pendingRecovery!=null){
+                String diagnostic=pendingRecovery.firstDiagnostic();
                 cancelPendingRecovery();enable(ready);
-                status.setText("已取消自动复核；上次异常仍有效，不发布策略。");
+                status.setText("已取消自动复核；上次异常仍有效，不发布策略。"+diagnostic);
             }else poll(true);
         });
         storageCheck=new Button(context);
@@ -300,9 +301,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
     // receipt is shown above the scrollable WebView even after the old
     // observation expires, and explicitly identified as historical evidence.
     private void showLiveReceipt(int id,int run,long at,String stage,int attempts,
-            LiveRecoveryWindow planned,LiveRecoveryWindow previous){
+            LiveRecoveryWindow planned,LiveRecoveryWindow previous,FormingVolumeStop.Regression regression){
         if(id!=generation||run!=job||web==null)return;
-        status.setText(planned!=null?"成交量异常已阻断；前台静候5分钟后最多独立复核一次，可取消。":"实时核验结束，正在显示本次采集结果（不发布）。");
+        // Native receipt is available even if the WebView callback is lost.
+        // It uses only typed public fields captured before invalidation.
+        final String diagnostic=(previous==null?"":previous.firstDiagnostic())
+            +(regression==null?"":"\n本轮成交量证据（本机接收）\n"+regression.receipt());
+        status.setText((planned!=null?"成交量异常已阻断；前台静候5分钟后最多独立复核一次，可取消。":"实时核验结束，正在显示本次采集结果（不发布）。")+diagnostic);
         web.evaluateJavascript("window.liveDiagnosticReceipt?.("+run+")",raw->{
             if(id!=generation||run!=job||web==null||getWindowVisibility()!=VISIBLE)return;
             // A cancelled or already-started recovery must not be overwritten
@@ -320,7 +325,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             String build=getContext().getPackageName();
             String extra=planned!=null?"\n成交量倒退已阻断；前台静候至少5分钟且等到安全收盘窗口后，最多重新完整采集一次。离开页面或点击取消即停止。":
                 previous!=null?"\n第2次独立采集；第1次因成交量倒退阻断（读取尝试 "+previous.firstAttempts+"）："+previous.firstFailure+"；未复用旧行情。":"";
-            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra);
+            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic);
         });
     }
     private String jsResult(int id,String expression,long until) throws InterruptedException {
@@ -436,7 +441,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             cancelPendingRecovery();
             if(!active)return;
             if(!retry){
-                enable(ready);status.setText("自动复核未启动：冷却、限额或等待状态不满足；未发请求。上次："+plan.firstFailure+"；不发布策略。");return;
+                enable(ready);status.setText("自动复核未启动：冷却、限额或等待状态不满足；未发请求。上次："+plan.firstFailure+"；不发布策略。"+plan.firstDiagnostic());return;
             }
             // Normal claim, window, ACK/prefix and original full validation.
             // No carried socket, pages, metadata, quote or risk profile.
@@ -451,11 +456,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(!ready||pool==null||pendingRecovery!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         long quotaWait=ClosedPairPolicy.PUBLIC_QUOTA.remaining(clickedAt);
         if(quotaWait>0){
-            status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。"+(previous!=null?" 上次："+previous.firstFailure:""));return;
+            status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。"+(previous!=null?" 上次："+previous.firstFailure+previous.firstDiagnostic():""));return;
         }
         if(!claim(clickedAt)){
             long wait=rateWait(clickedAt);
-            status.setText((wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。")+(previous!=null?" 上次："+previous.firstFailure:""));
+            status.setText((wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。")+(previous!=null?" 上次："+previous.firstFailure+previous.firstDiagnostic():""));
             return;
         }
         final int id=generation, run=++job;
@@ -579,6 +584,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 catch(Exception e){liveReason="实时证据读取异常";}
                 finally {
                     if(observer!=null){
+                        observer.close();
                         String timing=observer.timingFailure();
                         // Preserve more-specific REST rate limits, quotas and
                         // other actual failures rather than overwrite them.
@@ -586,8 +592,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             livePacket!=null,publicRiskFailure)){
                             liveReason=timing;volumeCause=observer.volumeRegression();
                         }
-                        observer.close();
                     }
+                    final FormingVolumeStop.Regression regression=observer==null?null:observer.volumeRegressionReceipt();
                     liveSocket=null;
                     final long expectedStart=lastAcquisitionStart();
                     OWNER.set(false);
@@ -597,7 +603,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
                     final long finishedElapsed=SystemClock.elapsedRealtime();
                     final LiveRecoveryWindow recovery=live&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
-                        ?LiveRecoveryWindow.plan(previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason):null;
+                        ?LiveRecoveryWindow.plan(previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason,regression):null;
                     ui.post(()->{
                         if(id!=generation||run!=job||web==null)return;
                         enable(ready);
@@ -609,7 +615,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // Ask the renderer for this run's bounded terminal receipt.
                         // Queue before closed-feed rendering expiry can clear the web panel.
                         if(live&&recovery!=null&&run==job&&getWindowVisibility()==VISIBLE&&isAttachedToWindow())armRecovery(id,run,recovery,expectedStart);
-                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous);
+                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression);
                         if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
                             if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
                         else if(!live){send("window.cancelClosedFeed?.()");
