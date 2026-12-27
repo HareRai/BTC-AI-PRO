@@ -42,10 +42,21 @@ def page(period, limit, end):
     return dict(requested=requested,received=received,end=end,rows=obj["data"])
 
 from closed_feed import confirmed_period
+
+def minute_wait_ms(wall):
+    phase=wall%60000
+    if phase<2000:return 2000-phase
+    # Reserve two bounded transfers and avoid selecting the minute during
+    # the inter-request pacing delay. Both actual reads still share one end.
+    if 60000-phase<=24000:return 62000-phase
+    return 0
+
 if sys.argv[1:]==["--self-test"]:
     packet,pairs=f.make(f.BASE,1)
     assert all(confirmed_period(p,pairs[p],packet["wall"]) for p in f.market.STEPS)
-    print("Original eight-period synthetic closed-pair verification passed; no network.")
+    for phase,expected in [(0,2000),(1999,1),(2000,0),(35999,0),(36000,26000),(59999,2001)]:
+        assert minute_wait_ms(phase)==expected
+    print("Original eight-period synthetic closed-pair and six minute-window checks passed; no network.")
     sys.exit(0)
 out=pathlib.Path(sys.argv[1]);out.mkdir(exist_ok=False)
 now=lambda:time.time_ns()//1000000
@@ -59,7 +70,7 @@ starts=[];pairs={};records={};last=None;page_times=[];previous_requested=None;pr
 result=dict(mode="independent public eight-period closed-only network diagnostic",history_confirmed=False,live_ready=False,publish=False,connect_timeout_ms=8000,accepted_response_limit_ms=10000,transport="curl diagnostic (not Android)")
 try:
     for period in reversed(tuple(f.market.STEPS)):
-        anchor=f.archive.boundary(period,now())
+        anchor=None
         pair=[]
         for i in range(2):
             if starts:time.sleep(max(0,3500-(mono()-starts[-1]))/1000)
@@ -72,7 +83,16 @@ try:
                 if remaining<=0:break
                 if mono()+remaining+11000>=deadline:raise RuntimeError("deadline")
                 time.sleep(min(50,remaining)/1000)
+            if i==0 and period=="1m":
+                while True:
+                    wait=minute_wait_ms(now())
+                    if not wait:break
+                    if mono()+wait+22000>=deadline:raise RuntimeError("minute safe window exceeds deadline")
+                    time.sleep(wait/1000)
             if mono()+11000>=deadline:raise RuntimeError("deadline")
+            if abs((now()-start)-(mono()-elapsed))>500:raise RuntimeError("clock")
+            # First anchor only after all pacing and safe-window delay.
+            if i==0:anchor=f.archive.boundary(period,now())
             if f.archive.boundary(period,now())!=anchor:raise RuntimeError("crossed boundary before request")
             starts.append(mono());last=period;p=page(period,500,anchor)
             page_times.append(dict(period=period,requested=p["requested"],received=p["received"]))
