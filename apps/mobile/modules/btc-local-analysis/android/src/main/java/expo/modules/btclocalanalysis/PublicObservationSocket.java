@@ -147,11 +147,20 @@ final class PublicObservationSocket implements AutoCloseable {
             } catch(Exception ignored){ /* original parser will reject invalid evidence */ }
         }
     }
-    LiveFrameBuffer.Snapshot snapshot(long expected) {
+    synchronized LiveFrameBuffer.Snapshot snapshot(long expected) {
         if(expected==0 || expected!=currentSession() || !readyForReads())return null;
         LiveFrameBuffer.Snapshot value=buffer.snapshot(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
         if(value==null)close();
         return value;
+    }
+    // record() uses the same lock. Previously a new trade could arrive after
+    // freshTradeHint() succeeded but before snapshot(), changing the evidence
+    // to a future quote. Check the exact snapshot time and hint atomically.
+    private synchronized LiveFrameBuffer.Snapshot freshSnapshot(long expected,long minuteEnd,long deadline) {
+        if(expected==0||expected!=currentSession()||!readyForReads())return null;
+        long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        if(LiveFrameBuffer.freshWaitSlice(wall,elapsed,deadline,minuteEnd)<=0)return null;
+        return buffer.snapshotIfFresh(expected,wall,elapsed,latestTradeHint);
     }
     LiveFrameBuffer.Snapshot awaitFreshCapture(long expected,long minuteEnd,long deadline,
             BooleanSupplier active)throws InterruptedException{
@@ -160,8 +169,9 @@ final class PublicObservationSocket implements AutoCloseable {
         // retiming or new price source. If a valid timing hint never appears,
         // freeze real evidence for the replay's exact failure diagnostic.
         while(active.getAsBoolean()&&expected!=0&&expected==currentSession()){
+            LiveFrameBuffer.Snapshot fresh=freshSnapshot(expected,minuteEnd,until);
+            if(fresh!=null)return active.getAsBoolean()&&fresh.elapsed<deadline?fresh:null;
             long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-            if(LiveFrameBuffer.freshTradeHint(wall,latestTradeHint))break;
             long wait=LiveFrameBuffer.freshWaitSlice(wall,elapsed,until,minuteEnd);
             if(wait<=0)break;
             Thread.sleep(wait);

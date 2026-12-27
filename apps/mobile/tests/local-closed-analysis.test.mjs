@@ -235,3 +235,18 @@ test("volume failure receipt comes from bounded native fields, survives one-shot
   assert.doesNotMatch(pane,/JSONObject.quote\((?:diagnostic|regression|previous.firstDiagnostic|plan.firstDiagnostic)/);
   assert.doesNotMatch(pane,/put\("(?:diagnostic|regression|firstRegression)"/);
 });
+
+test("quote hint and immutable evidence snapshot use the same socket record lock",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const observer=read(base+"PublicObservationSocket.java"), buffer=read(base+"LiveFrameBuffer.java");
+  assert.match(observer,/private synchronized void record\(WebSocket ws,String raw\)/);
+  assert.match(observer,/private synchronized LiveFrameBuffer.Snapshot freshSnapshot\(/);
+  assert.match(observer,/long wall=System.currentTimeMillis\(\),elapsed=SystemClock.elapsedRealtime\(\);\s*if\(LiveFrameBuffer.freshWaitSlice\(wall,elapsed,deadline,minuteEnd\)<=0\)return null;\s*return buffer.snapshotIfFresh\(expected,wall,elapsed,latestTradeHint\)/);
+  assert.match(observer,/LiveFrameBuffer.Snapshot fresh=freshSnapshot\(expected,minuteEnd,until\);\s*if\(fresh!=null\)return active.getAsBoolean\(\)&&fresh.elapsed<deadline\?fresh:null/);
+  assert.doesNotMatch(observer,/if\(LiveFrameBuffer.freshTradeHint\(wall,latestTradeHint\)\)break/);
+  assert.match(buffer,/if\(!freshTradeHint\(wall,tradeTime\)\)return null;\s*return snapshot\(id,wall,elapsed\)/);
+  assert.match(buffer,/tradeTime>0&&tradeTime<=wall&&wall-tradeTime<=10000L/);
+  // No bypass: a bounded diagnostic fallback still returns raw evidence to
+  // the strict independent replay rather than claiming the hint is admission.
+  assert.match(observer,/LiveFrameBuffer.Snapshot result=snapshot\(expected\);\s*return result!=null&&result.elapsed<deadline\?result:null/);
+});

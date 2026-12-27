@@ -1,0 +1,44 @@
+{
+  "seconds": 91.21,
+  "acks": [
+    "BTC-USDT@kline_15m",
+    "BTC-USDT@kline_1d",
+    "BTC-USDT@kline_1h",
+    "BTC-USDT@kline_1m",
+    "BTC-USDT@kline_1w",
+    "BTC-USDT@kline_30m",
+    "BTC-USDT@kline_4h",
+    "BTC-USDT@kline_5m",
+    "BTC-USDT@trade"
+  ],
+  "counts": {
+    "BTC-USDT@trade": 543,
+    "BTC-USDT@kline_1w": 231,
+    "BTC-USDT@kline_1m": 233,
+    "BTC-USDT@kline_15m": 230,
+    "BTC-USDT@kline_4h": 231,
+    "BTC-USDT@kline_1d": 230,
+    "BTC-USDT@kline_30m": 231,
+    "BTC-USDT@kline_1h": 231,
+    "Ping": 17,
+    "BTC-USDT@kline_5m": 181
+  },
+  "drops": [
+    {
+      "period": "BTC-USDT@kline_1m",
+      "T": 1798374960000,
+      "old": "0.7016",
+      "new": "0.7014",
+      "old_received": 1798374979383,
+      "received": 1798374979726
+    }
+  ],
+  "early": [],
+  "trade_ahead_count": 0,
+  "trade_ahead_examples": [],
+  "trade_age_range": [
+    97,
+    139
+  ],
+  "error": null
+}

@@ -56,6 +56,13 @@ public final class LiveFrameBuffer {
         lastElapsed=elapsed;bytes+=size;frames.add(new Frame(wall,elapsed,raw));
         return true;
     }
+    // Called under the observation socket's record lock; the hint and all
+    // buffered frames belong to the same capture, with one actual wall time.
+    // A failed hint does not change the evidence or relax replay validation.
+    public synchronized Snapshot snapshotIfFresh(long id,long wall,long elapsed,long tradeTime) {
+        if(!freshTradeHint(wall,tradeTime))return null;
+        return snapshot(id,wall,elapsed);
+    }
     public synchronized Snapshot snapshot(long id,long wall,long elapsed) {
         if(id!=session || !active)return null;
         if(!sane(wall,elapsed)){clear();return null;}
