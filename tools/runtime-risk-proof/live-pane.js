@@ -123,6 +123,10 @@ window.finishNativeRehearsal=(id,state)=>{
 };
 const previousBegin=window.beginClosedFeed;
 window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;prefixEvidence=undefined;prefixReceipt=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
+window.markClosedRecovery=id=>{
+  if(activeFeed?.id!==id)return;
+  livePanel.textContent="实时准入未通过；仅进行独立收盘历史复核，不发布策略。";
+};
 const previousCancel=window.cancelClosedFeed;
 window.cancelClosedFeed=()=>{
   previousCancel();

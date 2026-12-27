@@ -50,6 +50,38 @@ def confirmed_period(period, pair, cutoff):
     return [("confirmed", json.dumps(r, allow_nan=False), second["received"]) for r in after]
 
 
+def verify_closed_recovery(recovery, pairs, records, at):
+    """Read-only fallback: verify exact closed 1m, never a live-ready result."""
+    if not isinstance(recovery, dict) or set(recovery) != {"open", "priorReceipt", "start"}:
+        raise Invalid("历史复核坐标异常")
+    opening, prior, start = (recovery[k] for k in ("open", "priorReceipt", "start"))
+    if (any(type(x) is not int for x in (opening, prior, start, at))
+        or opening < 1500000000000 or opening % STEPS["1m"]
+        or not opening <= prior < opening + STEPS["1m"]
+        or start < prior + 300000 or not 0 <= at - start <= 95000
+        or set(pairs) != set(STEPS) or set(records) != set(STEPS)):
+        raise Invalid("历史复核时间或周期异常")
+    previous_requested, previous_received = start - 3500, start - 1
+    for period in reversed(tuple(STEPS)):
+        if not records[period] or not isinstance(pairs[period], list) or len(pairs[period]) != 2:
+            raise Invalid("历史复核未取得八周期独立双读")
+        if (any(type(page["requested"]) is not int or page["requested"] < start
+                for page in pairs[period])
+            or pairs[period][1]["requested"] - pairs[period][0]["requested"] < 3500):
+            raise Invalid("历史复核读取早于新会话或间隔异常")
+        for page in pairs[period]:
+            requested, received = page["requested"], page["received"]
+            if (type(received) is not int or requested - previous_requested < 3500
+                or requested <= previous_received or not requested <= received <= at):
+                raise Invalid("历史复核全局读取时序异常")
+            previous_requested, previous_received = requested, received
+    found = [json.loads(row[1]) for row in records["1m"] if json.loads(row[1])["time"] == opening]
+    if (len(found) != 1 or found[0]["closed"] is not True
+        or found[0]["end"] != opening + STEPS["1m"] or found[0]["requested"] < start):
+        raise Invalid("受影响1m未获得已收盘双次确认")
+    return {"affected_open": opening, "confirmed": True, "live_ready": False, "publish": False}
+
+
 def analyze(payload):
     at, pairs = payload["at"], payload["periods"]
     if type(at) is not int or at < 1_500_000_000_000 or not isinstance(pairs, dict):
@@ -69,6 +101,7 @@ def analyze(payload):
             if reason == "缺少双次观察" and isinstance(hint, str) and hint in READ_FAILURES:
                 reason += " · " + hint
             reasons[period] = reason
+    recovered = verify_closed_recovery(payload["recovery"], pairs, records, at) if "recovery" in payload else None
     previous = svc.capture
     try:
         svc.capture = lambda *_: (at, at, records)
@@ -110,4 +143,5 @@ def analyze(payload):
         }
     return {"source": SOURCE, "as_of": at, "expires": boundary("1m", at) + STEPS["1m"],
             "periods": result, "assessment": assessment, "gate": gate,
-            "strategy": "未开放", "publish": False}
+            "strategy": "未开放", "publish": False, **({"recovery": recovered} if recovered is not None else {})}
+

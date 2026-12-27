@@ -323,7 +323,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             }catch(Exception ignored){}
             String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date(at));
             String build=getContext().getPackageName();
-            String extra=planned!=null?"\n成交量倒退已阻断；前台静候至少5分钟且等到安全收盘窗口后，最多重新完整采集一次。离开页面或点击取消即停止。":
+            String extra=planned!=null?(planned.historicalOnly()?"\n1m成交量倒退已隔离；前台静候至少5分钟且等到安全收盘窗口，仅重新读取已收盘历史一次，实时准入仍阻断。离开页面或取消即停止。":"\n成交量倒退已阻断；前台静候至少5分钟且等到安全收盘窗口后，最多重新完整采集一次。离开页面或点击取消即停止。"):
                 previous!=null?"\n第2次独立采集；第1次因成交量倒退阻断（读取尝试 "+previous.firstAttempts+"）："+previous.firstFailure+"；未复用旧行情。":"";
             status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic);
         });
@@ -437,7 +437,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             if(pendingRecovery!=plan)return;
             long now=SystemClock.elapsedRealtime();
             boolean active=id==generation&&run==job&&ready&&web!=null&&getWindowVisibility()==VISIBLE&&isAttachedToWindow()&&riskDraft.isEmpty();
-            boolean retry=plan.take(now,active&&lastAcquisitionStart()==expectedStart,rateWait(now),ClosedPairPolicy.PUBLIC_QUOTA.remaining(now));
+            boolean retry=plan.take(now,active&&lastAcquisitionStart()==expectedStart&&(!plan.historicalOnly()||plan.historyWallAllowed(System.currentTimeMillis())),rateWait(now),ClosedPairPolicy.PUBLIC_QUOTA.remaining(now));
             cancelPendingRecovery();
             if(!active)return;
             if(!retry){
@@ -446,7 +446,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             // Normal claim, window, ACK/prefix and original full validation.
             // No carried socket, pages, metadata, quote or risk profile.
             enable(ready); // if the normal claim refuses, leave controls usable
-            poll(true,plan);
+            poll(!plan.historicalOnly(),plan);
         },delay);
     }
     private void poll(boolean live){poll(live,null);}
@@ -465,12 +465,14 @@ public final class ClosedAnalysisPane extends LinearLayout {
         }
         final int id=generation, run=++job;
         final String selectedRisk=riskDraft;
+        final boolean historicalRecovery=previous!=null&&previous.historicalOnly()&&!live;
         final boolean hold=live&&!selectedRisk.isEmpty();
         enable(false);
-        long waiting=live?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
+        long waiting=live||historicalRecovery?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
         status.setText(live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约53秒起）。");
         send("window.beginClosedFeed?.("+run+")");
         if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+")");
+        if(historicalRecovery)send("window.markClosedRecovery?.("+run+")");
         try{
             pool.execute(()->{
                 boolean complete=false;
@@ -483,16 +485,22 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 boolean volumeCause=false;
                 ClosedPairPolicy.Reason publicRiskFailure=null;
                 JSONObject riskInputs=new JSONObject();
+                long recoveryStartWall=0L;
                 try {
                     ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
                         public long wall(){return System.currentTimeMillis();}
                         public long elapsed(){return SystemClock.elapsedRealtime();}
                         public void sleep(long duration) throws InterruptedException {Thread.sleep(duration);}
                     };
-                    if(live&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
+                    if((live||historicalRecovery)&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
                         liveReason="等待收盘边界时任务取消或时钟异常";return;
                     }
-                    final long start=live?clock.elapsed():clickedAt;
+                    final long start=live||historicalRecovery?clock.elapsed():clickedAt;
+                    if(historicalRecovery){
+                        recoveryStartWall=clock.wall();
+                        if(!selectedRisk.isEmpty()||!previous.historyWallAllowed(recoveryStartWall))return;
+                        markAcquisitionStart(start);
+                    }
                     if(live){
                         markAcquisitionStart(start);
                         ui.post(()->{if(id==generation)status.setText("正在连接策略行情九频道，随后核对八周期。");});
@@ -602,6 +610,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     final long at=System.currentTimeMillis();
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
                     final long finishedElapsed=SystemClock.elapsedRealtime();
+                    final long newHistoryStart=recoveryStartWall;
                     final LiveRecoveryWindow recovery=live&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
                         ?LiveRecoveryWindow.plan(previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason,regression):null;
                     ui.post(()->{
@@ -616,10 +625,20 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // Queue before closed-feed rendering expiry can clear the web panel.
                         if(live&&recovery!=null&&run==job&&getWindowVisibility()==VISIBLE&&isAttachedToWindow())armRecovery(id,run,recovery,expectedStart);
                         if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression);
-                        if(finished){send("window.finishClosedFeed?.("+run+","+at+")");
-                            if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");}
+                        if(finished){
+                            if(historicalRecovery){
+                                // Pass only time coordinates, never rejected OHLCV or old pages.
+                                String evidence="{\"open\":"+previous.firstRegression.affectedMinuteOpen()
+                                    +",\"priorReceipt\":"+previous.firstRegression.receivedWall()+",\"start\":"+newHistoryStart+"}";
+                                send("window.finishClosedFeed?.("+run+","+at+","+JSONObject.quote(evidence)+")");
+                                status.setText("独立历史收盘复核已结束，请看下方核验结论。实时准入仍未通过，不发布策略。"+previous.firstDiagnostic());
+                            }else{
+                                send("window.finishClosedFeed?.("+run+","+at+")");
+                                if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");
+                            }
+                        }
                         else if(!live){send("window.cancelClosedFeed?.()");
-                            status.setText("读取已中断，请重试。");}
+                            status.setText(historicalRecovery?"独立历史收盘复核未完成；实时准入仍阻断，不发布策略。"+previous.firstDiagnostic():"读取已中断，请重试。");}
                     });
                 }
             });

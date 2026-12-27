@@ -28,6 +28,15 @@ public final class LiveRecoveryWindow {
             ||finished>Long.MAX_VALUE-QUIET_MS-WAKE_WINDOW_MS||firstAttempts<0||firstAttempts>21||firstFailure==null||firstFailure.isEmpty()||firstFailure.length()>120)return null;
         return new LiveRecoveryWindow(finished+QUIET_MS,firstAttempts,firstFailure,firstRegression);
     }
+    // For the independently researched 1m case, the sole automatic attempt
+    // is a fresh closed-history read, never a second live admission claim.
+    // Other periods retain their existing, strict one-shot live diagnostic.
+    public boolean historicalOnly(){return firstRegression!=null&&firstRegression.affectedMinuteOpen()>0L;}
+    public boolean historyWallAllowed(long wall){
+        if(!historicalOnly())return false;
+        long open=firstRegression.affectedMinuteOpen(),received=firstRegression.receivedWall();
+        return received>=open&&received-open<60000L&&wall>=received&&wall-received>=QUIET_MS;
+    }
     // Display only. Carries no socket, raw frame, risk input or ready value.
     public String firstDiagnostic(){
         return firstRegression==null?"":"\n第1轮成交量证据（本机接收）\n"+firstRegression.receipt();

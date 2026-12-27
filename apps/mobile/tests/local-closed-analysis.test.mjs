@@ -154,8 +154,8 @@ test("one-shot recovery is foreground-only and restarts the complete evidence fl
   assert.match(pane,/generation\+\+;cancelPendingRecovery\(\);closeLive\(\)/);
   assert.match(pane,/if\(pendingRecovery!=plan\)return/);
   assert.match(pane,/id==generation&&run==job&&ready&&web!=null&&getWindowVisibility\(\)==VISIBLE&&isAttachedToWindow\(\)&&riskDraft.isEmpty\(\)/);
-  assert.match(pane,/plan.take\(now,active&&lastAcquisitionStart\(\)==expectedStart,rateWait\(now\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(now\)\)/);
-  assert.match(pane,/if\(!retry\)\{[\s\S]*?return;[\s\S]*?poll\(true,plan\)/);
+  assert.match(pane,/plan.take\(now,active&&lastAcquisitionStart\(\)==expectedStart&&\(!plan.historicalOnly\(\)\|\|plan.historyWallAllowed\(System.currentTimeMillis\(\)\)\),rateWait\(now\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(now\)\)/);
+  assert.match(pane,/if\(!retry\)\{[\s\S]*?return;[\s\S]*?poll\(!plan.historicalOnly\(\),plan\)/);
   assert.match(pane,/volumeCause=observer.volumeRegression\(\)/);
   assert.match(pane,/ClosedPairPolicy.Reason publicRiskFailure=null/);
   assert.match(pane,/if\(input.reason!=null\)\{\s*publicRiskFailure=input.reason;/);
@@ -249,4 +249,63 @@ test("quote hint and immutable evidence snapshot use the same socket record lock
   // No bypass: a bounded diagnostic fallback still returns raw evidence to
   // the strict independent replay rather than claiming the hint is admission.
   assert.match(observer,/LiveFrameBuffer.Snapshot result=snapshot\(expected\);\s*return result!=null&&result.elapsed<deadline\?result:null/);
+});
+
+test("1m automatic recovery has a separate historical-only lane and original strategy remains blocked",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), plan=read(base+"LiveRecoveryWindow.java");
+  const lab=read("../../../tools/android-runtime-lab/assets/lab.js"), py=read("../../../tools/android-runtime-lab/assets/closed_feed.py"), live=read("../../../tools/runtime-risk-proof/live-pane.js");
+  assert.match(plan,/firstRegression!=null&&firstRegression.affectedMinuteOpen\(\)>0L/);
+  assert.match(plan,/wall-received>=QUIET_MS/);
+  assert.match(pane,/poll\(!plan.historicalOnly\(\),plan\)/);
+  assert.match(pane,/historicalRecovery=previous!=null&&previous.historicalOnly\(\)&&!live/);
+  assert.match(pane,/if\(historicalRecovery\)send\("window.markClosedRecovery/);
+  assert.match(pane,/if\(!selectedRisk.isEmpty\(\)\|\|!previous.historyWallAllowed\(recoveryStartWall\)\)return/);
+  assert.match(pane,/if\(live\)\{\s*markAcquisitionStart\(start\)/);
+  assert.match(pane,/仅进行|实时准入仍未通过/);
+  assert.match(live,/window.markClosedRecovery=id=>\{\s*if\(activeFeed\?\.id!==id\)return;\s*livePanel.textContent="实时准入未通过/);
+  assert.match(lab,/if\(recoveryText!==undefined\)payload.recovery=JSON.parse\(recoveryText\)/);
+  assert.match(lab,/result.recovery\?\.confirmed!==true \|\| result.recovery\?\.live_ready!==false/);
+  assert.match(lab,/独立历史复核通过（受影响1m已收盘双读；实时准入仍未通过）/);
+  assert.match(py,/verify_closed_recovery\(payload\["recovery"\], pairs, records, at\)/);
+  assert.match(py,/"confirmed": True, "live_ready": False, "publish": False/);
+});
+
+test("history renderer cannot turn partial recovery or tampered output into live readiness",async()=>{
+  const {runInNewContext}=await import("node:vm");
+  const closed={textContent:""},strategy={textContent:""},live={textContent:""},risk={textContent:""};
+  const panels={"#closed-feed":closed,"#strategy-observation":strategy,"#live-diagnostic":live,"#risk-shadow":risk};
+  const globals=new Map(),payloads=[];
+  let response={publish:false,source:"BingX REST",expires:1800000060000,as_of:1800000000000,
+    periods:{"1m":{ready:true,trend:1,size:499}},gate:null,
+    assessment:Array.from({length:6},(_,i)=>({name:"策略"+i,sides:[{side:1,state:"拒绝",reason:"模拟"}]})),
+    recovery:{confirmed:true,live_ready:false,publish:false,affected_open:1798374960000}};
+  const pythonStub={globals:{set:(k,v)=>globals.set(k,v),delete:k=>globals.delete(k)},runPython:()=>{
+    payloads.push(JSON.parse(globals.get("_feed_text")));return JSON.stringify(response);
+  }};
+  const ctx={window:{},document:{querySelector:k=>panels[k]},clearTimeout:()=>{},setTimeout:()=>0,
+    Date:class extends Date {static now(){return 1800000000000}},JSON,Number,Set,Math,String,Uint8Array,atob,TextDecoder,pythonStub};
+  const src=read("../../../tools/android-runtime-lab/assets/lab.js").split("const status = document.querySelector")[0];
+  runInNewContext(src+"\npythonRuntime=pythonStub;",ctx);
+  runInNewContext(read("../../../tools/runtime-risk-proof/live-pane.js"),ctx);
+  const w=ctx.window,meta=JSON.stringify({open:1798374960000,priorReceipt:1798374979726,start:1800000000000});
+  w.beginClosedFeed(1);w.markClosedRecovery(1);
+  assert.match(live.textContent,/实时准入未通过/);
+  w.pushClosedFeed(1,"1m","[]","");
+  w.finishClosedFeed(1,1800000000000,meta);
+  assert.match(closed.textContent,/独立历史复核通过.*实时准入仍未通过/);
+  assert.match(strategy.textContent,/未开放策略单/);
+  assert.equal(payloads[0].recovery.open,1798374960000);
+  assert.match(live.textContent,/实时准入未通过/);
+  for(const change of [{confirmed:false},{live_ready:true},{publish:true},{affected_open:1}]){
+    response.recovery={confirmed:true,live_ready:false,publish:false,affected_open:1798374960000,...change};
+    w.beginClosedFeed(2);w.markClosedRecovery(2);w.finishClosedFeed(2,1800000000000,meta);
+    assert.match(closed.textContent,/独立历史复核未通过/);
+    assert.match(live.textContent,/实时准入未通过/);
+  }
+  response.recovery={confirmed:true,live_ready:false,publish:false,affected_open:1798374960000};
+  w.beginClosedFeed(3);w.markClosedRecovery(3);w.beginClosedFeed(4);
+  w.finishClosedFeed(3,1800000000000,meta);
+  assert.doesNotMatch(closed.textContent,/复核通过/);
+  assert.doesNotMatch(live.textContent,/准入通过/);
 });

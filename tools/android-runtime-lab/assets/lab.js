@@ -19,22 +19,27 @@ window.pushClosedFeed = (id,period,packet,failure) => {
   try { activeFeed.periods[period]=JSON.parse(packet); } catch { activeFeed.periods[period]=[]; }
   if(typeof failure==="string")activeFeed.failures[period]=failure;
 };
-window.finishClosedFeed = (id,at) => {
+window.finishClosedFeed = (id,at,recoveryText) => {
   if (activeFeed?.id!==id) return;
   if (!pythonRuntime) { closed.textContent="本地引擎尚未就绪，请稍后重试。"; return; }
   try {
-    pythonRuntime.globals.set("_feed_text",JSON.stringify({at,periods:activeFeed.periods,failures:activeFeed.failures}));
+    const payload={at,periods:activeFeed.periods,failures:activeFeed.failures};
+    if(recoveryText!==undefined)payload.recovery=JSON.parse(recoveryText);
+    pythonRuntime.globals.set("_feed_text",JSON.stringify(payload));
     const result=JSON.parse(pythonRuntime.runPython(
       "json.dumps(analyze(json.loads(_feed_text)),ensure_ascii=False,allow_nan=False)"
     ));
     if (result.publish !== false || result.source !== "BingX REST" || result.expires <= Date.now())
       throw Error("freshness or source");
+    if(recoveryText!==undefined && (result.recovery?.confirmed!==true || result.recovery?.live_ready!==false
+       || result.recovery?.publish!==false || result.recovery.affected_open!==payload.recovery.open))
+      throw Error("closed recovery unconfirmed");
     const line = ([period, row]) => {
       if (!row.ready) return `${period}：不可用 · ${row.reason}`;
       const d = row.trend === 1 ? "偏多" : row.trend === -1 ? "偏空" : "中性";
       return `${period}：${d} · ${row.size} 根收盘 K 线`;
     };
-    closed.textContent="BingX 公开收盘 K 线 · "+new Date(result.as_of).toLocaleTimeString("zh-CN")+
+    closed.textContent=(recoveryText!==undefined?"独立历史复核通过（受影响1m已收盘双读；实时准入仍未通过）\n":"")+"BingX 公开收盘 K 线 · "+new Date(result.as_of).toLocaleTimeString("zh-CN")+
       "\n"+Object.entries(result.periods).map(line).join("\n")+"\n仅分析，策略发布未开放。";
     if (!Array.isArray(result.assessment) || result.assessment.length !== 6) throw Error("incomplete assessment");
     const failed = Object.entries(result.periods).filter(([,row])=>!row.ready);
@@ -47,7 +52,7 @@ window.finishClosedFeed = (id,at) => {
     strategy.textContent="观望：未开放策略单。\n"+root+"\n"+details.join("\n");
     expiry=setTimeout(window.cancelClosedFeed, Math.max(0,result.expires-Date.now()));
   } catch {
-    closed.textContent="收盘边界变化或校验失败，未显示结果。";
+    closed.textContent=recoveryText!==undefined?"独立历史复核未通过；实时准入仍阻断。":"收盘边界变化或校验失败，未显示结果。";
     strategy.textContent="观望：行情校验失败。";
   } finally {
     pythonRuntime.globals.delete("_feed_text");

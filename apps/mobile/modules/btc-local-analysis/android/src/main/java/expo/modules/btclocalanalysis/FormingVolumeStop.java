@@ -33,6 +33,8 @@ public final class FormingVolumeStop {
         private Regression(String period,Sample previous,Sample current){
             this.period=period;this.previous=previous;this.current=current;
         }
+        public long affectedMinuteOpen(){return "1m".equals(period)?current.open:0L;}
+        public long receivedWall(){return current.received;}
         public String receipt(){
             return "BTC-USDT/"+period+" 开盘T="+current.open
                 +"\n前帧 #"+previous.frame+" 接收ms="+previous.received+" v="+previous.volume.toString()
