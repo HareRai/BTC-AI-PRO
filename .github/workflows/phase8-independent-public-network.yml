@@ -20,5 +20,5 @@ jobs:
           persist-credentials: false
       - name: Original closed-pair offline checks
         run: python3 tools/runtime-risk-proof/independent_network_probe.py --self-test
-      - name: Bounded public network diagnostic with minute safe window (not live readiness)
+      - name: Independent repeat after Android timing change (not live readiness)
         run: python3 tools/runtime-risk-proof/independent_network_probe.py "${RUNNER_TEMP}/btc-public-network"

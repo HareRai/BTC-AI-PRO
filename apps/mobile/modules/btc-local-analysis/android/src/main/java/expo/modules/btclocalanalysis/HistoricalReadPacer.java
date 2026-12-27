@@ -36,6 +36,25 @@ public final class HistoricalReadPacer {
             catch(InterruptedException e){Thread.currentThread().interrupt();throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.CANCELLED);}
         }
     }
+    // Historical only: reserve two bounded responses and never anchor a
+    // minute pair near its rollover. Waiting does not consume request quota.
+    public static long minuteWindowDelay(long wall){
+        long phase=Math.floorMod(wall,60000L);
+        if(phase<2000L)return 2000L-phase;
+        return 60000L-phase<=24000L?62000L-phase:0L;
+    }
+    public void beforeMinutePair(BooleanSupplier active)throws ClosedPairPolicy.Failure {
+        while(true){
+            beforeRead(active);
+            check(active);
+            long wait=minuteWindowDelay(clock.wall());
+            if(deadline-clock.elapsed()<=wait+22000L)
+                throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.DEADLINE);
+            if(wait==0L)return;
+            try{clock.sleep(Math.min(50L,wait));}
+            catch(InterruptedException e){Thread.currentThread().interrupt();throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.CANCELLED);}
+        }
+    }
     public void afterRead(long requested,long received,BooleanSupplier active) throws ClosedPairPolicy.Failure {
         check(active);
         if(requested<startWall||received<requested||received>clock.wall()||

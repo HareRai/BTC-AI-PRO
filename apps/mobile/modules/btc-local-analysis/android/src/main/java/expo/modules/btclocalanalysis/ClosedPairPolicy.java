@@ -213,10 +213,18 @@ public final class ClosedPairPolicy {
     }
 
     public <T> Result<T> read(String period,long step,long offset,Reader<T> reader,BooleanSupplier active) throws InterruptedException {
+        return readPair(period,step,offset,reader,active,null);
+    }
+    /** Independent public history fallback only; no replacement pair or live signal. */
+    public <T> Result<T> readHistoricalMinute(Reader<T> reader,BooleanSupplier active,HistoricalReadPacer pacer)throws InterruptedException {
+        if(pacer==null)throw new IllegalArgumentException("history pacer required");
+        return readPair("1m",60000L,0L,reader,active,pacer);
+    }
+    private <T> Result<T> readPair(String period,long step,long offset,Reader<T> reader,BooleanSupplier active,HistoricalReadPacer historyMinute) throws InterruptedException {
         int requests=0;
         // Only the minute interval gets one replacement pair. Other intervals
         // retain the existing two-read behavior; no retry on 429 or invalid data.
-        final int maxPairs="1m".equals(period)?2:1;
+        final int maxPairs=historyMinute==null&&"1m".equals(period)?2:1;
         for(int attempt=0;attempt<maxPairs;attempt++){
             Reason reason=availability(active);
             if(reason!=null)return new Result<>(Collections.emptyList(),reason,requests);
@@ -229,6 +237,15 @@ public final class ClosedPairPolicy {
                 if(started)clock.sleep(Math.max(0,REQUEST_GAP_MS-(clock.elapsed()-lastStarted)));
                 reason=availability(active);
                 if(reason!=null)break;
+                if(page==0&&historyMinute!=null){
+                    // Anchor only after monotonic pacing, actual wall pacing,
+                    // and a safe minute window. No cross-boundary reuse.
+                    try{historyMinute.beforeMinutePair(active);}
+                    catch(Failure failure){reason=failure.reason;lastFailure=failure;break;}
+                    reason=availability(active);
+                    if(reason!=null)break;
+                    end=boundary(clock.wall(),step,offset);
+                }
                 if(boundary(clock.wall(),step,offset)!=end){reason=Reason.BOUNDARY;break;}
                 lastStarted=clock.elapsed();started=true;requests++;attempts++;
                 try {

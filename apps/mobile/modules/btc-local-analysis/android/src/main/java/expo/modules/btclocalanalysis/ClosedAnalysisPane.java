@@ -559,8 +559,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         JSONArray pair=new JSONArray();
                         ClosedPairPolicy.Reason reason=stopped;
                         if(reason==null){
-                            ClosedPairPolicy.Result<JSONObject> read=sampler.read(period,step,offset,
-                                candleReader,()->id==generation&&(!live||transport.readyForReads()));
+                            ClosedPairPolicy.Result<JSONObject> read=historicalRecovery&&"1m".equals(period)
+                                ?sampler.readHistoricalMinute(candleReader,()->id==generation,historyPacer)
+                                :sampler.read(period,step,offset,candleReader,()->id==generation&&(!live||transport.readyForReads()));
                             reason=read.reason;
                             if(reason==ClosedPairPolicy.Reason.CANCELLED)return;
                             if(reason==ClosedPairPolicy.Reason.RATE_LIMIT){
@@ -571,7 +572,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 stopped=reason;
                                 if(live){liveReason=read.rateLabel(period);return;}
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
-                            if((live||historicalRecovery)&&reason!=null){liveReason=reason.label;return;}
+                            if((live||historicalRecovery)&&reason!=null){liveReason=historicalRecovery?period+" · "+reason.label:reason.label;return;}
                             for(JSONObject row:read.pages)pair.put(row);
                             if(live&&"1m".equals(period)&&reason==null&&read.pages.size()==2)
                                 minuteEnd=read.pages.get(0).getLong("end");
@@ -647,7 +648,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             }
                         }
                         else if(!live){send("window.cancelClosedFeed?.()");
-                            status.setText(historicalRecovery?"独立历史收盘复核未完成；实时准入仍阻断，不发布策略。"+previous.firstDiagnostic():"读取已中断，请重试。");}
+                            status.setText(historicalRecovery?"独立历史收盘复核未完成；实时准入仍阻断，不发布策略。"+reason+"。"+previous.firstDiagnostic():"读取已中断，请重试。");}
                     });
                 }
             });

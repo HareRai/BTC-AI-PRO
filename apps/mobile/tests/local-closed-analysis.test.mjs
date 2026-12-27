@@ -315,9 +315,21 @@ test("historical recovery waits for actual wall receipts without changing live s
   const pane=read(base+"ClosedAnalysisPane.java"), guard=read(base+"HistoricalReadPacer.java"), sampler=read(base+"ClosedPairPolicy.java");
   assert.match(pane,/historicalRecovery\s*\?new HistoricalReadPacer\(clock,start\+ClosedPairPolicy.LIVE_BUDGET_MS\):null/);
   assert.match(pane,/historyPacer.beforeRead\(\(\)->id==generation\);\s*JSONObject row=ClosedBarReader.readCandles\(period,end\);\s*if\(historyPacer!=null\)historyPacer.afterRead/);
-  assert.match(pane,/if\(\(live\|\|historicalRecovery\)&&reason!=null\)\{liveReason=reason.label;return;\}/);
+  assert.match(pane,/if\(\(live\|\|historicalRecovery\)&&reason!=null\)\{liveReason=historicalRecovery\?period\+" · "\+reason.label:reason.label;return;\}/);
   assert.match(guard,/REQUEST_GAP_MS-\(wall-previousRequested\),1L-\(wall-previousReceived\)/);
   assert.match(guard,/requested-previousRequested<ClosedPairPolicy.REQUEST_GAP_MS\|\|requested<=previousReceived/);
   assert.match(guard,/Math.abs\(\(wall-startWall\)-\(now-startElapsed\)\)>500L/);
   assert.match(sampler,/REQUEST_GAP_MS=3500L/);
+});
+
+test("only independent historical 1m uses safe window, original live gate stays strict",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), guard=read(base+"HistoricalReadPacer.java"), sampler=read(base+"ClosedPairPolicy.java");
+  assert.match(pane,/historicalRecovery&&"1m"\.equals\(period\)\s*\?sampler\.readHistoricalMinute\(candleReader,\(\)->id==generation,historyPacer\)\s*:sampler\.read\(period,step,offset/);
+  assert.match(sampler,/return readPair\(period,step,offset,reader,active,null\)/);
+  assert.match(sampler,/historyMinute==null&&"1m"\.equals\(period\)\?2:1/);
+  assert.match(sampler,/if\(page==0&&historyMinute!=null\)\{[\s\S]*?historyMinute\.beforeMinutePair\(active\);[\s\S]*?end=boundary\(clock.wall\(\),step,offset\)/);
+  assert.match(guard,/60000L-phase<=24000L\?62000L-phase:0L/);
+  assert.match(guard,/deadline-clock.elapsed\(\)<=wait\+22000L/);
+  assert.match(pane,/独立历史收盘复核未完成；实时准入仍阻断，不发布策略。.*\+reason/);
 });
