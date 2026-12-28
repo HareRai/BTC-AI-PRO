@@ -68,7 +68,23 @@ jobs:
           "$ADB" version
           "$EMULATOR" -version
           "$EMULATOR" -accel-check
-          echo no | "$AVDMANAGER" create avd -n btc-preview-upgrade-retry -k 'system-images;android-35;google_apis;x86_64' --force
+          # Older Java avdmanager and newer emulator can otherwise resolve
+          # different Android home directories on a hosted image.
+          export HOME="$RUNNER_TEMP/btc-emulator-home"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_name=btc-preview-upgrade-retry
+          avd_dir="$ANDROID_AVD_HOME/$avd_name.avd"
+          printf 'no\n' | JAVA_TOOL_OPTIONS="-Duser.home=$HOME" "$AVDMANAGER" create avd -n "$avd_name" -p "$avd_dir" -k 'system-images;android-35;google_apis;x86_64' --force
+          test -s "$avd_dir/config.ini"
+          # Use a known explicit AVD pointer if the old CLI wrote elsewhere.
+          if [ ! -s "$ANDROID_AVD_HOME/$avd_name.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/%s.avd\ntarget=android-35\n' "$avd_dir" "$avd_name" > "$ANDROID_AVD_HOME/$avd_name.ini"
+          fi
+          "$EMULATOR" -list-avds | tee "$RUNNER_TEMP/avd-list.txt"
+          grep -Fxq "$avd_name" "$RUNNER_TEMP/avd-list.txt"
           "$ADB" start-server
           "$EMULATOR" -avd btc-preview-upgrade-retry -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emu=$!
@@ -94,5 +110,6 @@ jobs:
             ${{ runner.temp }}/upgrade-evidence/
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/qemu-ldd.txt
+            ${{ runner.temp }}/avd-list.txt
           if-no-files-found: warn
           retention-days: 7
