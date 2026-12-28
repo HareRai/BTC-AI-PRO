@@ -879,8 +879,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         (bracketMode?"\n"+bracketText:"");
                     final long finishedElapsed=SystemClock.elapsedRealtime();
                     final long newHistoryStart=recoveryStartWall;
-                    final LiveRecoveryWindow recovery=live&&!bracketMode&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
-                        ?LiveRecoveryWindow.plan(previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason,regression):null;
+                    // A bracket can be interrupted before 19/19 reads by a real
+                    // forming-volume regression. Discard that capture; permit just
+                    // the existing one-shot independent 1m closed-history route.
+                    // No second WS/clock-bracket, old pages, real-ready or strategy.
+                    final LiveRecoveryWindow recovery=live&&id==generation&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
+                        ?LiveRecoveryWindow.planForMode(bracketMode,previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason,regression):null;
                     ui.post(()->{
                         if(id!=generation||run!=job||web==null)return;
                         if(bracketReader!=null&&bracketProbe==bracketReader)bracketProbe=null;

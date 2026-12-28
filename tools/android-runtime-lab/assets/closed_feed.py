@@ -110,7 +110,8 @@ def analyze(payload):
         svc.capture = previous
     # This is REST-only closed-bar observation, not a live WS collector snapshot.
     # Do not relabel the original engine's historical mode or call live publication.
-    gate = check_frames(view, at, STRATEGY, "历史观察", "历史", svc.DEFAULT.version)
+    gate = ("独立历史复核仅观察；实时准入仍阻断" if recovered is not None
+            else check_frames(view, at, STRATEGY, "历史观察", "历史", svc.DEFAULT.version))
     trace = {}
     found = [] if gate else detect(view, STRATEGY, trace)
     assessment = []
@@ -141,6 +142,8 @@ def analyze(payload):
             "rsi": indicator.get("rsi") if ready else None,
             "reason": None if ready else reasons.get(period, "指标数据不足"),
         }
+    if recovered is not None and (set(result) != set(STEPS) or not all(r["ready"] for r in result.values())):
+        raise Invalid("独立历史复核未取得八周期有效观察")
     return {"source": SOURCE, "as_of": at, "expires": boundary("1m", at) + STEPS["1m"],
             "periods": result, "assessment": assessment, "gate": gate,
             "strategy": "未开放", "publish": False, **({"recovery": recovered} if recovered is not None else {})}

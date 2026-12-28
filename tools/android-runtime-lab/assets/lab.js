@@ -34,12 +34,28 @@ window.finishClosedFeed = (id,at,recoveryText) => {
     if(recoveryText!==undefined && (result.recovery?.confirmed!==true || result.recovery?.live_ready!==false
        || result.recovery?.publish!==false || result.recovery.affected_open!==payload.recovery.open))
       throw Error("closed recovery unconfirmed");
+    if(recoveryText!==undefined){
+      // Independent frozen archive only. Require every period and do not show
+      // strategy candidates, reuse a WS value, or claim a fresh live result.
+      const keys=["1m","5m","15m","30m","1h","4h","1d","1w"];
+      if(!result.periods||Object.keys(result.periods).length!==8||!keys.every(k=>{
+        const r=result.periods[k];
+        return r?.ready===true&&Number.isSafeInteger(r.size)&&r.size>=200&&r.size<=500
+          &&Number.isSafeInteger(r.close_time)&&r.close_time<=result.as_of&&[-1,0,1].includes(r.trend);
+      })||result.strategy!=="未开放")throw Error("incomplete frozen history");
+      closed.textContent="独立历史复核通过（受影响1m已收盘双读；实时准入仍未通过）\n本次冻结快照，非实时 · "
+        +new Date(result.as_of).toLocaleTimeString("zh-CN")+"\n"+keys.map(k=>{
+          const r=result.periods[k];return k+"："+(r.trend===1?"偏多":r.trend===-1?"偏空":"中性")+" · "+r.size+" 根已收盘K线";
+        }).join("\n")+"\n八周期独立双读；未使用被拒绝WS行情值。";
+      strategy.textContent="观望：实时行情仍阻断，未评估策略，未开放策略单。";
+      return;
+    }
     const line = ([period, row]) => {
       if (!row.ready) return `${period}：不可用 · ${row.reason}`;
       const d = row.trend === 1 ? "偏多" : row.trend === -1 ? "偏空" : "中性";
       return `${period}：${d} · ${row.size} 根收盘 K 线`;
     };
-    closed.textContent=(recoveryText!==undefined?"独立历史复核通过（受影响1m已收盘双读；实时准入仍未通过）\n":"")+"BingX 公开收盘 K 线 · "+new Date(result.as_of).toLocaleTimeString("zh-CN")+
+    closed.textContent="BingX 公开收盘 K 线 · "+new Date(result.as_of).toLocaleTimeString("zh-CN")+
       "\n"+Object.entries(result.periods).map(line).join("\n")+"\n仅分析，策略发布未开放。";
     if (!Array.isArray(result.assessment) || result.assessment.length !== 6) throw Error("incomplete assessment");
     const failed = Object.entries(result.periods).filter(([,row])=>!row.ready);

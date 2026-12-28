@@ -28,6 +28,16 @@ public final class LiveRecoveryWindow {
             ||finished>Long.MAX_VALUE-QUIET_MS-WAKE_WINDOW_MS||firstAttempts<0||firstAttempts>21||firstFailure==null||firstFailure.isEmpty()||firstFailure.length()>120)return null;
         return new LiveRecoveryWindow(finished+QUIET_MS,firstAttempts,firstFailure,firstRegression);
     }
+    /** Full clock diagnostics may recover only independently verified 1m
+     * history, never start a second WS/live or clock-bracket attempt. */
+    public static LiveRecoveryWindow planForMode(boolean bracketMode,boolean alreadyRetried,
+            boolean privateProfile,boolean knownVolumeCause,boolean captured,long finished,
+            int firstAttempts,String firstFailure,FormingVolumeStop.Regression regression){
+        LiveRecoveryWindow candidate=plan(alreadyRetried,privateProfile,knownVolumeCause,captured,
+            finished,firstAttempts,firstFailure,regression);
+        if(candidate==null)return null;
+        return !bracketMode||candidate.historicalOnly()?candidate:null;
+    }
     // For the independently researched 1m case, the sole automatic attempt
     // is a fresh closed-history read, never a second live admission claim.
     // Other periods retain their existing, strict one-shot live diagnostic.

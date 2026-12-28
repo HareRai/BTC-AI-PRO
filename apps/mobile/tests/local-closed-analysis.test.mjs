@@ -163,7 +163,7 @@ test("one-shot recovery is foreground-only and restarts the complete evidence fl
   assert.match(pane,/timing!=null&&LiveRecoveryWindow.shouldPreferTransportFailure\(liveReason,\s*livePacket!=null,publicRiskFailure\)/);
   assert.match(plan,/if\(publicRiskFailure!=null\)return publicRiskFailure==ClosedPairPolicy.Reason.CANCELLED/);
   assert.match(pane,/rateWait\(finishedElapsed\)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining\(finishedElapsed\)==0L/);
-  assert.match(pane,/LiveRecoveryWindow.plan\(previous!=null,!selectedRisk.isEmpty\(\),\s*volumeCause,captured!=null/);
+  assert.match(pane,/LiveRecoveryWindow.planForMode\(bracketMode,previous!=null,!selectedRisk.isEmpty\(\),\s*volumeCause,captured!=null/);
   assert.match(pane,/new PublicObservationSocket\(\)/);
   assert.match(pane,/sampler=new ClosedPairPolicy\(clock,start\+ClosedPairPolicy.LIVE_BUDGET_MS\)/);
   assert.match(pane,/final int id=generation, run=\+\+job/);
@@ -278,7 +278,7 @@ test("history renderer cannot turn partial recovery or tampered output into live
   const panels={"#closed-feed":closed,"#strategy-observation":strategy,"#live-diagnostic":live,"#risk-shadow":risk};
   const globals=new Map(),payloads=[];
   let response={publish:false,source:"BingX REST",expires:1800000060000,as_of:1800000000000,
-    periods:{"1m":{ready:true,trend:1,size:499}},gate:null,
+    periods:Object.fromEntries(["1m","5m","15m","30m","1h","4h","1d","1w"].map(k=>[k,{ready:true,trend:1,size:499,close_time:1799999940000}])),gate:null,strategy:"未开放",
     assessment:Array.from({length:6},(_,i)=>({name:"策略"+i,sides:[{side:1,state:"拒绝",reason:"模拟"}]})),
     recovery:{confirmed:true,live_ready:false,publish:false,affected_open:1798374960000}};
   const pythonStub={globals:{set:(k,v)=>globals.set(k,v),delete:k=>globals.delete(k)},runPython:()=>{
@@ -305,6 +305,13 @@ test("history renderer cannot turn partial recovery or tampered output into live
     assert.match(live.textContent,/实时准入未通过/);
   }
   response.recovery={confirmed:true,live_ready:false,publish:false,affected_open:1798374960000};
+  const originalPeriods=structuredClone(response.periods);
+  for(const mutate of [p=>delete p["5m"],p=>p["1m"].ready=false,p=>p["1d"].close_time=1800000000001,p=>p["1h"].size=199,p=>p["1w"].trend=99]){
+    response.periods=structuredClone(originalPeriods);mutate(response.periods);
+    w.beginClosedFeed(5);w.markClosedRecovery(5);w.finishClosedFeed(5,1800000000000,meta);
+    assert.match(closed.textContent,/独立历史复核未通过/);
+  }
+  response.periods=originalPeriods;
   w.beginClosedFeed(3);w.markClosedRecovery(3);w.beginClosedFeed(4);
   w.finishClosedFeed(3,1800000000000,meta);
   assert.doesNotMatch(closed.textContent,/复核通过/);
@@ -408,7 +415,8 @@ test("complete time bracket is opt-in, bound to real socket generation and read-
   assert.match(pane,/final String originalCapture=encode\(snapshot,riskInputs\)/);
   assert.match(pane,/BracketMarketClockNote.describe\(proof,snapshot,restTimingEntries\)/);
   assert.match(pane,/if\(bracketMode\)showLiveReceipt\(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming,false\)/);
-  assert.match(pane,/final LiveRecoveryWindow recovery=live&&!bracketMode/);
+  assert.match(pane,/final LiveRecoveryWindow recovery=live&&id==generation&&rateWait/);
+  assert.match(read(base+"LiveRecoveryWindow.java"),/return !bracketMode\|\|candidate.historicalOnly\(\)\?candidate:null/);
   assert.match(pane,/generation\+\+;cancelBracketProbe\(\);closeLive\(\)/);
   assert.match(pane,/private void closeLive\(\)\{cancelBracketProbe\(\);PublicObservationSocket q=liveSocket;if\(q!=null\)q.close\(\);\}/);
   assert.match(pane,/if\(bracketReader!=null\)\{\s*try\{bracketReader.close\(\);\}/);

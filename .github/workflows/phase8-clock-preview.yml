@@ -1,9 +1,9 @@
-name: Independent historical preview and offline device proof
+name: Historical preview v15 upgrade and offline device proof
 on:
   push:
     branches: [feat/phase8-production-release]
     # Trigger only an intentional preview candidate, not follow-up evidence pushes.
-    paths: ['.github/workflows/phase8-clock-preview.yml', 'tools/android-runtime-lab/ClockDeviceInstrumentation.java', 'tools/android-runtime-lab/verify-clock-preview-coexistence.py', 'tools/runtime-risk-proof/reference_clock_device_fixture.py']
+    paths: ['.github/workflows/phase8-clock-preview.yml', 'tools/android-runtime-lab/ClockDeviceInstrumentation.java', 'tools/android-runtime-lab/verify-clock-history-upgrade.py', 'tools/runtime-risk-proof/reference_clock_device_fixture.py', 'tools/runtime-risk-proof/closed_recovery_bracket_check.py', 'tools/runtime-risk-proof/closed_recovery_wasm_check.mjs', 'tools/android-runtime-lab/BracketVolumeRecoveryCheck.java']
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
       - run: npm run check && npm test
       - run: npm audit --audit-level=moderate
       - run: npx expo install --check
-      - name: Configure independent historical preview identity and version 14 (not formal release)
+      - name: Configure historical preview identity and version 15 (not formal release)
         run: |
           node - <<'JS'
           const fs = require('fs');
@@ -42,12 +42,12 @@ jobs:
           if (p.expo.android.package !== 'com.btcaipro.app' || p.expo.android.versionCode !== 8) throw Error('unexpected original identity');
           p.expo.name = 'BTC AI Pro 历史验证';
           p.expo.android.package = 'com.btcaipro.app.previewhistory';
-          p.expo.android.versionCode = 14;
-          p.expo.version = '1.0.0-rc.7';
+          p.expo.android.versionCode = 15;
+          p.expo.version = '1.0.0-rc.8';
           fs.writeFileSync('app.json', JSON.stringify(p,null,2)+'\n');
           JS
           npx expo prebuild -p android --no-install
-      - name: Build independent version 14; keep exact v13 APK for coexistence proof
+      - name: Build v15; keep v13 and re-sign exact v14 for update proof
         working-directory: apps/mobile/android
         env:
           NODE_ENV: production
@@ -61,7 +61,7 @@ jobs:
                  -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
           grep -q 'com.btcaipro.app.previewhistory' app/build.gradle
           grep -q 'temporary.keystore' app/build.gradle
-          grep -q 'versionCode 14' app/build.gradle
+          grep -q 'versionCode 15' app/build.gradle
           grep -q 'BTC AI Pro 历史验证' app/src/main/res/values/strings.xml
           trap 'rm -f app/temporary.keystore' EXIT
           keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
@@ -69,15 +69,31 @@ jobs:
             -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro disposable upgrade rehearsal only'
           apk=app/build/outputs/apk/release/app-release.apk
           mkdir "$RUNNER_TEMP/preview"
-          # Exact prior v13 without resigning: independent package identity.
+          # Rehearse an actual update using the exact prior v14 payload from
+          # the verified archive, re-signed for the same temporary CI signer.
+          # The old v13 separate package is kept unchanged.
           curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
-            'https://api.github.com/repos/HareRai/BTC-AI-PRO/actions/artifacts/18061365942/zip' -o "$RUNNER_TEMP/old-pair.zip"
-          echo "28b00e2ddd833e9dcfd010c6168c627d863ad4b9724aca5f9936ef737cc721e8  $RUNNER_TEMP/old-pair.zip" | sha256sum -c -
+            'https://api.github.com/repos/HareRai/BTC-AI-PRO/actions/artifacts/18075079199/zip' -o "$RUNNER_TEMP/old-pair.zip"
+          echo "915bb7e68ae4b1e9309968b68e32af609995f2b3b4a98d330a72ed17233b4a66  $RUNNER_TEMP/old-pair.zip" | sha256sum -c -
           unzip -p "$RUNNER_TEMP/old-pair.zip" disposable-preview-13.apk > "$RUNNER_TEMP/preview/disposable-preview-13.apk"
           echo "b29cb0da30ffb1f85ed3541ffe50806b8a765c5d6f365a3cdc03e5d4e5512b48  $RUNNER_TEMP/preview/disposable-preview-13.apk" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/old-pair.zip" disposable-preview-14.apk > "$RUNNER_TEMP/old-v14.apk"
+          echo "215d0f07e1c168f94fcbed752745704a1ad6f668ffa630a2df2298ba03a2c9e4  $RUNNER_TEMP/old-v14.apk" | sha256sum -c -
           sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$sdk" verify --print-certs "$RUNNER_TEMP/preview/disposable-preview-13.apk" > "$RUNNER_TEMP/preview/apk-info-13.txt"
-          version=14
+          "$sdk" verify --print-certs "$RUNNER_TEMP/old-v14.apk"
+          "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false \
+            --out "$RUNNER_TEMP/preview/disposable-preview-14.apk" "$RUNNER_TEMP/old-v14.apk"
+          "$sdk" verify --print-certs "$RUNNER_TEMP/preview/disposable-preview-14.apk" > "$RUNNER_TEMP/preview/apk-info-14.txt"
+          python3 - "$RUNNER_TEMP/old-v14.apk" "$RUNNER_TEMP/preview/disposable-preview-14.apk" <<'PY'
+          import sys,zipfile,hashlib,re
+          def contents(path):
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+                  return {n:hashlib.sha256(z.read(n)).digest() for n in z.namelist() if not re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',n,re.I)}
+          assert contents(sys.argv[1])==contents(sys.argv[2]),"v14 payload changed"
+          PY
+          version=15
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,x86_64
           # No secrets used in the remaining verification steps. Print the exact failing check.
           trap 'echo "::error::APK verification failed at line $LINENO: $BASH_COMMAND"' ERR
@@ -88,7 +104,7 @@ jobs:
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
           grep -E "^package: name='com.btcaipro.app.previewhistory'.*versionCode='$version'" "$RUNNER_TEMP/manifest"
-          expected_name=1.0.0-rc.7
+          expected_name=1.0.0-rc.8
           grep -F "versionName='$expected_name'" "$RUNNER_TEMP/manifest"
           grep -F "application-label:'BTC AI Pro 历史验证'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
@@ -124,7 +140,7 @@ jobs:
           grep -q '^lib/x86_64/' "$RUNNER_TEMP/contents"
           if grep -E '^lib/(armeabi-v7a|x86)/' "$RUNNER_TEMP/contents"; then exit 1; fi
           if grep -Fxq assets/btc-local/socket-check.js "$RUNNER_TEMP/contents"; then exit 1; fi
-          if grep -Fq 'reference-fixture.json' "$RUNNER_TEMP/contents"; then exit 1; fi
+          if grep -Eq 'reference-fixture.json|closed-recovery-fixture.json' "$RUNNER_TEMP/contents"; then exit 1; fi
           echo "Check manifest for background watch permissions"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/watch-manifest.txt"
           if grep -Eq 'expo.modules.btcshortwatch|android.permission.FOREGROUND_SERVICE_DATA_SYNC' "$RUNNER_TEMP/watch-manifest.txt"; then
@@ -139,13 +155,13 @@ jobs:
           echo "Check preserved native codec and local-analysis registration classes"
           grep -al 'expo/modules/btcquotecodec/BtcQuoteCodecModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/codec-files"
           grep -al 'expo/modules/btclocalanalysis/BtcLocalAnalysisModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/local-files"
-          for name in NativeJournalSelfTest LocalStrategyJournal DecisionSessionGuard PublicObservationSocket ClosedAnalysisPane HistoricalReadPacer ClosedPairPolicy ClockEvidence ClockDiagnosticPolicy PublicClockReader RestClockLedger CaptureClockBracket CaptureBracketSession BracketWindowPolicy BracketMarketClockNote ClockReferenceEvidence RejectedPrefixClockNote; do
+          for name in NativeJournalSelfTest LocalStrategyJournal DecisionSessionGuard PublicObservationSocket ClosedAnalysisPane HistoricalReadPacer ClosedPairPolicy ClockEvidence ClockDiagnosticPolicy PublicClockReader RestClockLedger CaptureClockBracket CaptureBracketSession BracketWindowPolicy BracketMarketClockNote ClockReferenceEvidence RejectedPrefixClockNote LiveRecoveryWindow; do
             grep -al "expo/modules/btclocalanalysis/$name" "$RUNNER_TEMP/ticker-dex"/*.dex > "$RUNNER_TEMP/native-$name"
           done
           # The integrated recovery action must survive R8; it is a display/cancel label, not a strategy input.
           grep -al '取消自动复核' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/native-recovery-label"
           # Require both old and new native display-only diagnostics in the final DEX.
-          for label in '本轮成交量证据' '第1轮成交量证据' '前帧 #' '异常帧 #' '独立历史收盘复核未完成' '实时准入仍阻断，不发布策略' 'readHistoricalMinute' 'beforeMinutePair' '取消时钟核验' '独立时钟核验进行中' '完整时钟证据核验（不发布）' '取消完整时钟证据核验' '原始行情证据未能及时送达'; do
+          for label in '本轮成交量证据' '第1轮成交量证据' '前帧 #' '异常帧 #' '独立历史收盘复核未完成' '实时准入仍阻断，不发布策略' 'readHistoricalMinute' 'beforeMinutePair' '取消时钟核验' '独立时钟核验进行中' '完整时钟证据核验（不发布）' '取消完整时钟证据核验' '原始行情证据未能及时送达' 'planForMode'; do
             grep -al "$label" "$RUNNER_TEMP/ticker-dex"/*.dex > /dev/null
           done
           echo "Check bundled secrets and credentials filenames"
@@ -168,6 +184,13 @@ jobs:
           PY
           PYTHONPATH="$testdir/python" python3 "$GITHUB_WORKSPACE/tools/runtime-risk-proof/reference_clock_check.py" "$testdir/assets/reference-fixture.json"
           test -s "$testdir/assets/reference-fixture.json"
+          PYTHONPATH="$testdir/python" python3 "$GITHUB_WORKSPACE/tools/runtime-risk-proof/closed_recovery_bracket_check.py" "$testdir/assets/closed-recovery-fixture.json"
+          test -s "$testdir/assets/closed-recovery-fixture.json"
+          node "$GITHUB_WORKSPACE/tools/runtime-risk-proof/closed_recovery_wasm_check.mjs" "$assetroot" "$testdir/assets/closed-recovery-fixture.json"
+          mkdir "$testdir/pure"
+          native="$GITHUB_WORKSPACE/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis"
+          javac --release 8 -d "$testdir/pure" "$native/ClosedPairPolicy.java" "$native/HistoricalReadPacer.java" "$native/FormingVolumeStop.java" "$native/LiveRecoveryWindow.java" "$GITHUB_WORKSPACE/tools/android-runtime-lab/BracketVolumeRecoveryCheck.java"
+          java -cp "$testdir/pure" expo.modules.btclocalanalysis.BracketVolumeRecoveryCheck
           platform="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
           toolsdir="$(dirname "$sdk")"
           javac --release 8 -cp "$platform" -d "$testdir/classes" "$GITHUB_WORKSPACE/tools/android-runtime-lab/ClockDeviceInstrumentation.java"
@@ -187,13 +210,15 @@ jobs:
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sha256sum *.apk | tee SHA256SUMS
-          # A distinct preview package must not claim the old signer or upgrade.
-          for v in 13 14; do
+          # v14 and v15 use the same disposable signer for the upgrade.
+          # v13 stays a distinct package and signer.
+          for v in 13 14 15; do
             sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "apk-info-$v.txt" | sort -u > "cert-$v.txt"
             test "$(wc -l < "cert-$v.txt")" = 1
           done
           ! cmp -s cert-13.txt cert-14.txt
-          rm cert-13.txt cert-14.txt
+          cmp -s cert-14.txt cert-15.txt
+          rm cert-13.txt cert-14.txt cert-15.txt
           # CI key remains in temporary runner only; artifacts are disposable rehearsal inputs.
           rm -f "$GITHUB_WORKSPACE/apps/mobile/android/app/temporary.keystore"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -204,7 +229,7 @@ jobs:
           retention-days: 7
 
 
-      - name: Android emulator old and new separate installations and isolated historical UI
+      - name: Android emulator v14-to-v15 update and v13 coexistence
         working-directory: apps/mobile
         timeout-minutes: 25
         run: |
@@ -271,7 +296,7 @@ jobs:
           grep -Eiq 'Active default network: (none|null)' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"
           test "$("$ADB" shell settings get global airplane_mode_on | tr -d '\r')" = 1
           trap '"$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
-          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-preview-coexistence.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-history-upgrade.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
           "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/clock-instrument/clocklab.apk"
           # Build synthetic fixtures against the emulator's actual current

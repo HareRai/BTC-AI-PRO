@@ -311,12 +311,79 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
                 &&!jsString("document.querySelector('#closed-feed').textContent").contains("冻结快照"),"genuine_future_no_history");
         }finally{js("Date.now=window.__referenceLabDateNow;delete window.__referenceLabDateNow;delete window.__referenceLabNow;window.cancelClosedFeed();true");}
     }
+    JSONObject independentHistoryFixture()throws Exception{
+        try(InputStream in=getContext().getAssets().open("closed-recovery-fixture.json");
+            ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>2000000)throw new IOException("history fixture size");out.write(b,0,n);}
+            return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+        }
+    }
+    void independentHistory(int id,JSONObject payload)throws Exception{
+        js("window.beginClosedFeed("+id+");window.markClosedRecovery("+id+");true");
+        JSONObject periods=payload.getJSONObject("periods");
+        java.util.Iterator<String> keys=periods.keys();
+        while(keys.hasNext()){
+            String k=keys.next();
+            js("window.pushClosedFeed("+id+","+JSONObject.quote(k)+","+JSONObject.quote(periods.getJSONArray(k).toString())+",'');true");
+        }
+        js("window.finishClosedFeed("+id+","+payload.getLong("at")+","+JSONObject.quote(payload.getJSONObject("recovery").toString())+");true");
+    }
+    void verifyIndependentRecoveryUI()throws Exception{
+        JSONObject payload=independentHistoryFixture();
+        // Clearly synthetic archive logic separate from the unfrozen timing
+        // tests above. Actual bundled Python/WASM and production renderer.
+        js("window.__historyDateNow=Date.now;Date.now=()=>"+(payload.getLong("at")+100)+";true");
+        try{
+            independentHistory(950,payload);
+            String h=jsString("document.querySelector('#closed-feed').textContent");
+            check(h.contains("独立历史复核通过")&&h.contains("冻结快照，非实时")&&h.contains("1m：")&&h.contains("1w：")
+                &&h.contains("499 根已收盘K线")&&h.contains("342 根已收盘K线")&&h.contains("未使用被拒绝WS行情值"),"actual_recovery_eight_frozen_periods");
+            check(jsString("document.querySelector('#strategy-observation').textContent").contains("未评估策略")
+                &&jsString("document.querySelector('#live-diagnostic').textContent").contains("实时准入未通过"),"actual_recovery_no_live_or_strategy");
+            JSONObject missing=new JSONObject(payload.toString());missing.getJSONObject("periods").remove("5m");
+            independentHistory(951,missing);
+            check(jsString("document.querySelector('#closed-feed').textContent").contains("独立历史复核未通过"),"actual_recovery_missing_pair_denied");
+            JSONObject wrong=new JSONObject(payload.toString());wrong.getJSONObject("recovery").put("start",payload.getJSONObject("recovery").getLong("priorReceipt")+299999);
+            independentHistory(952,wrong);
+            check(jsString("document.querySelector('#closed-feed').textContent").contains("独立历史复核未通过"),"actual_recovery_early_denied");
+        }finally{js("Date.now=window.__historyDateNow;delete window.__historyDateNow;window.cancelClosedFeed();true");}
+    }
+    void verifyBracketRecoverySchedule()throws Exception{
+        // Make a test-only typed regression from fresh local time, then exercise
+        // the actual native planner/arm/cancel entry on the offline emulator.
+        main(()->{
+            ClassLoader loader=type.getClassLoader();
+            Class<?> guard=Class.forName("expo.modules.btclocalanalysis.FormingVolumeStop",true,loader);
+            Object stop=guard.getConstructor().newInstance();
+            Method observe=guard.getMethod("observe",String.class,long.class,String.class,long.class,int.class);
+            long wall=System.currentTimeMillis()-1500,opening=wall-Math.floorMod(wall,60000L);
+            observe.invoke(stop,"1m",opening,"5.2",wall-1>=opening?wall-1:wall,81);
+            observe.invoke(stop,"1m",opening,"5.1",wall,82);
+            Object regression=guard.getMethod("regression").invoke(stop);
+            check(regression!=null,"actual_typed_volume_regression");
+            Class<?> planner=Class.forName("expo.modules.btclocalanalysis.LiveRecoveryWindow",true,loader);
+            Method plan=planner.getMethod("planForMode",boolean.class,boolean.class,boolean.class,boolean.class,boolean.class,
+                long.class,int.class,String.class,regression.getClass());
+            Object recovery=plan.invoke(null,true,false,false,true,false,SystemClock.elapsedRealtime(),9,
+                "synthetic 1m volume decrease",regression);
+            check(recovery!=null&&(Boolean)planner.getMethod("historicalOnly").invoke(recovery),"actual_bracket_plan_history_only");
+            Method last=type.getDeclaredMethod("lastAcquisitionStart");last.setAccessible(true);
+            Method arm=type.getDeclaredMethod("armRecovery",int.class,int.class,planner,long.class);arm.setAccessible(true);
+            arm.invoke(pane,(Integer)field("generation"),(Integer)field("job"),recovery,(Long)last.invoke(null));
+            Button live=(Button)field("liveRefresh"),bracket=(Button)field("bracketRefresh"),closedButton=(Button)field("refresh");
+            check("取消自动复核".contentEquals(live.getText())&&live.isEnabled()&&!bracket.isEnabled()&&!closedButton.isEnabled()
+                &&field("liveSocket")==null,"actual_volume_schedule_exclusive_foreground");
+            live.performClick();
+            check(field("pendingRecovery")==null&&field("liveSocket")==null,"actual_cancel_history_before_any_read");
+        });
+        check(status().contains("已取消自动复核")&&status().contains("不发布策略"),"actual_cancel_preserves_block");
+    }
     @Override public void onStart(){
         Bundle out=new Bundle();
         try{
             Context ctx=getTargetContext();
             check(PKG.equals(ctx.getPackageName()),"target_identity");
-            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==14,"actual_version_14");
+            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==15,"actual_version_15");
             // Driver disables both radios before invocation; no synthetic request leaves the emulator.
             ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
             check(cm.getActiveNetwork()==null,"offline_no_active_network");
@@ -330,9 +397,10 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             waitStatus("本地观察，需等待行情核对",30000);
             verifyUnfrozenTiming();
             verifyReferencePath();
+            verifyIndependentRecoveryUI();
             receipt("实时核验未通过：其他错误",false);
             waitStatus("其他错误",4000);buttons(false);
-            check(status().contains("1.0.0-rc.7 (14)"),"display_actual_manifest");
+            check(status().contains("1.0.0-rc.8 (15)"),"display_actual_manifest");
             main(()->{
                 Button bracket=(Button)field("bracketRefresh");
                 check(bracket.isEnabled()&&"完整时钟证据核验（不发布）".contentEquals(bracket.getText()),"bracket_button_enabled");
@@ -372,6 +440,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             Thread.sleep(4500);
             check(status().contains("完整时钟证据核验已取消"),"bracket_cancel_no_stale_receipt");
             main(()->check(field("bracketProbe")==null,"bracket_cancel_closes_reader"));
+            verifyBracketRecoverySchedule();
             out.putString("stream","CLOCK_REFERENCE_DEVICE_PASS checks="+checks+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable t){out.putString("stream","CLOCK_DEVICE_FAIL "+t+"\n");finish(Activity.RESULT_CANCELED,out);}
