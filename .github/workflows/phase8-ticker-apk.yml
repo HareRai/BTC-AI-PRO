@@ -1,4 +1,4 @@
-name: Integrated local analysis ARM64 preview APK
+name: Integrated historical close-window ARM64 preview APK
 on:
   push:
     branches: [feat/phase8-production-release]
@@ -43,27 +43,29 @@ jobs:
           secret="$(openssl rand -hex 24)"
           echo "::add-mask::$secret"
           export TEST_STORE_PASS="$secret"
-          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewearlyguard'/" \
+          sed -i -e "s/applicationId 'com.btcaipro.app'/applicationId 'com.btcaipro.app.previewhistorywindow'/" \
                  -e "s/file('debug.keystore')/file('temporary.keystore')/" \
                  -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
-          grep -q 'com.btcaipro.app.previewearlyguard' app/build.gradle
+          grep -q 'com.btcaipro.app.previewhistorywindow' app/build.gradle
           grep -q 'temporary.keystore' app/build.gradle
-          sed -i 's/>BTC AI Pro</>BTC AI Pro 隔离验证</' app/src/main/res/values/strings.xml
-          grep -q 'BTC AI Pro 隔离验证' app/src/main/res/values/strings.xml
+          sed -i 's/>BTC AI Pro</>BTC AI Pro 收盘验证</' app/src/main/res/values/strings.xml
+          grep -q 'BTC AI Pro 收盘验证' app/src/main/res/values/strings.xml
           trap 'rm -f app/temporary.keystore' EXIT
           keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
             -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
-            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro early frame isolation preview'
+            -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro historical close-window preview'
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/release/app-release.apk
           # No secrets used in the remaining verification steps. Print the exact failing check.
           trap 'echo "::error::APK verification failed at line $LINENO: $BASH_COMMAND"' ERR
           test -s "$apk"
+          unzip -t "$apk" >/dev/null
           sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$sdk" verify --print-certs "$apk"
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
-          grep -E "^package: name='com.btcaipro.app.previewearlyguard'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          grep -E "^package: name='com.btcaipro.app.previewhistorywindow'.*versionName='1.0.0-rc.1'" "$RUNNER_TEMP/manifest"
+          grep -F "application-label:'BTC AI Pro 收盘验证'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
           echo "Check React Native bundle and ARM64 libraries"
           grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
@@ -105,13 +107,13 @@ jobs:
           echo "Check preserved native codec and local-analysis registration classes"
           grep -al 'expo/modules/btcquotecodec/BtcQuoteCodecModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/codec-files"
           grep -al 'expo/modules/btclocalanalysis/BtcLocalAnalysisModule' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/local-files"
-          for name in NativeJournalSelfTest LocalStrategyJournal DecisionSessionGuard PublicObservationSocket ClosedAnalysisPane; do
+          for name in NativeJournalSelfTest LocalStrategyJournal DecisionSessionGuard PublicObservationSocket ClosedAnalysisPane HistoricalReadPacer ClosedPairPolicy; do
             grep -al "expo/modules/btclocalanalysis/$name" "$RUNNER_TEMP/ticker-dex"/*.dex > "$RUNNER_TEMP/native-$name"
           done
           # The integrated recovery action must survive R8; it is a display/cancel label, not a strategy input.
           grep -al '取消自动复核' "$RUNNER_TEMP/ticker-dex"/*.dex >"$RUNNER_TEMP/native-recovery-label"
           # Require both old and new native display-only diagnostics in the final DEX.
-          for label in '本轮成交量证据' '第1轮成交量证据' '前帧 #' '异常帧 #'; do
+          for label in '本轮成交量证据' '第1轮成交量证据' '前帧 #' '异常帧 #' '独立历史收盘复核未完成' '实时准入仍阻断，不发布策略' 'readHistoricalMinute' 'beforeMinutePair'; do
             grep -al "$label" "$RUNNER_TEMP/ticker-dex"/*.dex > /dev/null
           done
           echo "Check bundled secrets and credentials filenames"
@@ -119,7 +121,7 @@ jobs:
           if LC_ALL=C grep -aEq '(sk-proj-[a-zA-Z0-9_-]{40,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16})' "$RUNNER_TEMP/js-bundle"; then exit 1; fi
           if grep -Ei '(^|/)(\.env|google-services\.json|credentials\.json)|\.(jks|keystore|pem|p8|key)$' "$RUNNER_TEMP/contents"; then exit 1; fi
           mkdir "$RUNNER_TEMP/preview"
-          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-early-isolation-arm64.apk"
+          cp "$apk" "$RUNNER_TEMP/preview/BTC-AI-Pro-history-window-arm64.apk"
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > apk-info.txt
@@ -128,7 +130,7 @@ jobs:
           sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BTC-AI-Pro-early-isolation-${{ github.sha }}
+          name: BTC-AI-Pro-history-window-${{ github.sha }}
           path: ${{ runner.temp }}/preview/
           if-no-files-found: error
           retention-days: 7
