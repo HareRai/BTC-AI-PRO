@@ -183,7 +183,13 @@ jobs:
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sha256sum *.apk | tee SHA256SUMS
-          diff <(grep 'certificate SHA-256 digest' apk-info-10.txt) <(grep 'certificate SHA-256 digest' apk-info-11.txt)
+          # New apksigner prints V2 vs V3.0 prefixes; compare verified fingerprints, not labels.
+          for v in 10 11; do
+            sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "apk-info-$v.txt" | sort -u > "cert-$v.txt"
+            test "$(wc -l < "cert-$v.txt")" = 1
+          done
+          cmp cert-10.txt cert-11.txt
+          rm cert-10.txt cert-11.txt
           # CI key remains in temporary runner only; artifacts are disposable rehearsal inputs.
           rm -f "$GITHUB_WORKSPACE/apps/mobile/android/app/temporary.keystore"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
