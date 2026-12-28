@@ -206,7 +206,7 @@ jobs:
 
       - name: Android emulator old and new separate installations and isolated historical UI
         working-directory: apps/mobile
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -261,12 +261,30 @@ jobs:
           "$ADB" shell svc wifi disable
           "$ADB" shell svc data disable
           mkdir -p "$RUNNER_TEMP/upgrade-evidence"
+          # Confirm real offline state before launching either package. Disabling
+          # radios is asynchronous on the emulator; do not access live markets.
+          for n in $(seq 1 20); do
+            "$ADB" shell dumpsys connectivity > "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"
+            if grep -Eiq 'Active default network: (none|null)' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"; then break; fi
+            sleep 2
+          done
+          grep -Eiq 'Active default network: (none|null)' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"
+          test "$("$ADB" shell settings get global airplane_mode_on | tr -d '\r')" = 1
           trap '"$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-preview-coexistence.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
           "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/clock-instrument/clocklab.apk"
+          # Build synthetic fixtures against the emulator's actual current
+          # epoch, not the host clock. No Date.now override in the timing test.
+          NOW=$("$ADB" shell date +%s | tr -d '\r')
+          test "${#NOW}" = 10
+          PYTHONPATH="$RUNNER_TEMP/clock-instrument/python" python3 "$GITHUB_WORKSPACE/tools/runtime-risk-proof/reference_clock_device_fixture.py" "$((NOW*1000))" "$RUNNER_TEMP/reference-clock-device-timing.json"
+          "$ADB" push "$RUNNER_TEMP/reference-clock-device-timing.json" /data/local/tmp/btc-reference-device-timing.json
           "$ADB" shell am instrument -w org.btcaipro.clocklab/.ClockDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
+          "$ADB" logcat -d -s System.out:I > "$RUNNER_TEMP/upgrade-evidence/real-timing-log.txt"
+          "$ADB" shell rm -f /data/local/tmp/btc-reference-device-timing.json
           grep -q 'CLOCK_REFERENCE_DEVICE_PASS checks=' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
+          test "$(grep -c 'CLOCK_REAL_TIMING' "$RUNNER_TEMP/upgrade-evidence/real-timing-log.txt")" = 3
           ! grep -q 'CLOCK_DEVICE_FAIL' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
           "$ADB" uninstall org.btcaipro.clocklab
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

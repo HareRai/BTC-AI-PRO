@@ -18,6 +18,8 @@ import android.util.Base64;
 import org.json.JSONTokener;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONObject;
+import org.json.JSONArray;
+import android.os.ParcelFileDescriptor;
 
 /** Separate signed test APK, offline synthetic receipts only; never included in the app. */
 public final class ClockDeviceInstrumentation extends Instrumentation {
@@ -130,6 +132,91 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
         });
         return jsString("window.liveDiagnosticReceipt("+id+")");
     }
+    JSONArray realTimingFixtures()throws Exception{
+        // Generated from the emulator's real clock by the host immediately before
+        // this run. Only synthetic rows; outside the production APK and WebView.
+        try(ParcelFileDescriptor fd=getUiAutomation().executeShellCommand("cat /data/local/tmp/btc-reference-device-timing.json");
+            InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd);
+            ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;
+            while((n=in.read(b))!=-1){if(out.size()+n>6000000)throw new IOException("timing fixture size");out.write(b,0,n);}
+            return new JSONArray(new String(out.toByteArray(),StandardCharsets.UTF_8));
+        }
+    }
+    void waitWall(long target)throws Exception{
+        long end=SystemClock.elapsedRealtime()+180000;
+        while(System.currentTimeMillis()<target && SystemClock.elapsedRealtime()<end){
+            Thread.sleep(Math.min(100,Math.max(1,target-System.currentTimeMillis())));
+        }
+        if(System.currentTimeMillis()<target)throw new AssertionError("real clock deadline not reached");
+    }
+    void verifyUnfrozenTiming()throws Exception{
+        JSONArray fixtures=realTimingFixtures();
+        check(fixtures.length()==3,"three_real_clock_full_payloads");
+        long t=System.currentTimeMillis();
+        check("true".equals(js("Math.abs(Date.now()-"+t+")<2000")),"webview_real_wall_clock");
+        // Measure actual bridge enqueue/finish and actual Python/WASM. A separate
+        // negative test deliberately delays return after real work, never freezes Date.now.
+        js("window.__labBegin=window.beginClockReference;window.__labFinish=window.finishClockReference;"+
+            "window.__labReplay=clockReferenceReplay;window.beginClockReference=(...a)=>{window.__labTiming.begin=Date.now();return window.__labBegin(...a)};"+
+            "window.finishClockReference=(...a)=>{window.__labTiming.finishStart=Date.now();try{return window.__labFinish(...a)}finally{window.__labTiming.finishEnd=Date.now()}};"+
+            "clockReferenceReplay=(...a)=>{let s=performance.now();window.__labTiming.wasmStart=Date.now();let x=window.__labReplay(...a);"+
+            "window.__labTiming.wasmMs=performance.now()-s;window.__labTiming.wasmEnd=Date.now();"+
+            "if(window.__labTiming.delayUntil){let end=performance.now()+8000;while(Date.now()<window.__labTiming.delayUntil&&performance.now()<end){}}return x};true");
+        try {
+            for(int i=0;i<3;i++){
+                JSONObject f=fixtures.getJSONObject(i),packet=f.getJSONObject("packet"),periods=f.getJSONObject("periods"),proof=f.getJSONObject("evidence");
+                int id=920+i*2;long wall=packet.getLong("wall");
+                check(packet.getJSONArray("frames").length()==1918 && periods.getJSONArray("1m").getJSONObject(0).getJSONArray("rows").length()==499
+                    && periods.getJSONArray("1w").getJSONObject(0).getJSONArray("rows").length()==342,"full_payload_"+i);
+                check(System.currentTimeMillis()<wall+1000,"clock_fixture_not_already_old_"+i);
+                waitWall(wall+100);
+                long rawStart=SystemClock.elapsedRealtime();
+                fullRaw(id,packet,periods,true);
+                check(jsString("window.liveDiagnosticReceipt("+id+")").contains("实时准入未通过"),"unfrozen_raw_still_refused_"+i);
+                long rawMs=SystemClock.elapsedRealtime()-rawStart;
+                check(System.currentTimeMillis()<wall+15000,"raw_within_15s_real_"+i);
+                js("window.__labTiming={delayUntil:"+(i==2?wall+32100:0)+"};true");
+                waitWall(wall+(i==1?32100:26500));
+                long nativeWall=System.currentTimeMillis(),nativeMono=SystemClock.elapsedRealtime();
+                String receipt=fullReference(id,packet,proof,nativeWall-wall);
+                long callback=SystemClock.elapsedRealtime()-nativeMono;
+                JSONObject times=new JSONObject(jsString("JSON.stringify(window.__labTiming)"));
+                long begin=times.getLong("begin"),finishStart=times.getLong("finishStart"),finishEnd=times.getLong("finishEnd");
+                check(begin>=nativeWall-100 && finishStart>=begin && finishEnd>=finishStart,"real_bridge_timing_order_"+i);
+                System.out.println("CLOCK_REAL_TIMING "+new JSONObject().put("case",i).put("frames",1918)
+                    .put("raw_ms",rawMs).put("packet_bytes",packet.toString().getBytes(StandardCharsets.UTF_8).length)
+                    .put("freeze_to_native_ms",nativeWall-wall).put("native_callback_ms",callback)
+                    .put("freeze_to_begin_ms",begin-wall).put("chunk_ms",finishStart-begin)
+                    .put("wasm_ms",times.optDouble("wasmMs",0)).put("freeze_to_finish_ms",finishEnd-wall)
+                    .put("forced_real_delay",i==2));
+                String closedText=jsString("document.querySelector('#closed-feed').textContent");
+                if(i==0){
+                    check(finishStart-wall<32000&&finishEnd-wall<=32000&&times.getDouble("wasmMs")>0
+                        &&receipt.contains("独立收盘历史分析8/8周期通过")&&receipt.contains("238条时间不确定")
+                        &&closedText.contains("499 根已收盘K线")&&closedText.contains("342 根已收盘K线"),
+                        "unfrozen_full_history_below_deadline");
+                    check(jsString("document.querySelector('#strategy-observation').textContent").contains("不评估策略或生成策略单"),"unfrozen_history_no_strategy");
+                    // New generation gets no prior result even when old native
+                    // chunks arrive after cancel/restart and before its own feed.
+                    js("window.cancelClosedFeed();window.beginClosedFeed("+(id+1)+");window.beginLiveEvidence("+(id+1)+",'',false,true);true");
+                    check(fullReference(id,packet,proof,System.currentTimeMillis()-wall)==null
+                        &&jsString("window.liveDiagnosticReceipt("+(id+1)+")")==null
+                        &&!jsString("document.querySelector('#closed-feed').textContent").contains("冻结快照"),"unfrozen_cancel_restart_old_chunks_rejected");
+                }else if(i==1){
+                    check(finishStart-wall>32000&&!times.has("wasmMs")&&receipt.contains("过期或不完整")
+                        &&!closedText.contains("冻结快照"),"unfrozen_expired_before_wasm");
+                }else{
+                    check(finishStart-wall<32000&&times.getDouble("wasmMs")>0&&finishEnd-wall>32000
+                        &&receipt.contains("条件校时历史核验未通过")&&!closedText.contains("冻结快照"),"unfrozen_crossed_deadline_after_real_wasm");
+                }
+                js("window.cancelClosedFeed();true");
+            }
+        } finally {
+            js("window.beginClockReference=window.__labBegin;window.finishClockReference=window.__labFinish;clockReferenceReplay=window.__labReplay;"+
+               "delete window.__labBegin;delete window.__labFinish;delete window.__labReplay;delete window.__labTiming;window.cancelClosedFeed();true");
+        }
+    }
     void verifyReferencePath()throws Exception{
         JSONObject f=fixture(),prefix=f.getJSONObject("prefix"),pre=f.getJSONObject("pre"),
             packet=f.getJSONObject("packet"),periods=f.getJSONObject("periods"),proof=f.getJSONObject("evidence");
@@ -209,6 +296,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             type=Class.forName("expo.modules.btclocalanalysis.ClosedAnalysisPane",true,ctx.getClassLoader());
             main(()->{pane=type.getConstructor(Context.class).newInstance(a);a.setContentView((View)pane);});
             waitStatus("本地观察，需等待行情核对",30000);
+            verifyUnfrozenTiming();
             verifyReferencePath();
             receipt("实时核验未通过：其他错误",false);
             waitStatus("其他错误",4000);buttons(false);
