@@ -161,6 +161,17 @@ final class PublicObservationSocket implements AutoCloseable {
         if(value==null)close();
         return value;
     }
+    // Diagnostic-only terminal freeze of an already denied exact prefix.
+    // No later market frames are added to the original immutable prefix and
+    // no fresh-trade fallback is used. This cannot return a market snapshot.
+    synchronized CaptureClockBracket.Point freezeDeniedPrefix(long expected,LiveFrameBuffer.Snapshot prefix){
+        if(expected==0L||expected!=currentSession()||prefix==null||prefix.session!=expected||
+            prefix.startWall!=clockStartWall||prefix.startElapsed!=clockStartElapsed)return null;
+        long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        close();
+        if(wall<prefix.wall||elapsed<prefix.elapsed)return null;
+        return new CaptureClockBracket.Point(wall,elapsed);
+    }
     // record() uses the same lock. Previously a new trade could arrive after
     // freshTradeHint() succeeded but before snapshot(), changing the evidence
     // to a future quote. Check the exact snapshot time and hint atomically.

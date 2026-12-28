@@ -183,6 +183,28 @@ def check():
                 assert "SECRET_TEST_ONLY" not in str(out)
                 assert core.candle is original_candle
             results[f"boundary detail {period} {case}"]="blocked"
+    # A future-aligned rejected prefix is still a strict refusal, even if
+    # an independent conditional clock diagnostic could explain the offset.
+    # This is generated synthetic data, not a captured device record.
+    p,r=fixture()
+    event=boundary("1m",AT);received=event-557
+    start=received-9000;mono=100000
+    p.update(startWall=start,startElapsed=mono,wall=received,elapsed=mono+9000,riskInputs={})
+    p["frames"]=[dict(wall=start,elapsed=mono,raw=json.dumps(dict(code=0,id=topic))) for topic in core.TOPICS]
+    for i in range(33):
+        d=100+i*100
+        p["frames"].append(dict(wall=start+d,elapsed=mono+d,raw="Ping"))
+    obj=json.loads(kline("1m"))
+    obj["data"][0]["T"]=event
+    p["frames"].append(dict(wall=received,elapsed=mono+9000,raw=json.dumps(obj)))
+    assert len(p["frames"])==43
+    expected=f"第 43 条WebSocket消息核验失败 · K线时间不在周期边界或晚于接收时间 · 1m 开盘{event} 接收{received} 周期偏0ms 超前557ms"
+    frozen=json.dumps(p,sort_keys=True)
+    for out in (check_live_prefix(p),check_live_recording(p,r)):
+        assert not out["ready"] and not out["publish"] and not out.get("prefix_ok"),out
+        assert out["reason"]==expected,out
+    assert json.dumps(p,sort_keys=True)==frozen and core.candle is original_candle
+    results["rejected prefix exact future frame remains strictly blocked"]="passed"
     # Outside the bounded displayable 13-digit epoch, retain the original
     # generic failure rather than echoing unusually large timestamp numbers.
     p,r=fixture()

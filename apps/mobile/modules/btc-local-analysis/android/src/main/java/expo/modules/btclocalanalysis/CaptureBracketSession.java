@@ -112,6 +112,23 @@ final class CaptureBracketSession {
         var p=now();if(!continuous(actual,p)||p.mono-actual.mono>=1000L)return fail("采集终点已过期");
         end=actual;state=State.CAPTURED;return true;
     }
+    /** Separate terminal diagnostic for a DENIED prefix only. The caller has
+     * stopped the WS and the main REST path; there is no market authority. */
+    CaptureClockBracket.RejectedPrefix finishRejectedPrefix(int attempts,List<CaptureClockBracket.Point> exactPrefix){
+        if(state!=State.CAPTURED||!available()||
+           !CaptureClockBracket.validRejectedPrefixCoordinates(start,end,exactPrefix,attempts)){
+            fail("前检拒绝时钟证据不可用");return null;
+        }
+        try{
+            var t=now();if(!continuous(end,t)||t.mono-end.mono>=1000L){fail("后置核验启动过晚");return null;}
+            post=collect(end.mono+CaptureClockBracket.GAP,end.mono+CaptureClockBracket.GROUP);
+            if(post==null){fail("后置时间证据不足");return null;}
+            var result=CaptureClockBracket.auditRejectedPrefix(start,end,pre,post,exactPrefix,attempts);
+            if(!result.valid()){fail(result.reason());return result;}
+            state=State.COMPLETE;reason=result.reason();pre=null;post=null;return result;
+        }catch(InterruptedException e){Thread.currentThread().interrupt();fail("已取消");return null;}
+         catch(Exception e){fail("后置读取失败");return null;}
+    }
     CaptureClockBracket.Result finish(int attempts,List<RestClockLedger.Entry> rest,List<CaptureClockBracket.Point> frames){
         if(state!=State.CAPTURED||!available()){fail("未完成实际采集或配额不可用");return null;}
         try{

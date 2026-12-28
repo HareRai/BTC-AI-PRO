@@ -456,7 +456,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
     // Use the exact bundled independent parser on the already observed
     // initial frames before spending any REST quota. This is an extra deny
     // gate, never authority to publish or to skip the subsequent full replay.
-    private String checkInitialFrames(int id,int run,PublicObservationSocket observer,long deadline)throws Exception{
+    private String checkInitialFrames(int id,int run,PublicObservationSocket observer,long deadline,
+            java.util.concurrent.atomic.AtomicReference<LiveFrameBuffer.Snapshot> deniedPrefix)throws Exception{
         long until=Math.min(deadline,SystemClock.elapsedRealtime()+6000L);
         LiveFrameBuffer.Snapshot prefix=observer.snapshot(observer.currentSession());
         if(prefix==null)return "初始实时会话已失效";
@@ -478,6 +479,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 Object v=new JSONTokener(raw).nextValue();
                 if(v instanceof String&&((String)v).length()>0&&((String)v).length()<=120){
                     if(SystemClock.elapsedRealtime()>=until||!observer.readyForReads()||id!=generation)break;
+                    if(deniedPrefix!=null&&!"继续读取".equals(v))deniedPrefix.set(prefix);
                     return (String)v;
                 }
             }
@@ -677,9 +679,37 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             liveReason="九频道或心跳未确认";return;
                         }
                         ui.post(()->{if(id==generation)status.setText("正在核验初始实时消息，尚未读取收盘行情。");});
-                        String prefix=checkInitialFrames(id,run,observer,start+ClosedPairPolicy.LIVE_BUDGET_MS);
+                        java.util.concurrent.atomic.AtomicReference<LiveFrameBuffer.Snapshot> deniedPrefix=
+                            bracketMode?new java.util.concurrent.atomic.AtomicReference<>():null;
+                        String prefix=checkInitialFrames(id,run,observer,start+ClosedPairPolicy.LIVE_BUDGET_MS,deniedPrefix);
                         if(!"继续读取".equals(prefix)||!observer.readyForReads()||id!=generation){
-                            liveReason="继续读取".equals(prefix)?"初始实时会话已失效":prefix;return;
+                            liveReason="继续读取".equals(prefix)?"初始实时会话已失效":prefix;
+                            // Preserve original strict rejection; no candle or risk REST
+                            // reads can be reached. Only the exact parser receipt for an
+                            // aligned but future K-line may trigger partial time evidence.
+                            if(bracketMode&&id==generation&&bracketProbe==bracketReader&&deniedPrefix!=null){
+                                final LiveFrameBuffer.Snapshot rejected=deniedPrefix.getAndSet(null);
+                                if(rejected!=null&&rejected.session==bracketSession){
+                                    java.util.ArrayList<CaptureClockBracket.Point> points=new java.util.ArrayList<>();
+                                    for(LiveFrameBuffer.Frame frame:rejected.frames)
+                                        points.add(new CaptureClockBracket.Point(frame.wall,frame.elapsed));
+                                    var note=RejectedPrefixClockNote.bind(prefix,points);
+                                    if(note!=null){
+                                        // Stop this exact WS before any clock request.
+                                        // Do not send chunks(), do not synthesize REST
+                                        // and do not set complete/livePacket.
+                                        var frozen=observer.freezeDeniedPrefix(bracketSession,rejected);
+                                        if(frozen!=null&&bracket.captureEnded(frozen)){
+                                            stage="初始前检拒绝（仅部分时间证据）";
+                                            ui.post(()->{if(id==generation&&bracketProbe==bracketReader)
+                                                status.setText("初始行情已拒绝（REST未读），正在完成部分时钟证据，不发布。");});
+                                            var partial=bracket.finishRejectedPrefix(0,points);
+                                            bracketText=note.describe(partial);
+                                        }else bracketText="前检拒绝：无法绑定原会话终点；原行情仍阻断。";
+                                    }
+                                }
+                            }
+                            return;
                         }
                     }
                     final PublicObservationSocket transport=observer;

@@ -48,12 +48,45 @@ final class CaptureClockBracket {
     private static Result reject(Point start,Point end,String reason){return new Result(start,end,null,reason);}
     static Result audit(Point start,Point end,List<ClockEvidence.Sample> pre,List<ClockEvidence.Sample> post,
                         int attempts,List<RestClockLedger.Entry> rest,List<Point> frames){
+        return auditCommon(start,end,pre,post,attempts,rest,frames,false);
+    }
+    // Distinct diagnostic-only scope. No REST reads are made on an original
+    // prefix rejection. A partial result never replaces full audit().
+    static final class RejectedPrefix {
+        private final Result conditional;
+        private RejectedPrefix(Result result){conditional=result;}
+        String reason(){return conditional.reason;}
+        boolean valid(){return conditional.endBounds!=null;}
+        Bounds atRejected(Point p){return conditional.at(p);}
+    }
+    static boolean validRejectedPrefixCoordinates(Point start,Point end,List<Point> exactPrefix,int attempts){
+        if(attempts!=0||!continuous(start,end)||end.mono<start.mono||end.wall<start.wall||
+            end.mono-start.mono>31000L||end.wall-start.wall>=CAPTURE||
+            exactPrefix==null||exactPrefix.isEmpty()||exactPrefix.size()>4096)return false;
+        Point last=start;
+        for(Point p:exactPrefix){
+            if(!continuous(start,p)||p.mono<last.mono||p.wall<last.wall||p.mono>end.mono||p.wall>end.wall)
+                return false;
+            last=p;
+        }
+        return true;
+    }
+    static RejectedPrefix auditRejectedPrefix(Point start,Point end,List<ClockEvidence.Sample> pre,
+            List<ClockEvidence.Sample> post,List<Point> exactPrefix,int attempts){
+        return new RejectedPrefix(auditCommon(start,end,pre,post,attempts,java.util.Collections.emptyList(),exactPrefix,true));
+    }
+    private static Result auditCommon(Point start,Point end,List<ClockEvidence.Sample> pre,
+            List<ClockEvidence.Sample> post,int attempts,List<RestClockLedger.Entry> rest,List<Point> frames,
+            boolean rejectedPrefix){
         if(!continuous(start,end)||end.mono<start.mono||end.mono-start.mono>=CAPTURE||
             end.wall<start.wall||end.wall-start.wall>=CAPTURE)
             return reject(start,end,"采集时钟不连续或超时");
-        if(RestClockLedger.audit(start.wall,start.mono,end.wall,end.mono,attempts,rest).verified!=RestClockLedger.COUNT)
+        if(rejectedPrefix) {
+            if(rest==null||!rest.isEmpty()||!validRejectedPrefixCoordinates(start,end,frames,attempts))
+                return reject(start,end,"前检拒绝证据范围异常");
+        }else if(RestClockLedger.audit(start.wall,start.mono,end.wall,end.mono,attempts,rest).verified!=RestClockLedger.COUNT)
             return reject(start,end,"19路REST证据不完整");
-        if(frames==null||frames.isEmpty()||frames.size()>20000)return reject(start,end,"行情时点不完整");
+        if(frames==null||frames.isEmpty()||frames.size()>(rejectedPrefix?4096:20000))return reject(start,end,"行情时点不完整");
         Point last=start;
         for(Point p:frames){
             if(!continuous(start,p)||p.mono<last.mono||p.wall<last.wall||
@@ -91,6 +124,6 @@ final class CaptureClockBracket {
         }
         if(lo>hi||hi-lo>300L||lo<end.wall-5000L||hi>end.wall+5000L)
             return reject(start,end,"前后区间冲突或过宽");
-        return new Result(start,end,new Bounds(lo,hi),"条件时钟证据完整（离线实验，不放行）");
+        return new Result(start,end,new Bounds(lo,hi),rejectedPrefix?"前检拒绝：仅部分时钟证据，不是完整行情准入":"条件时钟证据完整（离线实验，不放行）");
     }
 }

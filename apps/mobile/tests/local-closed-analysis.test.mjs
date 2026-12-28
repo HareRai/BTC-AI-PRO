@@ -464,3 +464,34 @@ test("frozen bracket capture reaches strict replay before independent post sampl
   win.beginClosedFeed(3);win.beginLiveEvidence(3,"",false);win.finishLiveEvidence(2);
   assert.equal(win.liveDiagnosticReceipt(2),null);assert.equal(win.liveDiagnosticReceipt(3),null);
 });
+
+test("strictly denied prefix can finish only a separate bounded clock diagnostic",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), socket=read(base+"PublicObservationSocket.java"),
+    bracket=read(base+"CaptureClockBracket.java"), session=read(base+"CaptureBracketSession.java"),
+    note=read(base+"RejectedPrefixClockNote.java");
+  assert.match(pane,/if\(deniedPrefix!=null&&!"继续读取".equals\(v\)\)deniedPrefix.set\(prefix\)/);
+  const start=pane.indexOf('if(!"继续读取".equals(prefix)||!observer.readyForReads()||id!=generation)');
+  const end=pane.indexOf("final PublicObservationSocket transport=observer",start);
+  assert.ok(start>=0&&end>start);
+  const denied=pane.slice(start,end);
+  assert.match(denied,/bracketMode&&id==generation&&bracketProbe==bracketReader&&deniedPrefix!=null/);
+  assert.match(denied,/rejected.session==bracketSession/);
+  assert.match(denied,/RejectedPrefixClockNote.bind\(prefix,points\)/);
+  assert.match(denied,/observer.freezeDeniedPrefix\(bracketSession,rejected\)/);
+  assert.match(denied,/frozen!=null&&bracket.captureEnded\(frozen\)/);
+  assert.match(denied,/bracket.finishRejectedPrefix\(0,points\)/);
+  assert.match(denied,/bracketText=note.describe\(partial\)/);
+  assert.match(denied,/return;\s*}\s*}\s*$/);
+  assert.doesNotMatch(denied,/chunks\s*\(run|livePacket\s*=|complete\s*=|sampler\s*=|\.readOne\(/);
+  assert.match(socket,/synchronized CaptureClockBracket.Point freezeDeniedPrefix/);
+  assert.match(socket,/prefix.startWall!=clockStartWall\|\|prefix.startElapsed!=clockStartElapsed/);
+  const close=socket.indexOf("close();",socket.indexOf("synchronized CaptureClockBracket.Point freezeDeniedPrefix"));
+  const point=socket.indexOf("return new CaptureClockBracket.Point(wall,elapsed)",close);
+  assert.ok(close>=0&&point>close);
+  assert.match(session,/finishRejectedPrefix\(int attempts,List<CaptureClockBracket.Point> exactPrefix\)/);
+  assert.match(session,/validRejectedPrefixCoordinates\(start,end,exactPrefix,attempts\)/);
+  assert.match(bracket,/else if\(RestClockLedger.audit\(start.wall,start.mono,end.wall,end.mono,attempts,rest\).verified!=RestClockLedger.COUNT\)/);
+  assert.match(note,/REST 0\/19，绝非完整行情准入/);
+  assert.match(note,/原行情拒绝保持有效，不发布/);
+});
