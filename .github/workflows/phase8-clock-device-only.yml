@@ -100,9 +100,9 @@ jobs:
           EMULATOR="$ANDROID_HOME/emulator/emulator"
           test -x "$ADB" && test -x "$EMULATOR"
           "$ADB" version
-          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" > "$RUNNER_TEMP/emulator-dependencies.txt"
-          if grep "not found" "$RUNNER_TEMP/emulator-dependencies.txt"; then exit 1; fi
-          "$EMULATOR" -version
+          # The SDK launcher establishes its own bundled-library path. Bare QEMU ldd is not an admission check.
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" > "$RUNNER_TEMP/emulator-dependencies.txt" || true
+          "$EMULATOR" -version | tee "$RUNNER_TEMP/emulator-version.txt"
           "$EMULATOR" -accel-check
           echo no | "$AVDMANAGER" create avd -n btc-preview-upgrade-retry -k 'system-images;android-35;google_apis;x86_64' --force
           "$ADB" start-server
@@ -119,8 +119,11 @@ jobs:
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
+          "$ADB" shell cmd connectivity airplane-mode enable
           "$ADB" shell svc wifi disable
           "$ADB" shell svc data disable
+          mkdir -p "$RUNNER_TEMP/upgrade-evidence"
+          trap '"$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-preview-upgrade.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
           "$ADB" shell am force-stop com.btcaipro.app.previewstable
           "$ADB" install "$RUNNER_TEMP/clock-instrument/clocklab.apk"
@@ -136,5 +139,6 @@ jobs:
             ${{ runner.temp }}/upgrade-evidence/
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/emulator-dependencies.txt
+            ${{ runner.temp }}/emulator-version.txt
           if-no-files-found: warn
           retention-days: 7
