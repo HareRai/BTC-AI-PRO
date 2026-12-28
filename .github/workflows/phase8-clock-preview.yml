@@ -3,7 +3,7 @@ on:
   push:
     branches: [feat/phase8-production-release]
     # Trigger only an intentional preview candidate, not follow-up evidence pushes.
-    paths: ['.github/workflows/phase8-clock-preview.yml', 'tools/android-runtime-lab/ClockDeviceInstrumentation.java', 'tools/android-runtime-lab/verify-clock-history-upgrade.py', 'tools/runtime-risk-proof/reference_clock_device_fixture.py', 'tools/runtime-risk-proof/closed_recovery_bracket_check.py', 'tools/runtime-risk-proof/closed_recovery_wasm_check.mjs', 'tools/android-runtime-lab/BracketVolumeRecoveryCheck.java', 'tools/runtime-risk-proof/independent_history_check.py', 'tools/runtime-risk-proof/independent_history_wasm_check.mjs']
+    paths: ['.github/workflows/phase8-clock-preview.yml', 'tools/android-runtime-lab/ClockDeviceInstrumentation.java', 'tools/android-runtime-lab/verify-clock-history-upgrade.py', 'tools/runtime-risk-proof/reference_clock_device_fixture.py', 'tools/runtime-risk-proof/closed_recovery_bracket_check.py', 'tools/runtime-risk-proof/closed_recovery_wasm_check.mjs', 'tools/android-runtime-lab/BracketVolumeRecoveryCheck.java', 'tools/runtime-risk-proof/independent_history_check.py', 'tools/runtime-risk-proof/independent_history_wasm_check.mjs', 'tools/runtime-risk-proof/check_history_fallback.py']
   workflow_dispatch:
 permissions:
   contents: read

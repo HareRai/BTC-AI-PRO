@@ -8,7 +8,7 @@ from app.market import Invalid
 from closed_feed import confirmed_period
 # Extract the actual production helper verbatim using the same source loader.
 ns={"json":json,"STEPS":f.market.STEPS,"Invalid":Invalid}
-exec(f.extract("tools/android-runtime-lab/assets/closed_feed.py",{"verify_closed_recovery"})[0],ns)
+exec("\n\n".join(f.extract("tools/android-runtime-lab/assets/closed_feed.py",{"verify_independent_pairs","verify_closed_recovery"})),ns)
 verify=ns["verify_closed_recovery"]
 target=f.archive.boundary("1m",f.BASE+41000)
 prior=f.BASE+41000
