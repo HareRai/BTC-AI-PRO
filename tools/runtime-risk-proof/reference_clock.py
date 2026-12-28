@@ -234,3 +234,91 @@ def assess(packet,periods,evidence,*,full):
     except (Refusal,TypeError,ValueError,KeyError,IndexError,AttributeError,UnicodeError,OverflowError,ArithmeticError) as exc:
         result["reason"]=str(exc) if isinstance(exc,Refusal) else "malformed evidence or market input"
     return result
+
+# Separate REST-only historical observation. The strict reference replay above
+# is never relaxed, and no WS price, volume or inferred timestamp enters this
+# observation. Clock-uncertain WS values are not repaired, replayed or used.
+def historical_ws_exclusion(packet, anchor):
+    from app.archive import candle
+    from app.market import SYMBOL, number
+    from live_core import TOPICS, TOPIC
+
+    frames=packet.get("frames")
+    must(type(frames) is list and 0<len(frames)<=4096,"invalid frame count")
+    last_wall,last_mono=anchor.wall,anchor.elapsed
+    acks=set(); last_ping=anchor.elapsed; ack_at=None
+    size=0; uncertain=0; rows_seen=0
+    for f in frames:
+        must(type(f) is dict and set(f)=={"wall","elapsed","raw"} and type(f["raw"]) is str,"bad frame envelope")
+        wall,m,raw=f["wall"],f["elapsed"],f["raw"]
+        q=anchor.coordinates(wall,m)
+        must(wall>=last_wall and m>=last_mono,"frame order")
+        last_wall,last_mono=wall,m
+        n=len(raw.encode("utf-8",errors="strict"));size+=n
+        must(n<=1048576 and size<=8*1024*1024,"frame size")
+        must(len(acks)==len(TOPICS) or m-anchor.elapsed<=20000,"ack deadline")
+        must(m-last_ping<=25000,"heartbeat deadline")
+        if raw=="Ping":
+            last_ping=m
+            continue
+        msg=json.loads(raw)
+        must(type(msg) is dict and type(msg.get("code")) is int and msg["code"]==0,"bad WS response")
+        key=msg.get("id")
+        if key is not None and not msg.get("data"):
+            must(key in TOPICS and key not in acks,"invalid ack")
+            acks.add(key)
+            if len(acks)==len(TOPICS):ack_at=m
+            continue
+        topic=msg.get("dataType")
+        must(topic in acks and topic in TOPICS and type(msg.get("data")) is list and bool(msg["data"]),"unacknowledged or invalid topic")
+        for row in msg["data"]:
+            must(type(row) is dict and epoch(row.get("T")),"invalid event timestamp")
+            t=row["T"]
+            must(t<=q[1],"definitely future WS event")
+            rows_seen+=1
+            if topic==TOPIC:
+                must(row.get("s")==SYMBOL and str(row.get("t")).isdigit(),"trade identity")
+                number(row["p"]);number(row["q"])
+                must(q[1]-t<=30000,"stale trade")
+                uncertain+=int(t>q[0])
+            else:
+                period=topic.removeprefix(SYMBOL+"@kline_")
+                must(msg.get("s")==SYMBOL and period in STEPS and boundary(period,t)==t,"candle identity")
+                # Validate the raw values only. This upper-coordinate check does
+                # not confirm a forming/closed row, and its result is discarded.
+                candle(period,dict(time=t,open=row["o"],high=row["h"],low=row["l"],
+                    close=row["c"],volume=row["v"]),q[1],"BingX WS")
+                uncertain+=int(t>q[0] or ((t+STEPS[period]<=q[0])!=(t+STEPS[period]<=q[1])))
+    must(ack_at is not None and anchor.elapsed+anchor.duration-last_ping<=25000,"incomplete WS identity or heartbeat")
+    must(rows_seen>0 and uncertain>0,"no uncertain WS events to exclude")
+    return ack_at,rows_seen,uncertain
+
+
+def assess_closed_only(packet, periods, evidence):
+    from closed_feed import analyze, confirmed_period
+    result={"closed_only":False,"ready":False,"publish":False}
+    try:
+        anchor=anchor_for(packet,evidence,full=True)
+        ack_at,seen,uncertain=historical_ws_exclusion(packet,anchor)
+        pages=ordered_rest(packet,periods,anchor)
+        must(all(v["requestedElapsed"]>=ack_at for _,v in pages),"REST before subscription identity")
+        outputs=[]
+        for i in (0,1):
+            p,r=projected(packet,periods,anchor,i)
+            # Each pair must independently pass the original archive validator
+            # at BOTH reference bounds, including equal rows and latest close.
+            for period in STEPS:
+                must(bool(confirmed_period(period,r[period],p["wall"])),"unconfirmed closed period")
+            view=analyze({"at":p["wall"],"periods":r})
+            must(view["source"]=="BingX REST" and view["publish"] is False and view["strategy"]=="未开放"
+                and set(view["periods"])==set(STEPS) and all(v["ready"] is True for v in view["periods"].values()),
+                "incomplete closed analysis")
+            outputs.append(view)
+        must(outputs[0]["periods"]==outputs[1]["periods"] and outputs[0]["expires"]==outputs[1]["expires"],"historical results differ across clock bounds")
+        result.update(closed_only=True, reason="independent closed REST observation only",
+            offset_interval=[anchor.lower_utc-anchor.wall,anchor.upper_utc-anchor.wall],
+            as_of_interval=list(anchor.coordinates(packet["wall"],packet["elapsed"])),
+            periods=outputs[0]["periods"], ws_rows_excluded=seen, ws_uncertain=uncertain)
+    except (Refusal,TypeError,ValueError,KeyError,IndexError,AttributeError,UnicodeError,OverflowError,ArithmeticError):
+        result["reason"]="independent closed REST evidence incomplete or contradictory"
+    return result

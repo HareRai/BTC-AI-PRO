@@ -252,7 +252,7 @@ function clockReferenceReplay(packet,periods,proof,full){
   try{
     pythonRuntime.globals.set("_clock_reference_native",JSON.stringify({packet,periods,proof,full}));installed=true;
     return JSON.parse(pythonRuntime.runPython(
-      "import json\nfrom reference_clock import assess\njson.dumps((lambda x: assess(x['packet'],x['periods'],x['proof'],full=x['full']))(json.loads(_clock_reference_native)),ensure_ascii=False,allow_nan=False)"
+      "import json\nfrom reference_clock import assess, assess_closed_only\n_x=json.loads(_clock_reference_native)\n_ref=assess(_x['packet'],_x['periods'],_x['proof'],full=_x['full'])\nif _x['full'] and not _ref['conditional_historical']: _ref['closed_observation']=assess_closed_only(_x['packet'],_x['periods'],_x['proof'])\njson.dumps(_ref,ensure_ascii=False,allow_nan=False)"
     ));
   }catch{return null}
   finally{if(installed)pythonRuntime.globals.delete("_clock_reference_native")}
@@ -284,6 +284,32 @@ window.finishClockReference=id=>{
     if(output?.conditional_historical===true&&output?.collection_allowed===false&&output?.ready===false&&output?.publish===false&&
        Array.isArray(offsets)&&offsets.length===2&&offsets.every(Number.isSafeInteger)&&offsets[0]>=-5000&&offsets[1]<=5000&&offsets[0]<=offsets[1]&&offsets[1]-offsets[0]<=300&&Date.now()-packet.wall<=32000&&Date.now()>=packet.wall){
       reportCapture(id,original+"\n条件校时后历史采集核验通过：9/9频道 · 8/8周期 · 19/19公开读取 · 时间条件区间 ["+offsets[0]+", "+offsets[1]+"]ms。非当前实时策略，不发布。");
-    }else reportCapture(id,original+"\n条件校时历史核验未通过，原准入结果不变；不发布。");
+    }else {
+      const history=output?.closed_observation, offsets=history?.offset_interval, asOf=history?.as_of_interval;
+      const keys=["1m","5m","15m","30m","1h","4h","1d","1w"];
+      const interval=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isSafeInteger)&&x[0]<=x[1]&&x[1]-x[0]<=300;
+      const valid=history?.closed_only===true&&history.ready===false&&history.publish===false&&
+        interval(offsets)&&offsets[0]>=-5000&&offsets[1]<=5000&&interval(asOf)&&
+        [packet.startWall,packet.elapsed,packet.startElapsed].every(Number.isSafeInteger)&&
+        asOf[0]===packet.startWall+packet.elapsed-packet.startElapsed+offsets[0]&&
+        asOf[1]===packet.startWall+packet.elapsed-packet.startElapsed+offsets[1]&&
+        Number.isSafeInteger(history.ws_rows_excluded)&&Number.isSafeInteger(history.ws_uncertain)&&
+        history.ws_uncertain>0&&history.ws_uncertain<=history.ws_rows_excluded&&
+        history.periods&&Object.keys(history.periods).length===8&&keys.every(k=>{
+          const r=history.periods[k];
+          return r?.ready===true&&Number.isSafeInteger(r.size)&&r.size>=200&&r.size<=500&&
+            Number.isSafeInteger(r.close_time)&&r.close_time<=asOf[0]&&[-1,0,1].includes(r.trend)&&
+            (r.rsi===null||(Number.isFinite(r.rsi)&&r.rsi>=0&&r.rsi<=100));
+        })&&Date.now()-packet.wall<=32000&&Date.now()>=packet.wall;
+      if(valid){
+        // Archive only: no quote, live freshness badge, strategy candidate,
+        // worker, or reuse by the ordinary closed-feed/live path.
+        const stamp=new Date(asOf[0]).toLocaleString("zh-CN");
+        const lines=keys.map(k=>{const r=history.periods[k];return k+"："+(r.trend===1?"偏多":r.trend===-1?"偏空":"中性")+" · "+r.size+" 根已收盘K线";});
+        closed.textContent="独立收盘历史分析（本次冻结快照，非实时） · "+stamp+"\n"+lines.join("\n")+"\n所有WebSocket行情值均未使用；19/19公开读取，八周期独立双读通过。";
+        strategy.textContent="观望：实时行情时间仍不确定，不评估策略或生成策略单。";
+        reportCapture(id,original+"\n完整实时条件核验仍未通过；独立收盘历史分析8/8周期通过。隔离全部"+history.ws_rows_excluded+"条WS行情值（"+history.ws_uncertain+"条时间不确定），不发布策略。");
+      }else reportCapture(id,original+"\n条件校时历史核验未通过，原准入结果不变；不发布。");
+    }
   }catch{reportCapture(id,original+"\n条件校时证据过期或不完整，原准入结果不变；不发布。")}
 };
