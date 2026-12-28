@@ -402,9 +402,9 @@ test("complete time bracket is opt-in, bound to real socket generation and read-
   assert.match(pane,/bracketSession=observer.currentSession\(\);\s*if\(!bracket.captureStarted\(observer.captureClockStart\(bracketSession\)\)\)/);
   assert.match(socket,/session=buffer.begin\(wall,elapsed\);\s*clockStartWall=wall;clockStartElapsed=elapsed;/);
   assert.match(socket,/return expected!=0L&&expected==currentSession\(\)\s*\?new CaptureClockBracket.Point\(clockStartWall,clockStartElapsed\):null/);
-  assert.match(pane,/observer.close\(\);\s*if\(snapshot.session==bracketSession&&bracket.captureEnded/);
+  assert.match(pane,/observer.close\(\);\s*final boolean bracketEndBound=snapshot.session==bracketSession&&\s*bracket.captureEnded/);
   assert.match(pane,/bracket.finish\(sampler.attempts\(\),restTimingEntries,points\)/);
-  assert.match(pane,/if\(bracketMode\)livePacket=encode\(snapshot,riskInputs\)/);
+  assert.match(pane,/final String originalCapture=encode\(snapshot,riskInputs\)/);
   assert.match(pane,/BracketMarketClockNote.describe\(proof,snapshot,restTimingEntries\)/);
   assert.match(pane,/if\(bracketMode\)showLiveReceipt\(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming,false\)/);
   assert.match(pane,/final LiveRecoveryWindow recovery=live&&!bracketMode/);
@@ -419,4 +419,48 @@ test("complete time bracket is opt-in, bound to real socket generation and read-
   assert.match(window,/RESERVE=PRE\+GAP\+MARKET/);
   assert.match(note,/仅诊断，原行情门结果不变/);
   for(const source of [session,bracket,window,note])assert.doesNotMatch(source,/setCurrentTimeMillis|evaluateJavascript|publish\(|\/trade\//);
+});
+
+test("frozen bracket capture reaches strict replay before independent post sampling; historical receipt survives delay",async()=>{
+  const {runInNewContext}=await import("node:vm");
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"),js=read("../../../tools/runtime-risk-proof/live-pane.js");
+  const early=pane.indexOf("final String originalCapture=encode(snapshot,riskInputs)");
+  const dispatch=pane.indexOf("chunks(run,originalCapture,false)",early);
+  const post=pane.indexOf("bracket.finish(sampler.attempts(),restTimingEntries,points)",early);
+  assert.ok(early>=0&&dispatch>early&&post>dispatch);
+  assert.match(pane.slice(early,post),/if\(id!=generation\|\|run!=job\|\|web==null\|\|bracketProbe!=bracketReader\|\|/);
+  assert.match(pane,/else if\(!bracketMode\)chunks\(run,captured,false\)/);
+  assert.match(pane,/final long at=bracketMode&&captureWall>0L\?captureWall:System.currentTimeMillis\(\)/);
+  assert.match(js,/Date.now\(\)-packet.wall>15000/);
+  const NOW=1798446680728;
+  let now=NOW, calls=0;
+  const panels=new Map(), globals=new Map();
+  const win={
+    beginClosedFeed(id){ctx.activeFeed={id,periods:{}};},
+    cancelClosedFeed(){ctx.activeFeed=undefined;},
+  };
+  const ctx={window:win,document:{querySelector(k){if(!panels.has(k))panels.set(k,{textContent:""});return panels.get(k);}},
+    Date:{now:()=>now}, TextDecoder,Uint8Array,atob,clearTimeout,setTimeout,
+    pythonRuntime:{globals:{set:(k,v)=>globals.set(k,v),delete:k=>globals.delete(k)},
+      runPython(){calls++;const input=JSON.parse(globals.get("_live_native_text"));
+      assert.equal(input.packet.wall,NOW);return JSON.stringify({ready:false,publish:false,
+        reason:"实时行情未就绪 · 逐笔成交时间比采集时间晚 777 毫秒，禁止使用未来报价"});}}};
+  runInNewContext(js,ctx);
+  const chunk=Buffer.from(JSON.stringify({wall:NOW})).toString("base64");
+  win.beginClosedFeed(1);win.beginLiveEvidence(1,"",false);
+  now=NOW+1000;win.pushLiveEvidenceChunk(1,0,1,chunk);win.finishLiveEvidence(1);
+  assert.equal(calls,1);assert.match(win.liveDiagnosticReceipt(1),/逐笔成交时间比采集时间晚 777/);
+  now=NOW+17500;
+  assert.match(win.liveDiagnosticReceipt(1),/逐笔成交时间比采集时间晚 777/);
+  win.finishLiveEvidence(1);assert.equal(calls,1);
+  // If a packet arrives only after post samples, the unmodified 15s gate
+  // rejects it before Python. Retained old receipts never cross run/cancel.
+  win.beginClosedFeed(2);win.beginLiveEvidence(2,"",false);
+  assert.equal(win.liveDiagnosticReceipt(1),null);
+  win.pushLiveEvidenceChunk(2,0,1,chunk);win.finishLiveEvidence(2);
+  assert.equal(calls,1);assert.match(win.liveDiagnosticReceipt(2),/采集证据超时或校验失败/);
+  win.cancelClosedFeed();assert.equal(win.liveDiagnosticReceipt(2),null);
+  win.beginClosedFeed(3);win.beginLiveEvidence(3,"",false);win.finishLiveEvidence(2);
+  assert.equal(win.liveDiagnosticReceipt(2),null);assert.equal(win.liveDiagnosticReceipt(3),null);
 });

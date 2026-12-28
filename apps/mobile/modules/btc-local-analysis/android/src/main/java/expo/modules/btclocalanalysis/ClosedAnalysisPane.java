@@ -760,7 +760,21 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 // Freeze the exact capture and disconnect before auxiliary HTTP.
                                 // No later quote/price is imported into this original recording.
                                 observer.close();
-                                if(snapshot.session==bracketSession&&bracket.captureEnded(new CaptureClockBracket.Point(snapshot.wall,snapshot.elapsed))){
+                                final boolean bracketEndBound=snapshot.session==bracketSession&&
+                                    bracket.captureEnded(new CaptureClockBracket.Point(snapshot.wall,snapshot.elapsed));
+                                // Send the original immutable packet NOW, before waiting at
+                                // least 17.5s for the five post-clock samples. The WebView
+                                // keeps the strict original 15s capture-age rejection.
+                                final String originalCapture=encode(snapshot,riskInputs);
+                                if(!ui.post(()->{
+                                    if(id!=generation||run!=job||web==null||bracketProbe!=bracketReader||
+                                        getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+                                    chunks(run,originalCapture,false);
+                                })){
+                                    liveReason="原始行情证据未能及时送达，已阻断";return;
+                                }
+                                livePacket=originalCapture;
+                                if(bracketEndBound){
                                     java.util.ArrayList<CaptureClockBracket.Point> points=new java.util.ArrayList<>();
                                     for(LiveFrameBuffer.Frame frame:snapshot.frames)points.add(new CaptureClockBracket.Point(frame.wall,frame.elapsed));
                                     ui.post(()->{if(id==generation&&bracketProbe==bracketReader)status.setText("行情已冻结，正在核对本轮后置时钟证据（最多5次，不发布）。");});
@@ -771,7 +785,6 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                     }else bracketText="完整时钟证据未通过；"+bracket.reason()+"。原行情拒绝保持有效。";
                                 }else bracketText="完整时钟证据未通过：实际会话终点无效。";
                             }
-                            if(bracketMode)livePacket=encode(snapshot,riskInputs);
                             if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
                             }
@@ -804,7 +817,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     final boolean finished=complete;
                     final String captured=livePacket,reason=liveReason,held=rehearsalState;
                     final long anchorWall=captureWall,anchorElapsed=captureElapsed;
-                    final long at=System.currentTimeMillis();
+                    final long at=bracketMode&&captureWall>0L?captureWall:System.currentTimeMillis();
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
                     final String restTiming=RestClockLedger.audit(captureStartWall,captureStartElapsed,anchorWall,anchorElapsed,attempts,restTimingEntries).receipt()+
                         (bracketMode?"\n"+bracketText:"");
@@ -819,7 +832,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         if(live){
                             if(held!=null)send("window.finishNativeRehearsal?.("+run+","+JSONObject.quote(held)+")");
                             else if(captured==null)send("window.failLiveEvidence?.("+run+","+JSONObject.quote(reason)+")");
-                            else chunks(run,captured,false);
+                            else if(!bracketMode)chunks(run,captured,false);
+                            // Explicit bracket mode already sent the immutable capture
+                            // before the post-clock group; never replay it again here.
                         }
                         // Ask the renderer for this run's bounded terminal receipt.
                         // Queue before closed-feed rendering expiry can clear the web panel.
