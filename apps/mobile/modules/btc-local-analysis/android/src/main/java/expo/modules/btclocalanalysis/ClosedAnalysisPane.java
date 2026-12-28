@@ -306,7 +306,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     // receipt is shown above the scrollable WebView even after the old
     // observation expires, and explicitly identified as historical evidence.
     private void showLiveReceipt(int id,int run,long at,String stage,int attempts,
-            LiveRecoveryWindow planned,LiveRecoveryWindow previous,FormingVolumeStop.Regression regression){
+            LiveRecoveryWindow planned,LiveRecoveryWindow previous,FormingVolumeStop.Regression regression,long anchorWall,long anchorElapsed){
         if(id!=generation||run!=job||web==null)return;
         // Native receipt is available even if the WebView callback is lost.
         // It uses only typed public fields captured before invalidation.
@@ -333,7 +333,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             String terminal="本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic;
             status.setText(terminal);
             if(ClockDiagnosticPolicy.eligible(receipt,riskDraft.isEmpty(),planned!=null||previous!=null))
-                beginClockDiagnostic(id,run,terminal);
+                beginClockDiagnostic(id,run,terminal,anchorWall,anchorElapsed);
         });
     }
     // Package identity stays stable across upgrade; read installed manifest, not package suffix.
@@ -364,11 +364,14 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
     // This is a separate, one-shot auxiliary diagnostic after an actual future-quote denial.
     // It never invokes the live parser, storage, fund/strategy logic, or changes any clock.
-    private void beginClockDiagnostic(int id,int run,String terminal){
+    private void beginClockDiagnostic(int id,int run,String terminal,long anchorWall,long anchorElapsed){
         final long now=SystemClock.elapsedRealtime();
         final ExecutorService pool=executor;
         if(id!=generation||run!=job||pool==null||clockProbe!=null||pendingRecovery!=null||
             !ready||!riskDraft.isEmpty()||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!ClockDiagnosticPolicy.continuous(anchorWall,anchorElapsed,System.currentTimeMillis(),now)){
+            status.setText(terminal+"\n独立时钟核验未启动：原采集终点与当前时钟不连续，无法归因。");return;
+        }
         if(rateWait(now)>0||ClosedPairPolicy.PUBLIC_QUOTA.remaining(now)>0||!claim(now)){
             status.setText(terminal+"\n独立时钟核验未启动：冷却、限额或其他任务占用；原行情仍阻断。");return;
         }
@@ -390,7 +393,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 ClockDiagnosticPolicy.Result result=ClockDiagnosticPolicy.collect(clock,probe::read,
                     ()->clockProbe==probe&&id==generation,
                     ()->rateWait(SystemClock.elapsedRealtime())==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(SystemClock.elapsedRealtime())==0L,
-                    now+ClockDiagnosticPolicy.GAP);
+                    now+ClockDiagnosticPolicy.GAP,anchorWall,anchorElapsed);
                 outcome=result.receipt();
             }catch(ClosedPairPolicy.Failure e){
                 if(e.reason==ClosedPairPolicy.Reason.RATE_LIMIT)pauseAfterRateLimit(SystemClock.elapsedRealtime(),e.cooldownMs);
@@ -560,6 +563,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 boolean complete=false;
                 PublicObservationSocket observer=null;
                 String livePacket=null;
+                long captureWall=-1,captureElapsed=-1;
                 String rehearsalState=null;
                 String liveReason="实时连接或证据未就绪";
                 String stage="初始前检（未读 REST）";
@@ -673,6 +677,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
                         if(snapshot!=null){
                             livePacket=encode(snapshot,riskInputs);
+                            captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;
                             stage=hold?"同连接影子核验":"完整采集复核";
                             if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
@@ -699,6 +704,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     OWNER.set(false);
                     final boolean finished=complete;
                     final String captured=livePacket,reason=liveReason,held=rehearsalState;
+                    final long anchorWall=captureWall,anchorElapsed=captureElapsed;
                     final long at=System.currentTimeMillis();
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
                     final long finishedElapsed=SystemClock.elapsedRealtime();
@@ -716,7 +722,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // Ask the renderer for this run's bounded terminal receipt.
                         // Queue before closed-feed rendering expiry can clear the web panel.
                         if(live&&recovery!=null&&run==job&&getWindowVisibility()==VISIBLE&&isAttachedToWindow())armRecovery(id,run,recovery,expectedStart);
-                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression);
+                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed);
                         if(finished){
                             if(historicalRecovery){
                                 // Pass only time coordinates, never rejected OHLCV or old pages.

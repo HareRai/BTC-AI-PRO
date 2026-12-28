@@ -20,7 +20,7 @@ final class ClockDiagnosticPolicy {
     static boolean validTime(Object code,Object stamp){
         return Integer.valueOf(0).equals(code)&&stamp instanceof Long&&(Long)stamp>=1500000000000L&&(Long)stamp<=9999999999999L;
     }
-    static final long GAP=3500L, BUDGET=30000L, PER_CALL=8000L;
+    static final long GAP=3500L, BUDGET=30000L, PER_CALL=8000L, MAX_ANCHOR_AGE=45000L;
     static final int MAX_READS=5;
     interface Clock {long elapsed(); void sleep(long ms)throws InterruptedException;}
     interface Reader {ClockEvidence.Sample read(long deadline)throws Exception;}
@@ -35,10 +35,16 @@ final class ClockDiagnosticPolicy {
                 "\n仅供时差诊断；不调整手机时间、不放行行情或发布策略。";
         }
     }
-    static Result collect(Clock clock,Reader reader,BooleanSupplier active,BooleanSupplier quota,long notBefore)throws Exception{
+    static boolean continuous(long baseWall,long baseElapsed,long wall,long elapsed){
+        if(baseWall<1500000000000L||baseWall>9999999999999L||wall<baseWall||wall>9999999999999L||baseElapsed<0||elapsed<baseElapsed)return false;
+        long dw=wall-baseWall,dm=elapsed-baseElapsed;
+        return dw<=MAX_ANCHOR_AGE&&dm<=MAX_ANCHOR_AGE&&Math.abs(dw-dm)<=10;
+    }
+    static Result collect(Clock clock,Reader reader,BooleanSupplier active,BooleanSupplier quota,long notBefore,long anchorWall,long anchorElapsed)throws Exception{
         if(clock==null||reader==null||active==null||quota==null)return new Result(0,null,"诊断不可用");
         long begin=clock.elapsed();
         if(begin<0||begin>Long.MAX_VALUE-BUDGET||notBefore<0||notBefore>begin+GAP)return new Result(0,null,"时间异常");
+        if(anchorWall<1500000000000L||anchorWall>9999999999999L||anchorElapsed<0||begin<anchorElapsed||begin-anchorElapsed>MAX_ANCHOR_AGE)return new Result(0,null,"采集终点时钟证据不足");
         long until=begin+BUDGET, next=Math.max(begin,notBefore);
         ArrayList<ClockEvidence.Sample> samples=new ArrayList<>();
         for(int i=0;i<MAX_READS;i++){
@@ -57,11 +63,14 @@ final class ClockDiagnosticPolicy {
             if(!active.getAsBoolean())return new Result(samples.size(),null,"已取消");
             if(sample==null||after<before||after>=until||after>callEnd||sample.monoSend<before||sample.monoReceive>after||
                 sample.monoReceive-sample.monoSend>PER_CALL)return new Result(samples.size(),null,"数据或时序异常，停止");
+            if(!continuous(anchorWall,anchorElapsed,sample.send,sample.monoSend)||
+                !continuous(anchorWall,anchorElapsed,sample.receive,sample.monoReceive))
+                return new Result(samples.size()+1,null,"与原采集终点时钟不连续，无法归因");
             samples.add(sample);
             if(!quota.getAsBoolean())return new Result(samples.size(),null,"冷却或限额，停止");
             next=after+Math.min(until-after,GAP);
         }
         ClockEvidence.Interval interval=ClockEvidence.assess(samples);
-        return new Result(samples.size(),interval,interval==null?"有效证据不足或互相冲突":"条件区间已计算");
+        return new Result(samples.size(),interval,interval==null?"有效证据不足或互相冲突":"采集终点至核验时钟连续，条件区间已计算");
     }
 }

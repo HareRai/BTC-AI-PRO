@@ -151,7 +151,7 @@ test("one-shot recovery is foreground-only and restarts the complete evidence fl
   assert.match(plan,/alreadyRetried\|\|privateProfile\|\|!knownVolumeCause\|\|captured/);
   assert.match(plan,/if\(consumed\)return false;\s*consumed=true/);
   assert.match(plan,/active&&now>=notBefore&&now<=notBefore\+WAKE_WINDOW_MS&&rateWait==0L&&quotaWait==0L/);
-  assert.match(pane,/generation\+\+;cancelPendingRecovery\(\);closeLive\(\)/);
+  assert.match(pane,/generation\+\+;cancelPendingRecovery\(\);cancelClockProbe\(\);closeLive\(\)/);
   assert.match(pane,/if\(pendingRecovery!=plan\)return/);
   assert.match(pane,/id==generation&&run==job&&ready&&web!=null&&getWindowVisibility\(\)==VISIBLE&&isAttachedToWindow\(\)&&riskDraft.isEmpty\(\)/);
   assert.match(pane,/plan.take\(now,active&&lastAcquisitionStart\(\)==expectedStart&&\(!plan.historicalOnly\(\)\|\|plan.historyWallAllowed\(System.currentTimeMillis\(\)\)\),rateWait\(now\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(now\)\)/);
@@ -231,7 +231,7 @@ test("volume failure receipt comes from bounded native fields, survives one-shot
   assert.match(pane,/previous==null\?"":previous.firstDiagnostic\(\)/);
   assert.match(pane,/regression==null\?"":.*regression.receipt\(\)/);
   assert.match(pane,/status.setText\(\(planned!=null[\s\S]*?\+diagnostic\);\s*web.evaluateJavascript/);
-  assert.match(pane,/\+receipt\+extra\+diagnostic\)/);
+  assert.match(pane,/String terminal=[^\n]*\+receipt\+extra\+diagnostic;\s*status.setText\(terminal\);/);
   assert.doesNotMatch(pane,/JSONObject.quote\((?:diagnostic|regression|previous.firstDiagnostic|plan.firstDiagnostic)/);
   assert.doesNotMatch(pane,/put\("(?:diagnostic|regression|firstRegression)"/);
 });
@@ -332,4 +332,36 @@ test("only independent historical 1m uses safe window, original live gate stays 
   assert.match(guard,/60000L-phase<=24000L\?62000L-phase:0L/);
   assert.match(guard,/deadline-clock.elapsed\(\)<=wait\+22000L/);
   assert.match(pane,/独立历史收盘复核未完成；实时准入仍阻断，不发布策略。.*\+reason/);
+});
+
+test("future timestamp diagnosis is a separate bounded display-only activity with original snapshot continuity",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), policy=read(base+"ClockDiagnosticPolicy.java"), reader=read(base+"PublicClockReader.java");
+  const method=pane.slice(pane.indexOf("private void beginClockDiagnostic("),pane.indexOf("private String jsResult("));
+  assert.match(pane,/captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;/);
+  assert.match(pane,/if\(ClockDiagnosticPolicy.eligible\(receipt,riskDraft.isEmpty\(\),planned!=null\|\|previous!=null\)\)\s*beginClockDiagnostic\(id,run,terminal,anchorWall,anchorElapsed\)/);
+  assert.match(method,/ClockDiagnosticPolicy.continuous\(anchorWall,anchorElapsed,System.currentTimeMillis\(\),now\)/);
+  assert.match(method,/rateWait\(now\)>0\|\|ClosedPairPolicy.PUBLIC_QUOTA.remaining\(now\)>0\|\|!claim\(now\)/);
+  assert.match(method,/\(\)->clockProbe==probe&&id==generation/);
+  assert.match(method,/now\+ClockDiagnosticPolicy.GAP,anchorWall,anchorElapsed/);
+  assert.match(method,/pauseAfterRateLimit\(/);
+  assert.match(method,/finally\{try\{probe.close\(\);\}catch\(RuntimeException ignored\)\{\}finally\{OWNER.set\(false\);\}\}/);
+  assert.match(method,/if\(clockProbe!=probe\|\|id!=generation\|\|run!=job\|\|web==null\|\|getWindowVisibility\(\)!=VISIBLE\|\|!isAttachedToWindow\(\)\)return/);
+  assert.match(method,/status.setText\(terminal\+"\\n"\+osNote\+"\\n"\+report\)/);
+  assert.doesNotMatch(method,/send\(|evaluateJavascript|publish\(|SystemClock.setCurrentTimeMillis|window\./);
+  assert.match(pane,/generation\+\+;cancelPendingRecovery\(\);cancelClockProbe\(\);closeLive\(\)/);
+  assert.match(pane,/if\(probe!=null\)\{try\{probe.close\(\);\}/);
+  assert.match(pane,/getPackageInfo\(getContext\(\).getPackageName\(\),0\)/);
+  assert.match(pane,/p.getLongVersionCode\(\):p.versionCode/);
+  assert.match(pane,/SystemClock.currentNetworkTimeClock\(\).millis\(\)/);
+  assert.match(policy,/MAX_READS=5/);
+  assert.match(policy,/GAP=3500L, BUDGET=30000L, PER_CALL=8000L, MAX_ANCHOR_AGE=45000L/);
+  assert.match(policy,/!continuous\(anchorWall,anchorElapsed,sample.send,sample.monoSend\)/);
+  assert.match(policy,/!continuous\(anchorWall,anchorElapsed,sample.receive,sample.monoReceive\)/);
+  assert.match(reader,/https:\/\/open-api.bingx.com\/openApi\/swap\/v2\/server\/time/);
+  assert.match(reader,/followRedirects\(false\).followSslRedirects\(false\)/);
+  assert.match(reader,/retryOnConnectionFailure\(false\)/);
+  assert.match(reader,/ClosedPairPolicy.PUBLIC_QUOTA.requireReady\(now\)/);
+  assert.match(reader,/if\(pending!=null\)pending.cancel\(\)/);
+  assert.doesNotMatch(reader,/apiKey|secretKey|Authorization|\/trade\//i);
 });
