@@ -150,11 +150,43 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
         }
         if(System.currentTimeMillis()<target)throw new AssertionError("real clock deadline not reached");
     }
+    void waitRealEngine()throws Exception{
+        // Native onPageFinished can occur before asynchronous Pyodide boot
+        // completes. Wait for the production engine, not just the native text.
+        long limit=SystemClock.elapsedRealtime()+30000;
+        String statusText="";
+        do {
+            statusText=jsString("(()=>{try{return document.querySelector('#status').textContent || ''}catch{return ''}})()");
+            if(statusText!=null && statusText.startsWith("已加载") &&
+                "true".equals(js("typeof pythonRuntime !== 'undefined' && !!pythonRuntime && typeof window.beginClockReference==='function'"))) {
+                check(true,"real_python_engine_loaded");
+                return;
+            }
+            Thread.sleep(100);
+        } while(SystemClock.elapsedRealtime()<limit);
+        throw new AssertionError("real Python engine not loaded: "+statusText);
+    }
+    long realWebClock()throws Exception{
+        // The Java dispatch time is not the WebView execution time. Compare
+        // the real JS timestamp against the native request/response bracket.
+        long before=System.currentTimeMillis(),m0=SystemClock.elapsedRealtime();
+        String raw=jsString("JSON.stringify({wall:Date.now(),native:Function.prototype.toString.call(Date.now).includes('[native code]')})");
+        long after=System.currentTimeMillis(),m1=SystemClock.elapsedRealtime();
+        JSONObject a=new JSONObject(raw);
+        long wall=a.getLong("wall"),rtt=m1-m0;
+        System.out.println("CLOCK_REAL_CLOCK_SAMPLE "+new JSONObject().put("native_before",before).put("webview_wall",wall)
+            .put("native_after",after).put("rtt_ms",rtt).put("date_native",a.getBoolean("native")));
+        check(a.getBoolean("native")&&rtt>=0&&rtt<=1000&&wall>=before-50&&wall<=after+50
+            &&Math.abs((after-before)-rtt)<=100,"webview_native_wall_bracket");
+        return wall;
+    }
     void verifyUnfrozenTiming()throws Exception{
+        waitRealEngine();
         JSONArray fixtures=realTimingFixtures();
         check(fixtures.length()==3,"three_real_clock_full_payloads");
-        long t=System.currentTimeMillis();
-        check("true".equals(js("Math.abs(Date.now()-"+t+")<2000")),"webview_real_wall_clock");
+        long first=realWebClock();
+        Thread.sleep(100);
+        check(realWebClock()>first,"webview_real_wall_clock");
         // Measure actual bridge enqueue/finish and actual Python/WASM. A separate
         // negative test deliberately delays return after real work, never freezes Date.now.
         js("window.__labBegin=window.beginClockReference;window.__labFinish=window.finishClockReference;"+

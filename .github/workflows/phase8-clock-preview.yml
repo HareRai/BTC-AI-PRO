@@ -3,7 +3,7 @@ on:
   push:
     branches: [feat/phase8-production-release]
     # Trigger only an intentional preview candidate, not follow-up evidence pushes.
-    paths: ['.github/workflows/phase8-clock-preview.yml']
+    paths: ['.github/workflows/phase8-clock-preview.yml', 'tools/android-runtime-lab/ClockDeviceInstrumentation.java', 'tools/android-runtime-lab/verify-clock-preview-coexistence.py', 'tools/runtime-risk-proof/reference_clock_device_fixture.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -285,6 +285,7 @@ jobs:
           "$ADB" shell rm -f /data/local/tmp/btc-reference-device-timing.json
           grep -q 'CLOCK_REFERENCE_DEVICE_PASS checks=' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
           test "$(grep -c 'CLOCK_REAL_TIMING' "$RUNNER_TEMP/upgrade-evidence/real-timing-log.txt")" = 3
+          test "$(grep -c 'CLOCK_REAL_CLOCK_SAMPLE' "$RUNNER_TEMP/upgrade-evidence/real-timing-log.txt")" = 2
           ! grep -q 'CLOCK_DEVICE_FAIL' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
           "$ADB" uninstall org.btcaipro.clocklab
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
