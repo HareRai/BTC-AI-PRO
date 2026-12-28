@@ -1,4 +1,4 @@
-name: Conditional reference stable preview and offline device proof
+name: Independent historical preview and offline device proof
 on:
   push:
     branches: [feat/phase8-production-release]
@@ -34,20 +34,20 @@ jobs:
       - run: npm run check && npm test
       - run: npm audit --audit-level=moderate
       - run: npx expo install --check
-      - name: Configure stable preview identity and version 13 (not formal release)
+      - name: Configure independent historical preview identity and version 14 (not formal release)
         run: |
           node - <<'JS'
           const fs = require('fs');
           const p = JSON.parse(fs.readFileSync('app.json','utf8'));
           if (p.expo.android.package !== 'com.btcaipro.app' || p.expo.android.versionCode !== 8) throw Error('unexpected original identity');
-          p.expo.name = 'BTC AI Pro 验证';
-          p.expo.android.package = 'com.btcaipro.app.previewstable';
-          p.expo.android.versionCode = 13;
-          p.expo.version = '1.0.0-rc.6';
+          p.expo.name = 'BTC AI Pro 历史验证';
+          p.expo.android.package = 'com.btcaipro.app.previewhistory';
+          p.expo.android.versionCode = 14;
+          p.expo.version = '1.0.0-rc.7';
           fs.writeFileSync('app.json', JSON.stringify(p,null,2)+'\n');
           JS
           npx expo prebuild -p android --no-install
-      - name: Build version 13 and re-sign exact v12 using disposable CI signer only
+      - name: Build independent version 14; keep exact v13 APK for coexistence proof
         working-directory: apps/mobile/android
         env:
           NODE_ENV: production
@@ -59,35 +59,25 @@ jobs:
           export TEST_STORE_PASS="$secret"
           sed -i -e "s/file('debug.keystore')/file('temporary.keystore')/" \
                  -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
-          grep -q 'com.btcaipro.app.previewstable' app/build.gradle
+          grep -q 'com.btcaipro.app.previewhistory' app/build.gradle
           grep -q 'temporary.keystore' app/build.gradle
-          grep -q 'versionCode 13' app/build.gradle
-          grep -q 'BTC AI Pro 验证' app/src/main/res/values/strings.xml
+          grep -q 'versionCode 14' app/build.gradle
+          grep -q 'BTC AI Pro 历史验证' app/src/main/res/values/strings.xml
           trap 'rm -f app/temporary.keystore' EXIT
           keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore \
             -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA \
             -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro disposable upgrade rehearsal only'
           apk=app/build/outputs/apk/release/app-release.apk
           mkdir "$RUNNER_TEMP/preview"
-          # Download the exact prior disposable v12; compare the archive and member digest.
+          # Exact prior v13 without resigning: independent package identity.
           curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
-            'https://api.github.com/repos/HareRai/BTC-AI-PRO/actions/artifacts/18052672437/zip' -o "$RUNNER_TEMP/old-pair.zip"
-          echo "ec4f1a7b77ec18e538cc58282f8d9a87b9406a3e7795c5794b8ec7356ba54c7c  $RUNNER_TEMP/old-pair.zip" | sha256sum -c -
-          unzip -p "$RUNNER_TEMP/old-pair.zip" disposable-preview-12.apk > "$RUNNER_TEMP/old-v12.apk"
-          echo "58c1655a7f8abc029772b44e7136f7d5297867af95254dd4041fc077484b9bec  $RUNNER_TEMP/old-v12.apk" | sha256sum -c -
+            'https://api.github.com/repos/HareRai/BTC-AI-PRO/actions/artifacts/18061365942/zip' -o "$RUNNER_TEMP/old-pair.zip"
+          echo "28b00e2ddd833e9dcfd010c6168c627d863ad4b9724aca5f9936ef737cc721e8  $RUNNER_TEMP/old-pair.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/old-pair.zip" disposable-preview-13.apk > "$RUNNER_TEMP/preview/disposable-preview-13.apk"
+          echo "b29cb0da30ffb1f85ed3541ffe50806b8a765c5d6f365a3cdc03e5d4e5512b48  $RUNNER_TEMP/preview/disposable-preview-13.apk" | sha256sum -c -
           sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
-          "$sdk" verify --print-certs "$RUNNER_TEMP/old-v12.apk"
-          "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$RUNNER_TEMP/preview/disposable-preview-12.apk" "$RUNNER_TEMP/old-v12.apk"
-          "$sdk" verify --print-certs "$RUNNER_TEMP/preview/disposable-preview-12.apk" > "$RUNNER_TEMP/preview/apk-info-12.txt"
-          python3 - "$RUNNER_TEMP/old-v12.apk" "$RUNNER_TEMP/preview/disposable-preview-12.apk" <<'PY'
-          import zipfile,sys,hashlib,re
-          def payload(p):
-              with zipfile.ZipFile(p) as z:
-                  assert z.testzip() is None
-                  return {n:hashlib.sha256(z.read(n)).digest() for n in z.namelist() if not re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',n,re.I)}
-          assert payload(sys.argv[1])==payload(sys.argv[2])
-          PY
-          version=13
+          "$sdk" verify --print-certs "$RUNNER_TEMP/preview/disposable-preview-13.apk" > "$RUNNER_TEMP/preview/apk-info-13.txt"
+          version=14
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,x86_64
           # No secrets used in the remaining verification steps. Print the exact failing check.
           trap 'echo "::error::APK verification failed at line $LINENO: $BASH_COMMAND"' ERR
@@ -97,10 +87,10 @@ jobs:
           "$sdk" verify --print-certs "$apk"
           aapt="$(dirname "$sdk")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
-          grep -E "^package: name='com.btcaipro.app.previewstable'.*versionCode='$version'" "$RUNNER_TEMP/manifest"
-          expected_name=1.0.0-rc.6
+          grep -E "^package: name='com.btcaipro.app.previewhistory'.*versionCode='$version'" "$RUNNER_TEMP/manifest"
+          expected_name=1.0.0-rc.7
           grep -F "versionName='$expected_name'" "$RUNNER_TEMP/manifest"
-          grep -F "application-label:'BTC AI Pro 验证'" "$RUNNER_TEMP/manifest"
+          grep -F "application-label:'BTC AI Pro 历史验证'" "$RUNNER_TEMP/manifest"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/contents"
           echo "Check React Native bundle and ARM64 libraries"
           grep -q '^assets/index.android.bundle$' "$RUNNER_TEMP/contents"
@@ -186,7 +176,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.clocklab" android:versionCode="1" android:versionName="1">
             <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
             <application android:label="Clock diagnostic lab" android:hasCode="true"/>
-            <instrumentation android:name="org.btcaipro.clocklab.ClockDeviceInstrumentation" android:targetPackage="com.btcaipro.app.previewstable"/>
+            <instrumentation android:name="org.btcaipro.clocklab.ClockDeviceInstrumentation" android:targetPackage="com.btcaipro.app.previewhistory"/>
           </manifest>
           XML
           "$toolsdir/aapt" package -f -M "$testdir/AndroidManifest.xml" -I "$platform" -A "$testdir/assets" -F "$testdir/raw.apk"
@@ -197,24 +187,24 @@ jobs:
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
           sha256sum *.apk | tee SHA256SUMS
-          # New apksigner prints V2 vs V3.0 prefixes; compare verified fingerprints, not labels.
-          for v in 12 13; do
+          # A distinct preview package must not claim the old signer or upgrade.
+          for v in 13 14; do
             sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "apk-info-$v.txt" | sort -u > "cert-$v.txt"
             test "$(wc -l < "cert-$v.txt")" = 1
           done
-          cmp cert-12.txt cert-13.txt
-          rm cert-12.txt cert-13.txt
+          ! cmp -s cert-13.txt cert-14.txt
+          rm cert-13.txt cert-14.txt
           # CI key remains in temporary runner only; artifacts are disposable rehearsal inputs.
           rm -f "$GITHUB_WORKSPACE/apps/mobile/android/app/temporary.keystore"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BTC-AI-Pro-clock-preview-${{ github.sha }}
+          name: BTC-AI-Pro-history-preview-${{ github.sha }}
           path: ${{ runner.temp }}/preview/
           if-no-files-found: error
           retention-days: 7
 
 
-      - name: Android emulator exact old-to-new upgrade and isolated diagnostic UI
+      - name: Android emulator old and new separate installations and isolated historical UI
         working-directory: apps/mobile
         timeout-minutes: 20
         run: |
@@ -272,8 +262,8 @@ jobs:
           "$ADB" shell svc data disable
           mkdir -p "$RUNNER_TEMP/upgrade-evidence"
           trap '"$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
-          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-preview-upgrade.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
-          "$ADB" shell am force-stop com.btcaipro.app.previewstable
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-preview-coexistence.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
+          "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/clock-instrument/clocklab.apk"
           "$ADB" shell am instrument -w org.btcaipro.clocklab/.ClockDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
           grep -q 'CLOCK_REFERENCE_DEVICE_PASS checks=' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
@@ -282,7 +272,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: BTC-AI-Pro-clock-device-evidence-${{ github.sha }}
+          name: BTC-AI-Pro-history-device-evidence-${{ github.sha }}
           path: |
             ${{ runner.temp }}/upgrade-evidence/
             ${{ runner.temp }}/emulator.log
@@ -291,3 +281,4 @@ jobs:
             ${{ runner.temp }}/avd-list.txt
           if-no-files-found: warn
           retention-days: 7
+

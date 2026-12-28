@@ -21,7 +21,7 @@ import org.json.JSONObject;
 
 /** Separate signed test APK, offline synthetic receipts only; never included in the app. */
 public final class ClockDeviceInstrumentation extends Instrumentation {
-    private static final String PKG="com.btcaipro.app.previewstable";
+    private static final String PKG="com.btcaipro.app.previewhistory";
     private static final String FUTURE="实时准入未通过：实时行情未就绪 · 逐笔成交时间比采集时间晚 709 毫秒，禁止使用未来报价\n仅为本次采集证据；真实策略发布未开放。";
     private Object pane;
     private Class<?> type;
@@ -166,6 +166,30 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             fullRaw(909,packet,periods,true);
             js("window.cancelClosedFeed();true");
             check(fullReference(909,packet,proof,19000)==null,"cancel_rejects_stale_generation");
+            JSONObject archive=f.getJSONObject("closed_packet"), archiveBars=f.getJSONObject("closed_periods"),
+                archiveProof=f.getJSONObject("closed_evidence");
+            fullRaw(910,archive,archiveBars,true);
+            String archiveResult=fullReference(910,archive,archiveProof,19000);
+            check(archiveResult.contains("实时准入未通过")&&archiveResult.contains("独立收盘历史分析8/8周期通过")
+                &&archiveResult.contains("238条时间不确定")&&archiveResult.contains("不发布策略"),"actual_238_uncertain_closed_history_only");
+            String closedText=jsString("document.querySelector('#closed-feed').textContent");
+            check(closedText.contains("冻结快照，非实时")&&closedText.contains("1w：")&&closedText.contains("1m：")
+                &&closedText.contains("240 根已收盘K线"),"actual_eight_period_historical_trends");
+            check(jsString("document.querySelector('#strategy-observation').textContent").contains("不评估策略或生成策略单"),
+                "actual_history_no_strategy");
+            JSONObject noPost=new JSONObject(archiveProof.toString()).put("post",new org.json.JSONArray());
+            fullRaw(911,archive,archiveBars,true);
+            check(fullReference(911,archive,noPost,19000).contains("条件校时历史核验未通过")
+                &&!jsString("document.querySelector('#closed-feed').textContent").contains("冻结快照"),"missing_post_no_history");
+            JSONObject archiveFuture=new JSONObject(archive.toString());
+            org.json.JSONArray arcFrames=archiveFuture.getJSONArray("frames");
+            JSONObject arcLast=arcFrames.getJSONObject(arcFrames.length()-1);
+            JSONObject arcTick=new JSONObject(arcLast.getString("raw"));
+            arcTick.getJSONArray("data").getJSONObject(0).put("T",archiveFuture.getLong("wall")+5000L);
+            arcLast.put("raw",arcTick.toString());
+            fullRaw(912,archiveFuture,archiveBars,true);
+            check(fullReference(912,archiveFuture,archiveProof,19000).contains("条件校时历史核验未通过")
+                &&!jsString("document.querySelector('#closed-feed').textContent").contains("冻结快照"),"genuine_future_no_history");
         }finally{js("Date.now=window.__referenceLabDateNow;delete window.__referenceLabDateNow;delete window.__referenceLabNow;window.cancelClosedFeed();true");}
     }
     @Override public void onStart(){
@@ -173,7 +197,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
         try{
             Context ctx=getTargetContext();
             check(PKG.equals(ctx.getPackageName()),"target_identity");
-            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==13,"actual_version_13");
+            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==14,"actual_version_14");
             // Driver disables both radios before invocation; no synthetic request leaves the emulator.
             ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
             check(cm.getActiveNetwork()==null,"offline_no_active_network");
@@ -188,7 +212,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             verifyReferencePath();
             receipt("实时核验未通过：其他错误",false);
             waitStatus("其他错误",4000);buttons(false);
-            check(status().contains("1.0.0-rc.6 (13)"),"display_actual_manifest");
+            check(status().contains("1.0.0-rc.7 (14)"),"display_actual_manifest");
             main(()->{
                 Button bracket=(Button)field("bracketRefresh");
                 check(bracket.isEnabled()&&"完整时钟证据核验（不发布）".contentEquals(bracket.getText()),"bracket_button_enabled");
@@ -233,3 +257,4 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
         }catch(Throwable t){out.putString("stream","CLOCK_DEVICE_FAIL "+t+"\n");finish(Activity.RESULT_CANCELED,out);}
     }
 }
+
