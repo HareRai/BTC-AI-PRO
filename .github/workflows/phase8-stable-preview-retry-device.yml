@@ -58,8 +58,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends libpulse0
           qemu="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
           test -x "$qemu"
-          ldd "$qemu" | tee "$RUNNER_TEMP/qemu-ldd.txt"
-          if grep -Fq 'not found' "$RUNNER_TEMP/qemu-ldd.txt"; then exit 1; fi
+          # qemu is normally launched by the SDK emulator wrapper, which
+          # supplies its bundled Qt/graphics library paths. Bare ldd does not.
+          # Require the missing OS libpulse dependency, then actually execute
+          # the SDK launcher and require its version, accel, boot and APK tests.
+          sdk_lib="$ANDROID_HOME/emulator/lib64"
+          LD_LIBRARY_PATH="$sdk_lib:$sdk_lib/qt/lib:$sdk_lib/gles_swiftshader:${LD_LIBRARY_PATH:-}" ldd "$qemu" | tee "$RUNNER_TEMP/qemu-ldd.txt"
+          grep -Eq 'libpulse\.so\.0 => /' "$RUNNER_TEMP/qemu-ldd.txt"
           "$ADB" version
           "$EMULATOR" -version
           "$EMULATOR" -accel-check
