@@ -104,7 +104,22 @@ jobs:
           ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" > "$RUNNER_TEMP/emulator-dependencies.txt" || true
           "$EMULATOR" -version | tee "$RUNNER_TEMP/emulator-version.txt"
           "$EMULATOR" -accel-check
-          echo no | "$AVDMANAGER" create avd -n btc-preview-upgrade-retry -k 'system-images;android-35;google_apis;x86_64' --force
+          # Use one explicitly shared AVD location instead of runner-dependent HOME defaults.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          name=btc-preview-upgrade-retry
+          avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$AVDMANAGER" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          # avdmanager versions may put the descriptor in a different user home.
+          # Only point to the actual config generated above, never fabricate an image.
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"
+          fi
+          "$EMULATOR" -list-avds | tee "$RUNNER_TEMP/avd-list.txt"
+          grep -Fx "$name" "$RUNNER_TEMP/avd-list.txt"
           "$ADB" start-server
           "$EMULATOR" -avd btc-preview-upgrade-retry -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emu=$!
@@ -140,5 +155,6 @@ jobs:
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/emulator-dependencies.txt
             ${{ runner.temp }}/emulator-version.txt
+            ${{ runner.temp }}/avd-list.txt
           if-no-files-found: warn
           retention-days: 7
