@@ -99,7 +99,7 @@ def install(version, upgrade):
     return state
 
 
-first = install(10, False)
+first = install(11, False)
 launch_settings()
 _, initial = wait_node("跟随系统", checked=True)
 (EVIDENCE / "initial.xml").write_text(initial)
@@ -111,7 +111,7 @@ screenshot("before-upgrade")
 # Reopen before update; prove preference reached persistent Android storage.
 launch_settings()
 wait_node("深色", checked=True)
-second = install(11, True)
+second = install(12, True)
 assert (first["firstInstallTime"], first["uid"]) == (second["firstInstallTime"], second["uid"]), (first, second)
 launch_settings()
 _, after = wait_node("深色", checked=True)

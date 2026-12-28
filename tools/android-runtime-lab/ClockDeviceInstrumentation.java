@@ -38,12 +38,13 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
         do{s=status();if(s.contains(text))return;Thread.sleep(100);}while(SystemClock.elapsedRealtime()<until);
         throw new AssertionError("missing "+text+"; got "+s);
     }
-    void receipt(String value,boolean badAnchor)throws Exception{
+    void receipt(String value,boolean badAnchor)throws Exception{receipt(value,badAnchor,false);}
+    void receipt(String value,boolean badAnchor,boolean bracketMode)throws Exception{
         main(()->{
             WebView web=(WebView)field("web");
             Method show=null;
-            for(Method m:type.getDeclaredMethods())if(m.getName().equals("showLiveReceipt"))show=m;
-            if(show==null||(show.getParameterCount()!=10&&show.getParameterCount()!=11))throw new AssertionError("native receipt method missing");
+            for(Method m:type.getDeclaredMethods())if(m.getName().equals("showLiveReceipt")&&m.getParameterCount()==(bracketMode?12:11))show=m;
+            if(show==null)throw new AssertionError("native receipt method missing");
             show.setAccessible(true);
             final Method method=show;
             int gen=(Integer)field("generation"),job=(Integer)field("job");
@@ -51,10 +52,9 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             web.evaluateJavascript("window.liveDiagnosticReceipt=()=>"+JSONObject.quote(value),raw->{
                 try{
                     Object[] args={gen,job,now,"独立模拟测试",19,null,null,null,now-(badAnchor?1000:0),mono};
-                    if(method.getParameterCount()==11){
-                        args=java.util.Arrays.copyOf(args,11);
-                        args[10]="REST收发时钟证据 · 模拟终态，无实际REST证据。";
-                    }
+                    args=java.util.Arrays.copyOf(args,method.getParameterCount());
+                    args[10]=bracketMode?"完整时钟证据 · 模拟终态，无真实网络证据。":"REST收发时钟证据 · 模拟终态，无实际REST证据。";
+                    if(bracketMode)args[11]=false;
                     method.invoke(pane,args);
                 }
                 catch(Exception e){throw new IllegalStateException(e);}
@@ -73,7 +73,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
         try{
             Context ctx=getTargetContext();
             check(PKG.equals(ctx.getPackageName()),"target_identity");
-            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==11,"actual_version_11");
+            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==12,"actual_version_12");
             // Driver disables both radios before invocation; no synthetic request leaves the emulator.
             ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
             check(cm.getActiveNetwork()==null,"offline_no_active_network");
@@ -87,7 +87,15 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             waitStatus("本地观察，需等待行情核对",30000);
             receipt("实时核验未通过：其他错误",false);
             waitStatus("其他错误",4000);buttons(false);
-            check(status().contains("1.0.0-rc.4 (11)"),"display_actual_manifest");
+            check(status().contains("1.0.0-rc.5 (12)"),"display_actual_manifest");
+            main(()->{
+                Button bracket=(Button)field("bracketRefresh");
+                check(bracket.isEnabled()&&"完整时钟证据核验（不发布）".contentEquals(bracket.getText()),"bracket_button_enabled");
+            });
+            receipt(FUTURE,false,true);
+            waitStatus("完整时钟证据 · 模拟终态",4000);
+            check(status().contains(FUTURE),"bracket_receipt_retains_original_deny");
+            main(()->check(field("clockProbe")==null,"bracket_suppresses_extra_probe"));
             receipt(FUTURE,true);
             waitStatus("原采集终点与当前时钟不连续",4000);buttons(false);
             check(status().contains(FUTURE),"bad_anchor_retains_original_failure");
@@ -107,6 +115,18 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             waitStatus("独立时钟核验进行中",4000);buttons(true);
             waitStatus("独立时钟核验停止",17000);buttons(false);
             check(status().contains(FUTURE)&&status().contains("原行情仍阻断"),"offline_transport_preserves_deny");
+            Thread.sleep(61000);
+            main(()->{
+                Button b=(Button)field("bracketRefresh"),r=(Button)field("refresh"),l=(Button)field("liveRefresh"),st=(Button)field("storageCheck");
+                check(b.isEnabled(),"bracket_available_after_cooldown");
+                b.performClick();
+                check("取消完整时钟证据核验".contentEquals(b.getText())&&!r.isEnabled()&&!l.isEnabled()&&!st.isEnabled(),"bracket_exclusive_owner");
+                b.performClick();
+            });
+            waitStatus("完整时钟证据核验已取消",4000);
+            Thread.sleep(4500);
+            check(status().contains("完整时钟证据核验已取消"),"bracket_cancel_no_stale_receipt");
+            main(()->check(field("bracketProbe")==null,"bracket_cancel_closes_reader"));
             out.putString("stream","CLOCK_DEVICE_PASS checks="+checks+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable t){out.putString("stream","CLOCK_DEVICE_FAIL "+t+"\n");finish(Activity.RESULT_CANCELED,out);}
