@@ -56,7 +56,8 @@ test("native observer uses bounded public reader and has no publication or JavaS
   const beforeRead=pane.indexOf("String prefix=checkInitialFrames");
   const sampler=pane.indexOf("sampler=new ClosedPairPolicy",beforeRead);
   assert.ok(beforeRead>0&&sampler>beforeRead);
-  assert.match(pane.slice(beforeRead,sampler),/if\(!"继续读取"\.equals\(prefix\)\|\|!observer\.readyForReads\(\)\|\|id!=generation\)\{[\s\S]*?return;/);
+  assert.match(pane.slice(beforeRead,sampler),/if\(!\("继续读取"\.equals\(prefix\)\|\|conditionalCollection\)\|\|!observer\.readyForReads\(\)\|\|id!=generation\)\{[\s\S]*?return;/);
+  assert.match(pane.slice(beforeRead,sampler),/boolean conditionalCollection=bracketMode&&referenceEvidence!=null&&"条件校时继续读取".equals\(prefix\)/);
   assert.match(pane,/window\.livePrefixReceipt/);
   assert.match(pane,/初始前检（未读 REST）/);
   assert.match(pane,/完整采集复核/);
