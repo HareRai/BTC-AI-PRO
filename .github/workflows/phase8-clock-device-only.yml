@@ -1,0 +1,140 @@
+name: Exact clock preview device-only recovery
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths: ['.github/workflows/phase8-clock-device-only.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Restore exact verified APKs and re-sign only for disposable emulator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/original" "$RUNNER_TEMP/preview"
+          curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/HareRai/BTC-AI-PRO/actions/artifacts/18040086228/zip' -o "$RUNNER_TEMP/pair.zip"
+          echo "33498bb9a5a2098d985db6928dd26ff5f265257e17e5d42f1aac2d45328b033b  $RUNNER_TEMP/pair.zip" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/pair.zip" "$RUNNER_TEMP/original" <<'PY'
+          import sys,zipfile
+          expected={'SHA256SUMS','apk-info-10.txt','apk-info-11.txt','commit.txt','disposable-preview-10.apk','disposable-preview-11.apk'}
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert set(z.namelist())==expected and len(z.namelist())==len(expected) and z.testzip() is None
+              z.extractall(sys.argv[2])
+          PY
+          test "$(cat "$RUNNER_TEMP/original/commit.txt")" = 557470905d1acbdca414af3d32c3e3ca79551138
+          (cd "$RUNNER_TEMP/original"; sha256sum -c SHA256SUMS)
+          secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret"
+          export TEST_STORE_PASS="$secret"
+          trap 'rm -f "$RUNNER_TEMP/rehearsal.p12"' EXIT
+          keytool -genkeypair -alias androiddebugkey -keystore "$RUNNER_TEMP/rehearsal.p12" -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA -keysize 3072 -validity 60 -dname 'CN=BTC AI Pro disposable device-only rehearsal'
+          sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          for v in 10 11; do
+            p="$RUNNER_TEMP/original/disposable-preview-$v.apk"
+            q="$RUNNER_TEMP/preview/disposable-preview-$v.apk"
+            "$sdk" verify --print-certs "$p"
+            "$sdk" sign --ks "$RUNNER_TEMP/rehearsal.p12" --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$q" "$p"
+            "$sdk" verify --print-certs "$q" > "$RUNNER_TEMP/cert-$v.txt"
+            python3 - "$p" "$q" <<'PY'
+          import zipfile,sys,hashlib,re
+          def payload(p):
+              with zipfile.ZipFile(p) as z:
+                  assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
+                  return {n:hashlib.sha256(z.read(n)).digest() for n in z.namelist() if not re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',n,re.I)}
+          assert payload(sys.argv[1])==payload(sys.argv[2])
+          PY
+            sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "$RUNNER_TEMP/cert-$v.txt" | sort -u > "$RUNNER_TEMP/fp-$v"
+            test "$(wc -l < "$RUNNER_TEMP/fp-$v")" = 1
+          done
+          cmp "$RUNNER_TEMP/fp-10" "$RUNNER_TEMP/fp-11"
+          # Standalone instrumentation APK is signed with the same disposable key and
+          # targets the actual release APK. No test class or fixture is packaged inside the app.
+          testdir="$RUNNER_TEMP/clock-instrument"
+          mkdir -p "$testdir/classes" "$testdir/dex"
+          platform="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
+          toolsdir="$(dirname "$sdk")"
+          javac --release 8 -cp "$platform" -d "$testdir/classes" "$GITHUB_WORKSPACE/tools/android-runtime-lab/ClockDeviceInstrumentation.java"
+          "$toolsdir/d8" --min-api 28 --lib "$platform" --output "$testdir/dex" $(find "$testdir/classes" -name '*.class')
+          cat > "$testdir/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.clocklab" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+            <application android:label="Clock diagnostic lab" android:hasCode="true"/>
+            <instrumentation android:name="org.btcaipro.clocklab.ClockDeviceInstrumentation" android:targetPackage="com.btcaipro.app.previewstable"/>
+          </manifest>
+          XML
+          "$toolsdir/aapt" package -f -M "$testdir/AndroidManifest.xml" -I "$platform" -F "$testdir/raw.apk"
+          (cd "$testdir/dex"; zip -q -j "$testdir/raw.apk" classes.dex)
+          "$toolsdir/zipalign" -f 4 "$testdir/raw.apk" "$testdir/aligned.apk"
+          "$sdk" sign --ks "$RUNNER_TEMP/rehearsal.p12" --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$testdir/clocklab.apk" "$testdir/aligned.apk"
+          "$sdk" verify --print-certs "$testdir/clocklab.apk"
+      - name: Android emulator exact old-to-new upgrade and isolated diagnostic UI
+        working-directory: apps/mobile
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm || { echo 'No KVM; device upgrade not verified'; exit 1; }
+          sudo chmod 666 /dev/kvm
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          test -x "$SDKMANAGER" && test -x "$AVDMANAGER"
+          "$SDKMANAGER" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          EMULATOR="$ANDROID_HOME/emulator/emulator"
+          test -x "$ADB" && test -x "$EMULATOR"
+          "$ADB" version
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" > "$RUNNER_TEMP/emulator-dependencies.txt"
+          if grep "not found" "$RUNNER_TEMP/emulator-dependencies.txt"; then exit 1; fi
+          "$EMULATOR" -version
+          "$EMULATOR" -accel-check
+          echo no | "$AVDMANAGER" create avd -n btc-preview-upgrade-retry -k 'system-images;android-35;google_apis;x86_64' --force
+          "$ADB" start-server
+          "$EMULATOR" -avd btc-preview-upgrade-retry -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emu=$!
+          trap '"$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$ADB" wait-for-device || { tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for n in $(seq 1 90); do
+            if [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 3
+          done
+          test "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          "$ADB" shell input keyevent 82
+          "$ADB" shell settings put global window_animation_scale 0
+          "$ADB" shell settings put global transition_animation_scale 0
+          "$ADB" shell settings put global animator_duration_scale 0
+          "$ADB" shell svc wifi disable
+          "$ADB" shell svc data disable
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-preview-upgrade.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
+          "$ADB" shell am force-stop com.btcaipro.app.previewstable
+          "$ADB" install "$RUNNER_TEMP/clock-instrument/clocklab.apk"
+          "$ADB" shell am instrument -w org.btcaipro.clocklab/.ClockDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
+          grep -q 'CLOCK_DEVICE_PASS checks=' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
+          ! grep -q 'CLOCK_DEVICE_FAIL' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
+          "$ADB" uninstall org.btcaipro.clocklab
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: BTC-AI-Pro-clock-device-only-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/upgrade-evidence/
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/emulator-dependencies.txt
+          if-no-files-found: warn
+          retention-days: 7
