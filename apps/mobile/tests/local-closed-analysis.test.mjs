@@ -141,7 +141,7 @@ test("native report header is bound to the terminal live run, not generic closed
   assert.match(pane,/历史采集，不发布/);
   assert.match(pane,/未验证通过/);
   assert.match(pane,/if\(live\)\{\s*if\(bracketMode\)showLiveReceipt[\s\S]*?else showLiveReceipt/);
-  assert.match(pane,/if\(!live\)status.setText\("读取结束/);
+  assert.match(pane,/else if\(independentHistory\)\{[\s\S]*?window.finishIndependentHistory/);
   assert.ok(prepare.indexOf('id="live-diagnostic"')<prepare.indexOf('id="strategy-observation"'));
 });
 
@@ -259,13 +259,13 @@ test("1m automatic recovery has a separate historical-only lane and original str
   assert.match(plan,/firstRegression!=null&&firstRegression.affectedMinuteOpen\(\)>0L/);
   assert.match(plan,/wall-received>=QUIET_MS/);
   assert.match(pane,/poll\(!plan.historicalOnly\(\),plan\)/);
-  assert.match(pane,/historicalRecovery=previous!=null&&previous.historicalOnly\(\)&&!live/);
+  assert.match(pane,/historicalRecovery=previous!=null&&previous.historicalOnly\(\)&&independentHistory/);
   assert.match(pane,/if\(historicalRecovery\)send\("window.markClosedRecovery/);
-  assert.match(pane,/if\(!selectedRisk.isEmpty\(\)\|\|!previous.historyWallAllowed\(recoveryStartWall\)\)return/);
+  assert.match(pane,/if\(historicalRecovery&&\(!selectedRisk.isEmpty\(\)\|\|!previous.historyWallAllowed\(recoveryStartWall\)\)\)return/);
   assert.match(pane,/if\(live\)\{\s*markAcquisitionStart\(start\)/);
   assert.match(pane,/仅进行|实时准入仍未通过/);
   assert.match(live,/window.markClosedRecovery=id=>\{\s*if\(activeFeed\?\.id!==id\)return;\s*livePanel.textContent="实时准入未通过/);
-  assert.match(lab,/if\(recoveryText!==undefined\)payload.recovery=JSON.parse\(recoveryText\)/);
+  assert.match(lab,/if\(proofText!==undefined\)payload.recovery=JSON.parse\(proofText\)/);
   assert.match(lab,/result.recovery\?\.confirmed!==true \|\| result.recovery\?\.live_ready!==false/);
   assert.match(lab,/独立历史复核通过（受影响1m已收盘双读；实时准入仍未通过）/);
   assert.match(py,/verify_closed_recovery\(payload\["recovery"\], pairs, records, at\)/);
@@ -321,9 +321,9 @@ test("history renderer cannot turn partial recovery or tampered output into live
 test("historical recovery waits for actual wall receipts without changing live sampler pacing",()=>{
   const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
   const pane=read(base+"ClosedAnalysisPane.java"), guard=read(base+"HistoricalReadPacer.java"), sampler=read(base+"ClosedPairPolicy.java");
-  assert.match(pane,/historicalRecovery\s*\?new HistoricalReadPacer\(clock,start\+ClosedPairPolicy.LIVE_BUDGET_MS\):null/);
+  assert.match(pane,/independentHistory\s*\?new HistoricalReadPacer\(clock,start\+ClosedPairPolicy.LIVE_BUDGET_MS\):null/);
   assert.match(pane,/historyPacer.beforeRead\(\(\)->id==generation\);\s*JSONObject row=ClosedBarReader.readCandles\(period,end\);\s*if\(historyPacer!=null\)historyPacer.afterRead/);
-  assert.match(pane,/if\(\(live\|\|historicalRecovery\)&&reason!=null\)\{liveReason=historicalRecovery\?period\+" · "\+reason.label:reason.label;return;\}/);
+  assert.match(pane,/if\(reason!=null\)\{liveReason=independentHistory\?period\+" · "\+reason.label:reason.label;return;\}/);
   assert.match(guard,/REQUEST_GAP_MS-\(wall-previousRequested\),1L-\(wall-previousReceived\)/);
   assert.match(guard,/requested-previousRequested<ClosedPairPolicy.REQUEST_GAP_MS\|\|requested<=previousReceived/);
   assert.match(guard,/Math.abs\(\(wall-startWall\)-\(now-startElapsed\)\)>500L/);
@@ -333,7 +333,7 @@ test("historical recovery waits for actual wall receipts without changing live s
 test("only independent historical 1m uses safe window, original live gate stays strict",()=>{
   const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
   const pane=read(base+"ClosedAnalysisPane.java"), guard=read(base+"HistoricalReadPacer.java"), sampler=read(base+"ClosedPairPolicy.java");
-  assert.match(pane,/historicalRecovery&&"1m"\.equals\(period\)\s*\?sampler\.readHistoricalMinute\(candleReader,\(\)->id==generation,historyPacer\)\s*:sampler\.read\(period,step,offset/);
+  assert.match(pane,/independentHistory&&"1m"\.equals\(period\)\s*\?sampler\.readHistoricalMinute\(candleReader,\(\)->id==generation,historyPacer\)\s*:sampler\.read\(period,step,offset/);
   assert.match(sampler,/return readPair\(period,step,offset,reader,active,null\)/);
   assert.match(sampler,/historyMinute==null&&"1m"\.equals\(period\)\?2:1/);
   assert.match(sampler,/if\(page==0&&historyMinute!=null\)\{[\s\S]*?historyMinute\.beforeMinutePair\(active\);[\s\S]*?end=boundary\(clock.wall\(\),step,offset\)/);
@@ -529,4 +529,23 @@ test("explicit reference mode preserves original admission and separate bounded 
   assert.match(js,/output\?\.conditional_historical===true&&output\?\.collection_allowed===false&&output\?\.ready===false&&output\?\.publish===false/);
   const ref=js.slice(js.indexOf("window.beginClockReference="));
   assert.doesNotMatch(ref,/evaluateShadow\(|startHandshake\(|postMessage\(/);
+});
+
+
+test("explicit independent history entry is REST-only and fails closed without affecting realtime",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), lab=read("../../../tools/android-runtime-lab/assets/lab.js"),
+    py=read("../../../tools/android-runtime-lab/assets/closed_feed.py");
+  assert.match(pane,/refresh.setText\("独立历史收盘核验（不发布）"\)/);
+  assert.match(pane,/refresh.setOnClickListener\(v -> poll\(false\)\)/);
+  assert.match(pane,/final boolean independentHistory=!live/);
+  assert.match(pane,/independentHistory&&!historicalRecovery\)send\("window.beginIndependentHistory/);
+  assert.match(pane,/if\(live\)\{\s*markAcquisitionStart\(start\);[\s\S]*?observer=new PublicObservationSocket\(\)/);
+  assert.match(pane,/if\(live&&"1m".equals\(PERIODS\[i\]\)\)/);
+  assert.match(pane,/window.finishIndependentHistory/);
+  assert.match(lab,/Boolean\(activeFeed.independent\)!==independent/);
+  assert.match(lab,/payload.history=JSON.parse\(proofText\)/);
+  assert.match(lab,/result.history\?\.confirmed!==true \|\| result.history\?\.live_ready!==false/);
+  assert.match(py,/verify_independent_history\(payload\["history"\], pairs, records, at\)/);
+  assert.match(py,/found = \[\] if gate else detect\(view, STRATEGY, trace\)/);
 });

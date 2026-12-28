@@ -1,4 +1,4 @@
-"""Full offline v14→v15 update and v13 coexistence proof; no live market."""
+"""Full offline v15→v16 update and v13 coexistence proof; no live market."""
 import json
 import re
 import subprocess
@@ -152,20 +152,20 @@ PKG=OLD
 old=install(13)
 dark("old-v13-selected")
 PKG=NEW
-v14=install(14)
-assert old["uid"]!=v14["uid"],(old,v14)
+v15=install(15)
+assert old["uid"]!=v15["uid"],(old,v15)
 launch_settings()
 _,initial=wait_node("跟随系统",checked=True)
-(EVIDENCE/"v14-default.xml").write_text(initial)
-dark("v14-selected")
+(EVIDENCE/"v15-default.xml").write_text(initial)
+dark("v15-selected")
 launch_settings()
 wait_node("深色",checked=True)
-v15=install(15,upgrade=True)
-assert v14["uid"]==v15["uid"] and v14["firstInstallTime"]==v15["firstInstallTime"],(v14,v15)
+v16=install(16,upgrade=True)
+assert v15["uid"]==v16["uid"] and v15["firstInstallTime"]==v16["firstInstallTime"],(v15,v16)
 launch_settings()
 _,retained=wait_node("深色",checked=True)
-(EVIDENCE/"v15-upgraded.xml").write_text(retained)
-screenshot("v15-upgraded")
+(EVIDENCE/"v16-upgraded.xml").write_text(retained)
+screenshot("v16-upgraded")
 PKG=OLD
 assert package_state()==old
 launch_settings()
@@ -173,11 +173,11 @@ _,retained_old=wait_node("深色",checked=True)
 (EVIDENCE/"v13-unchanged.xml").write_text(retained_old)
 screenshot("v13-unchanged")
 PKG=NEW
-assert package_state()==v15
-report={"scope":"Full x86_64 emulator, offline, v14→v15 update and v13 coexistence", 
-        "old_package":OLD,"new_package":NEW,"v13":old,"v14":v14,"v15":v15,
-        "v13_unchanged":True,"v14_to_v15_same_uid":True,"v14_to_v15_same_first_install":True,
-        "v13_dark_preference_survived":True,"v14_preference_survived_upgrade":True,
+assert package_state()==v16
+report={"scope":"Full x86_64 emulator, offline, v15→v16 update and v13 coexistence", 
+        "old_package":OLD,"new_package":NEW,"v13":old,"v15":v15,"v16":v16,
+        "v13_unchanged":True,"v15_to_v16_same_uid":True,"v15_to_v16_same_first_install":True,
+        "v13_dark_preference_survived":True,"v15_preference_survived_upgrade":True,
         "one_launcher_each":True,"strategy_published":False}
 (EVIDENCE/"result.json").write_text(json.dumps(report,indent=2))
 print(json.dumps(report,indent=2))

@@ -50,17 +50,12 @@ def confirmed_period(period, pair, cutoff):
     return [("confirmed", json.dumps(r, allow_nan=False), second["received"]) for r in after]
 
 
-def verify_closed_recovery(recovery, pairs, records, at):
-    """Read-only fallback: verify exact closed 1m, never a live-ready result."""
-    if not isinstance(recovery, dict) or set(recovery) != {"open", "priorReceipt", "start"}:
-        raise Invalid("历史复核坐标异常")
-    opening, prior, start = (recovery[k] for k in ("open", "priorReceipt", "start"))
-    if (any(type(x) is not int for x in (opening, prior, start, at))
-        or opening < 1500000000000 or opening % STEPS["1m"]
-        or not opening <= prior < opening + STEPS["1m"]
-        or start < prior + 300000 or not 0 <= at - start <= 95000
+def verify_independent_pairs(start, pairs, records, at):
+    """All 16 fresh REST requests; no reuse, no WebSocket or risk input."""
+    if (type(start) is not int or type(at) is not int or start < 1500000000000
+        or not 0 <= at - start <= 95000
         or set(pairs) != set(STEPS) or set(records) != set(STEPS)):
-        raise Invalid("历史复核时间或周期异常")
+        raise Invalid("历史核验时间或周期异常")
     previous_requested, previous_received = start - 3500, start - 1
     for period in reversed(tuple(STEPS)):
         if not records[period] or not isinstance(pairs[period], list) or len(pairs[period]) != 2:
@@ -75,6 +70,25 @@ def verify_closed_recovery(recovery, pairs, records, at):
                 or requested <= previous_received or not requested <= received <= at):
                 raise Invalid("历史复核全局读取时序异常")
             previous_requested, previous_received = requested, received
+
+def verify_independent_history(history, pairs, records, at):
+    if not isinstance(history, dict) or set(history) != {"start"}:
+        raise Invalid("独立历史核验坐标异常")
+    verify_independent_pairs(history["start"], pairs, records, at)
+    return {"confirmed": True, "live_ready": False, "publish": False}
+
+def verify_closed_recovery(recovery, pairs, records, at):
+    """Read-only fallback: verify exact closed 1m, never a live-ready result."""
+    if not isinstance(recovery, dict) or set(recovery) != {"open", "priorReceipt", "start"}:
+        raise Invalid("历史复核坐标异常")
+    opening, prior, start = (recovery[k] for k in ("open", "priorReceipt", "start"))
+    if (any(type(x) is not int for x in (opening, prior, start, at))
+        or opening < 1500000000000 or opening % STEPS["1m"]
+        or not opening <= prior < opening + STEPS["1m"]
+        or start < prior + 300000 or not 0 <= at - start <= 95000
+        or set(pairs) != set(STEPS) or set(records) != set(STEPS)):
+        raise Invalid("历史复核时间或周期异常")
+    verify_independent_pairs(start, pairs, records, at)
     found = [json.loads(row[1]) for row in records["1m"] if json.loads(row[1])["time"] == opening]
     if (len(found) != 1 or found[0]["closed"] is not True
         or found[0]["end"] != opening + STEPS["1m"] or found[0]["requested"] < start):
@@ -101,7 +115,11 @@ def analyze(payload):
             if reason == "缺少双次观察" and isinstance(hint, str) and hint in READ_FAILURES:
                 reason += " · " + hint
             reasons[period] = reason
+    if "recovery" in payload and "history" in payload:
+        raise Invalid("历史核验模式冲突")
     recovered = verify_closed_recovery(payload["recovery"], pairs, records, at) if "recovery" in payload else None
+    independent = verify_independent_history(payload["history"], pairs, records, at) if "history" in payload else None
+    historical_only = recovered is not None or independent is not None
     previous = svc.capture
     try:
         svc.capture = lambda *_: (at, at, records)
@@ -110,7 +128,7 @@ def analyze(payload):
         svc.capture = previous
     # This is REST-only closed-bar observation, not a live WS collector snapshot.
     # Do not relabel the original engine's historical mode or call live publication.
-    gate = ("独立历史复核仅观察；实时准入仍阻断" if recovered is not None
+    gate = ("独立历史复核仅观察；实时准入仍阻断" if historical_only
             else check_frames(view, at, STRATEGY, "历史观察", "历史", svc.DEFAULT.version))
     trace = {}
     found = [] if gate else detect(view, STRATEGY, trace)
@@ -142,9 +160,10 @@ def analyze(payload):
             "rsi": indicator.get("rsi") if ready else None,
             "reason": None if ready else reasons.get(period, "指标数据不足"),
         }
-    if recovered is not None and (set(result) != set(STEPS) or not all(r["ready"] for r in result.values())):
+    if historical_only and (set(result) != set(STEPS) or not all(r["ready"] for r in result.values())):
         raise Invalid("独立历史复核未取得八周期有效观察")
     return {"source": SOURCE, "as_of": at, "expires": boundary("1m", at) + STEPS["1m"],
             "periods": result, "assessment": assessment, "gate": gate,
-            "strategy": "未开放", "publish": False, **({"recovery": recovered} if recovered is not None else {})}
+            "strategy": "未开放", "publish": False, **({"recovery": recovered} if recovered is not None else {}),
+            **({"history": independent} if independent is not None else {})}
 

@@ -115,7 +115,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         status = new TextView(context);
         status.setText("正在加载本地分析引擎。");
         refresh = new Button(context);
-        refresh.setText("读取真实收盘 K 线");
+        refresh.setText("独立历史收盘核验（不发布）");
         refresh.setEnabled(false);
         refresh.setOnClickListener(v -> poll(false));
         liveRefresh=new Button(context);
@@ -594,7 +594,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
         }
         final int id=generation, run=++job;
         final String selectedRisk=riskDraft;
-        final boolean historicalRecovery=previous!=null&&previous.historicalOnly()&&!live;
+        final boolean independentHistory=!live;
+        final boolean historicalRecovery=previous!=null&&previous.historicalOnly()&&independentHistory;
         final boolean hold=live&&!selectedRisk.isEmpty();
         final PublicClockReader bracketReader;
         if(bracketMode){
@@ -603,9 +604,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
             bracketProbe=bracketReader;
         }else bracketReader=null;
         enable(false);
-        long waiting=live||historicalRecovery?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
-        status.setText(bracketMode?"完整时钟证据核验：等待安全收盘窗口，尚未发送请求。":live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约53秒起）。");
-        send("window.beginClosedFeed?.("+run+")");
+        long waiting=ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis());
+        status.setText(bracketMode?"完整时钟证据核验：等待安全收盘窗口，尚未发送请求。":live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"独立历史核验：等待安全收盘窗口；仅REST八周期双读，不连接实时行情。");
+        if(independentHistory&&!historicalRecovery)send("window.beginIndependentHistory?.("+run+")");
+        else send("window.beginClosedFeed?.("+run+")");
         if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+","+bracketMode+")");
         if(historicalRecovery)send("window.markClosedRecovery?.("+run+")");
         try{
@@ -657,13 +659,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             bracketText="完整时钟证据核验：前置阶段未通过或已错过安全窗口；"+bracket.reason();return;
                         }
                         networkBefore=ClockReferenceEvidence.networkClock();
-                    }else if((live||historicalRecovery)&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
+                    }else if(!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
                         liveReason="等待收盘边界时任务取消或时钟异常";return;
                     }
-                    final long start=live||historicalRecovery?clock.elapsed():clickedAt;
-                    if(historicalRecovery){
+                    final long start=clock.elapsed();
+                    if(independentHistory){
                         recoveryStartWall=clock.wall();
-                        if(!selectedRisk.isEmpty()||!previous.historyWallAllowed(recoveryStartWall))return;
+                        if(historicalRecovery&&(!selectedRisk.isEmpty()||!previous.historyWallAllowed(recoveryStartWall)))return;
                         markAcquisitionStart(start);
                     }
                     if(live){
@@ -729,7 +731,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     }
                     final PublicObservationSocket transport=observer;
                     sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
-                    final HistoricalReadPacer historyPacer=historicalRecovery
+                    final HistoricalReadPacer historyPacer=independentHistory
                         ?new HistoricalReadPacer(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS):null;
                     final ClosedPairPolicy.Reader<JSONObject> candleReader=(period,end)->{
                         if(historyPacer!=null)historyPacer.beforeRead(()->id==generation);
@@ -766,7 +768,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         JSONArray pair=new JSONArray();
                         ClosedPairPolicy.Reason reason=stopped;
                         if(reason==null){
-                            ClosedPairPolicy.Result<JSONObject> read=historicalRecovery&&"1m".equals(period)
+                            ClosedPairPolicy.Result<JSONObject> read=independentHistory&&"1m".equals(period)
                                 ?sampler.readHistoricalMinute(candleReader,()->id==generation,historyPacer)
                                 :sampler.read(period,step,offset,candleReader,()->id==generation&&(!live||transport.readyForReads()));
                             reason=read.reason;
@@ -779,7 +781,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 stopped=reason;
                                 if(live){liveReason=read.rateLabel(period);return;}
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
-                            if((live||historicalRecovery)&&reason!=null){liveReason=historicalRecovery?period+" · "+reason.label:reason.label;return;}
+                            if(reason!=null){liveReason=independentHistory?period+" · "+reason.label:reason.label;return;}
                             for(JSONObject row:read.pages){pair.put(row);if(live)restTimingEntries.add(restTimingEntry(period,row));}
                             if(live&&"1m".equals(period)&&reason==null&&read.pages.size()==2)
                                 minuteEnd=read.pages.get(0).getLong("end");
@@ -910,13 +912,16 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                     +",\"priorReceipt\":"+previous.firstRegression.receivedWall()+",\"start\":"+newHistoryStart+"}";
                                 send("window.finishClosedFeed?.("+run+","+at+","+JSONObject.quote(evidence)+")");
                                 status.setText("独立历史收盘复核已结束，请看下方核验结论。实时准入仍未通过，不发布策略。"+previous.firstDiagnostic());
+                            }else if(independentHistory){
+                                String evidence="{\"start\":"+newHistoryStart+"}";
+                                send("window.finishIndependentHistory?.("+run+","+at+","+JSONObject.quote(evidence)+")");
+                                status.setText("独立历史双读已结束，请看下方核验结论；未进行实时准入，不发布策略。");
                             }else{
                                 send("window.finishClosedFeed?.("+run+","+at+")");
-                                if(!live)status.setText("读取结束。下方仅为收盘条件观察，不发布真实策略单。");
                             }
                         }
                         else if(!live){send("window.cancelClosedFeed?.()");
-                            status.setText(historicalRecovery?"独立历史收盘复核未完成；实时准入仍阻断，不发布策略。"+reason+"。"+previous.firstDiagnostic():"读取已中断，请重试。");}
+                            status.setText(historicalRecovery?"独立历史收盘复核未完成；实时准入仍阻断，不发布策略。"+reason+"。"+previous.firstDiagnostic():"独立历史核验未完成；不显示部分结果，不发布策略。"+reason+"。");}
                     });
                 }
             });

@@ -19,22 +19,39 @@ window.pushClosedFeed = (id,period,packet,failure) => {
   try { activeFeed.periods[period]=JSON.parse(packet); } catch { activeFeed.periods[period]=[]; }
   if(typeof failure==="string")activeFeed.failures[period]=failure;
 };
-window.finishClosedFeed = (id,at,recoveryText) => {
-  if (activeFeed?.id!==id) return;
+window.beginIndependentHistory = id => {
+  window.beginClosedFeed(id);
+  if(activeFeed?.id!==id) return;
+  activeFeed.independent=true;
+  closed.textContent="独立历史核验：等待八周期双次REST读取；不连接实时行情。";
+  strategy.textContent="未评估策略，不发布策略单。";
+};
+window.finishClosedFeed = (id,at,recoveryText) => finishFeed(id,at,recoveryText,false);
+window.finishIndependentHistory = (id,at,historyText) => finishFeed(id,at,historyText,true);
+function finishFeed(id,at,proofText,independent) {
+  if (activeFeed?.id!==id || Boolean(activeFeed.independent)!==independent) return;
+  const frozen=independent||proofText!==undefined;
   if (!pythonRuntime) { closed.textContent="本地引擎尚未就绪，请稍后重试。"; return; }
+  let feedSet=false;
   try {
     const payload={at,periods:activeFeed.periods,failures:activeFeed.failures};
-    if(recoveryText!==undefined)payload.recovery=JSON.parse(recoveryText);
-    pythonRuntime.globals.set("_feed_text",JSON.stringify(payload));
+    if(independent){
+      if(typeof proofText!=="string")throw Error("missing independent history proof");
+      payload.history=JSON.parse(proofText);
+    }else if(proofText!==undefined)payload.recovery=JSON.parse(proofText);
+    pythonRuntime.globals.set("_feed_text",JSON.stringify(payload));feedSet=true;
     const result=JSON.parse(pythonRuntime.runPython(
       "json.dumps(analyze(json.loads(_feed_text)),ensure_ascii=False,allow_nan=False)"
     ));
     if (result.publish !== false || result.source !== "BingX REST" || result.expires <= Date.now())
       throw Error("freshness or source");
-    if(recoveryText!==undefined && (result.recovery?.confirmed!==true || result.recovery?.live_ready!==false
+    if(!independent && frozen && (result.recovery?.confirmed!==true || result.recovery?.live_ready!==false
        || result.recovery?.publish!==false || result.recovery.affected_open!==payload.recovery.open))
       throw Error("closed recovery unconfirmed");
-    if(recoveryText!==undefined){
+    if(independent && (result.history?.confirmed!==true || result.history?.live_ready!==false
+       || result.history?.publish!==false || result.as_of!==at || result.recovery!==undefined))
+      throw Error("independent history unconfirmed");
+    if(frozen){
       // Independent frozen archive only. Require every period and do not show
       // strategy candidates, reuse a WS value, or claim a fresh live result.
       const keys=["1m","5m","15m","30m","1h","4h","1d","1w"];
@@ -43,11 +60,11 @@ window.finishClosedFeed = (id,at,recoveryText) => {
         return r?.ready===true&&Number.isSafeInteger(r.size)&&r.size>=200&&r.size<=500
           &&Number.isSafeInteger(r.close_time)&&r.close_time<=result.as_of&&[-1,0,1].includes(r.trend);
       })||result.strategy!=="未开放")throw Error("incomplete frozen history");
-      closed.textContent="独立历史复核通过（受影响1m已收盘双读；实时准入仍未通过）\n本次冻结快照，非实时 · "
+      closed.textContent=(independent?"独立历史核验通过（八周期双读；未进行实时准入）":"独立历史复核通过（受影响1m已收盘双读；实时准入仍未通过）")+"\n本次冻结快照，非实时 · "
         +new Date(result.as_of).toLocaleTimeString("zh-CN")+"\n"+keys.map(k=>{
           const r=result.periods[k];return k+"："+(r.trend===1?"偏多":r.trend===-1?"偏空":"中性")+" · "+r.size+" 根已收盘K线";
-        }).join("\n")+"\n八周期独立双读；未使用被拒绝WS行情值。";
-      strategy.textContent="观望：实时行情仍阻断，未评估策略，未开放策略单。";
+        }).join("\n")+(independent?"\n八周期独立双读；未使用WS行情或风控输入。":"\n八周期独立双读；未使用被拒绝WS行情值。");
+      strategy.textContent=independent?"未进行实时准入，未评估策略，未开放策略单。":"观望：实时行情仍阻断，未评估策略，未开放策略单。";
       return;
     }
     const line = ([period, row]) => {
@@ -68,13 +85,12 @@ window.finishClosedFeed = (id,at,recoveryText) => {
     strategy.textContent="观望：未开放策略单。\n"+root+"\n"+details.join("\n");
     expiry=setTimeout(window.cancelClosedFeed, Math.max(0,result.expires-Date.now()));
   } catch {
-    closed.textContent=recoveryText!==undefined?"独立历史复核未通过；实时准入仍阻断。":"收盘边界变化或校验失败，未显示结果。";
+    closed.textContent=independent?"独立历史核验未通过；不显示部分结果，未开放策略。":frozen?"独立历史复核未通过；实时准入仍阻断。":"收盘边界变化或校验失败，未显示结果。";
     strategy.textContent="观望：行情校验失败。";
   } finally {
-    pythonRuntime.globals.delete("_feed_text");
-    activeFeed=undefined;
+    try{if(feedSet)pythonRuntime.globals.delete("_feed_text");}finally{activeFeed=undefined;}
   }
-};
+}
 
 const status = document.querySelector("#status"), button = document.querySelector("#run");
 

@@ -348,6 +348,52 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             check(jsString("document.querySelector('#closed-feed').textContent").contains("独立历史复核未通过"),"actual_recovery_early_denied");
         }finally{js("Date.now=window.__historyDateNow;delete window.__historyDateNow;window.cancelClosedFeed();true");}
     }
+    void explicitHistory(int id,JSONObject payload)throws Exception{
+        js("window.beginIndependentHistory("+id+");true");
+        JSONObject periods=payload.getJSONObject("periods");
+        java.util.Iterator<String> keys=periods.keys();
+        while(keys.hasNext()){
+            String k=keys.next();
+            js("window.pushClosedFeed("+id+","+JSONObject.quote(k)+","+JSONObject.quote(periods.getJSONArray(k).toString())+",'');true");
+        }
+        js("window.finishIndependentHistory("+id+","+payload.getLong("at")+","+JSONObject.quote(payload.getJSONObject("history").toString())+");true");
+    }
+    void verifyExplicitHistoryUI()throws Exception{
+        JSONObject payload=independentHistoryFixture();
+        long start=payload.getJSONObject("recovery").getLong("start");
+        payload.remove("recovery");payload.put("history",new JSONObject().put("start",start));
+        // Fixture date only for synthetic archive data, not real timing tests.
+        js("window.__manualHistoryDate=Date.now;Date.now=()=>"+(payload.getLong("at")+100)+";true");
+        try{
+            explicitHistory(960,payload);
+            String h=jsString("document.querySelector('#closed-feed').textContent");
+            check(h.contains("独立历史核验通过")&&h.contains("冻结快照，非实时")&&h.contains("1m：")&&h.contains("1w：")
+                &&h.contains("499 根已收盘K线")&&h.contains("342 根已收盘K线")&&h.contains("未使用WS行情或风控输入"),"actual_independent_eight_frozen_periods");
+            check(jsString("document.querySelector('#strategy-observation').textContent").contains("未评估策略")
+                &&jsString("document.querySelector('#live-diagnostic').textContent").contains("未进行实时准入核验"),"actual_independent_no_live_or_strategy");
+            JSONObject missing=new JSONObject(payload.toString());missing.getJSONObject("periods").remove("5m");
+            explicitHistory(961,missing);
+            check(jsString("document.querySelector('#closed-feed').textContent").contains("独立历史核验未通过"),"actual_independent_missing_denied");
+            JSONObject wrong=new JSONObject(payload.toString());wrong.getJSONObject("history").put("start",payload.getLong("at")+1);
+            explicitHistory(962,wrong);
+            check(jsString("document.querySelector('#closed-feed').textContent").contains("独立历史核验未通过"),"actual_independent_early_denied");
+            js("window.beginIndependentHistory(963);window.finishClosedFeed(963,"+payload.getLong("at")+");window.cancelClosedFeed();window.finishIndependentHistory(963,"+payload.getLong("at")+",'{}');true");
+            check(!jsString("document.querySelector('#closed-feed').textContent").contains("核验通过"),"actual_independent_wrong_mode_cancel_denied");
+        }finally{js("Date.now=window.__manualHistoryDate;delete window.__manualHistoryDate;window.cancelClosedFeed();true");}
+    }
+    void verifyExplicitHistoryButton()throws Exception{
+        // Actual UI entry offline; no fake successful online acquisition.
+        Thread.sleep(61000);
+        main(()->{
+            Button r=(Button)field("refresh"),l=(Button)field("liveRefresh"),b=(Button)field("bracketRefresh");
+            check(r.isEnabled()&&"独立历史收盘核验（不发布）".contentEquals(r.getText()),"actual_independent_button");
+            r.performClick();
+            check(!r.isEnabled()&&!l.isEnabled()&&!b.isEnabled()&&field("liveSocket")==null&&field("bracketProbe")==null,"actual_independent_exclusive_no_socket");
+        });
+        waitStatus("独立历史核验未完成",125000);
+        check(status().contains("不显示部分结果")&&status().contains("不发布策略"),"actual_independent_offline_denied");
+        main(()->check(field("liveSocket")==null&&field("bracketProbe")==null,"actual_independent_offline_no_socket"));
+    }
     void verifyBracketRecoverySchedule()throws Exception{
         // Make a test-only typed regression from fresh local time, then exercise
         // the actual native planner/arm/cancel entry on the offline emulator.
@@ -383,7 +429,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
         try{
             Context ctx=getTargetContext();
             check(PKG.equals(ctx.getPackageName()),"target_identity");
-            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==15,"actual_version_15");
+            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==16,"actual_version_16");
             // Driver disables both radios before invocation; no synthetic request leaves the emulator.
             ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
             check(cm.getActiveNetwork()==null,"offline_no_active_network");
@@ -398,9 +444,10 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             verifyUnfrozenTiming();
             verifyReferencePath();
             verifyIndependentRecoveryUI();
+            verifyExplicitHistoryUI();
             receipt("实时核验未通过：其他错误",false);
             waitStatus("其他错误",4000);buttons(false);
-            check(status().contains("1.0.0-rc.8 (15)"),"display_actual_manifest");
+            check(status().contains("1.0.0-rc.9 (16)"),"display_actual_manifest");
             main(()->{
                 Button bracket=(Button)field("bracketRefresh");
                 check(bracket.isEnabled()&&"完整时钟证据核验（不发布）".contentEquals(bracket.getText()),"bracket_button_enabled");
@@ -441,6 +488,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             check(status().contains("完整时钟证据核验已取消"),"bracket_cancel_no_stale_receipt");
             main(()->check(field("bracketProbe")==null,"bracket_cancel_closes_reader"));
             verifyBracketRecoverySchedule();
+            verifyExplicitHistoryButton();
             out.putString("stream","CLOCK_REFERENCE_DEVICE_PASS checks="+checks+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable t){out.putString("stream","CLOCK_DEVICE_FAIL "+t+"\n");finish(Activity.RESULT_CANCELED,out);}
