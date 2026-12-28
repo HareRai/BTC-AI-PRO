@@ -11,6 +11,11 @@ import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.TextView;
 import java.lang.reflect.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.*;
+import android.util.Base64;
+import org.json.JSONTokener;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONObject;
 
@@ -68,12 +73,107 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             if(pending)check(!r.isEnabled()&&!s.isEnabled(),"other_actions_disabled");
         });
     }
+    String js(String expression)throws Exception{
+        CompletableFuture<String> result=new CompletableFuture<>();
+        main(()->((WebView)field("web")).evaluateJavascript(expression,result::complete));
+        return result.get(35,TimeUnit.SECONDS);
+    }
+    String jsString(String expression)throws Exception{
+        Object parsed=new JSONTokener(js(expression)).nextValue();
+        return parsed instanceof String?(String)parsed:null;
+    }
+    JSONObject fixture()throws Exception{
+        try(InputStream in=getContext().getAssets().open("reference-fixture.json");
+            ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] bytes=new byte[8192];int n;
+            while((n=in.read(bytes))!=-1){if(out.size()+n>2097152)throw new IOException("fixture size");out.write(bytes,0,n);}
+            return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+        }
+    }
+    String encoded(JSONObject packet){
+        return Base64.encodeToString(packet.toString().getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);
+    }
+    void referenceNow(long simulated)throws Exception{
+        js("window.__referenceLabNow="+simulated+";true");
+    }
+    void sendPrefix(int id,JSONObject packet,JSONObject proof,boolean optin)throws Exception{
+        referenceNow(packet.getLong("wall")+200);
+        js("window.beginClosedFeed("+id+");window.beginLiveEvidence("+id+",'',false,"+optin+");window.beginLivePrefix("+id+","+JSONObject.quote(proof.toString())+");true");
+        String data=encoded(packet);int total=(data.length()+32767)/32768;
+        for(int n=0;n<total;n++){
+            String c=data.substring(n*32768,Math.min(data.length(),(n+1)*32768));
+            js("window.pushLivePrefixChunk("+id+","+n+","+total+","+JSONObject.quote(c)+");true");
+        }
+        js("window.finishLivePrefix("+id+");true");
+    }
+    void fullRaw(int id,JSONObject packet,JSONObject periods,boolean optin)throws Exception{
+        referenceNow(packet.getLong("wall")+200);
+        js("window.beginClosedFeed("+id+");window.beginLiveEvidence("+id+",'',false,"+optin+");true");
+        java.util.Iterator<String> keys=periods.keys();
+        while(keys.hasNext()){
+            String k=keys.next();
+            js("window.pushClosedFeed("+id+","+JSONObject.quote(k)+","+JSONObject.quote(periods.getJSONArray(k).toString())+",'');true");
+        }
+        // Real native chunk bridge, not a fabricated WebView receipt.
+        main(()->{
+            Method method=type.getDeclaredMethod("chunks",int.class,String.class,boolean.class);
+            method.setAccessible(true);method.invoke(pane,id,encoded(packet),false);
+        });
+    }
+    String fullReference(int id,JSONObject packet,JSONObject evidence,long delay)throws Exception{
+        referenceNow(packet.getLong("wall")+delay);
+        // Exercise actual APK native-to-WebView chunk bridge and real
+        // local Python/WASM clock reference on a synthetic frozen packet.
+        main(()->{
+            Method method=type.getDeclaredMethod("referenceChunks",int.class,String.class,String.class);
+            method.setAccessible(true);method.invoke(pane,id,encoded(packet),evidence.toString());
+        });
+        return jsString("window.liveDiagnosticReceipt("+id+")");
+    }
+    void verifyReferencePath()throws Exception{
+        JSONObject f=fixture(),prefix=f.getJSONObject("prefix"),pre=f.getJSONObject("pre"),
+            packet=f.getJSONObject("packet"),periods=f.getJSONObject("periods"),proof=f.getJSONObject("evidence");
+        // Test-only deterministic wall clock inside this WebView, restored
+        // before original UI/owner/cancellation tests. No production hooks.
+        js("window.__referenceLabDateNow=Date.now;window.__referenceLabNow=Date.now();Date.now=()=>window.__referenceLabNow;true");
+        try{
+            sendPrefix(901,prefix,pre,false);
+            check(jsString("window.livePrefixReceipt(901)").contains("超前557ms"),"actual_strict_prefix_refuses_557ms");
+            sendPrefix(902,prefix,pre,true);
+            check("条件校时继续读取".equals(jsString("window.livePrefixReceipt(902)")),"actual_provisional_reference_collection");
+            JSONObject wrong=new JSONObject(pre.toString()).put("session",99);
+            sendPrefix(903,prefix,wrong,true);
+            check(jsString("window.livePrefixReceipt(903)").contains("超前557ms"),"wrong_session_preserves_raw_deny");
+            fullRaw(904,packet,periods,true);
+            check(jsString("window.liveDiagnosticReceipt(904)").contains("实时准入未通过"),"actual_raw_full_deny");
+            String output=fullReference(904,packet,proof,19000);
+            check(output.contains("实时准入未通过")&&output.contains("条件校时后历史采集核验通过")&&output.contains("不发布"),"actual_dual_bound_historical_pass_not_publish");
+            fullRaw(905,packet,periods,true);
+            JSONObject missing=new JSONObject(proof.toString()).put("post",new org.json.JSONArray());
+            check(fullReference(905,packet,missing,19000).contains("条件校时历史核验未通过"),"missing_post_denied");
+            fullRaw(906,packet,periods,true);
+            check(fullReference(906,packet,proof,32001).contains("过期或不完整"),"stale_reference_denied");
+            fullRaw(907,packet,periods,false);
+            check(!fullReference(907,packet,proof,19000).contains("条件校时后历史采集核验通过"),"ordinary_path_never_corrected");
+            JSONObject future=new JSONObject(packet.toString());
+            org.json.JSONArray frames=future.getJSONArray("frames");
+            JSONObject last=frames.getJSONObject(frames.length()-1);
+            JSONObject tick=new JSONObject(last.getString("raw"));
+            tick.getJSONArray("data").getJSONObject(0).put("T",future.getLong("wall")+5000L);
+            last.put("raw",tick.toString());
+            fullRaw(908,future,periods,true);
+            check(fullReference(908,future,proof,19000).contains("条件校时历史核验未通过"),"genuine_future_trade_denied");
+            fullRaw(909,packet,periods,true);
+            js("window.cancelClosedFeed();true");
+            check(fullReference(909,packet,proof,19000)==null,"cancel_rejects_stale_generation");
+        }finally{js("Date.now=window.__referenceLabDateNow;delete window.__referenceLabDateNow;delete window.__referenceLabNow;window.cancelClosedFeed();true");}
+    }
     @Override public void onStart(){
         Bundle out=new Bundle();
         try{
             Context ctx=getTargetContext();
             check(PKG.equals(ctx.getPackageName()),"target_identity");
-            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==12,"actual_version_12");
+            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==13,"actual_version_13");
             // Driver disables both radios before invocation; no synthetic request leaves the emulator.
             ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
             check(cm.getActiveNetwork()==null,"offline_no_active_network");
@@ -85,9 +185,10 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             type=Class.forName("expo.modules.btclocalanalysis.ClosedAnalysisPane",true,ctx.getClassLoader());
             main(()->{pane=type.getConstructor(Context.class).newInstance(a);a.setContentView((View)pane);});
             waitStatus("本地观察，需等待行情核对",30000);
+            verifyReferencePath();
             receipt("实时核验未通过：其他错误",false);
             waitStatus("其他错误",4000);buttons(false);
-            check(status().contains("1.0.0-rc.5 (12)"),"display_actual_manifest");
+            check(status().contains("1.0.0-rc.6 (13)"),"display_actual_manifest");
             main(()->{
                 Button bracket=(Button)field("bracketRefresh");
                 check(bracket.isEnabled()&&"完整时钟证据核验（不发布）".contentEquals(bracket.getText()),"bracket_button_enabled");
@@ -127,7 +228,7 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             Thread.sleep(4500);
             check(status().contains("完整时钟证据核验已取消"),"bracket_cancel_no_stale_receipt");
             main(()->check(field("bracketProbe")==null,"bracket_cancel_closes_reader"));
-            out.putString("stream","CLOCK_DEVICE_PASS checks="+checks+"\n");
+            out.putString("stream","CLOCK_REFERENCE_DEVICE_PASS checks="+checks+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable t){out.putString("stream","CLOCK_DEVICE_FAIL "+t+"\n");finish(Activity.RESULT_CANCELED,out);}
     }
