@@ -12,10 +12,13 @@ final class RestClockLedger {
     };
     static final class Entry {
         final String label;
-        final Object requested,received,requestedElapsed,receivedElapsed;
+        final Object requested,received,requestedElapsed,receivedElapsed,closedEnd;
         Entry(String label,Object requested,Object received,Object requestedElapsed,Object receivedElapsed){
+            this(label,requested,received,requestedElapsed,receivedElapsed,null);
+        }
+        Entry(String label,Object requested,Object received,Object requestedElapsed,Object receivedElapsed,Object closedEnd){
             this.label=label;this.requested=requested;this.received=received;
-            this.requestedElapsed=requestedElapsed;this.receivedElapsed=receivedElapsed;
+            this.requestedElapsed=requestedElapsed;this.receivedElapsed=receivedElapsed;this.closedEnd=closedEnd;
         }
     }
     static final class Result {

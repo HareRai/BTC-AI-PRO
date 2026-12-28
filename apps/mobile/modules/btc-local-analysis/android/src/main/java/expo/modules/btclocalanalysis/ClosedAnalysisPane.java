@@ -95,12 +95,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
-    private final Button refresh, liveRefresh, storageCheck;
+    private final Button refresh, liveRefresh, storageCheck, bracketRefresh;
     private volatile PublicObservationSocket liveSocket;
     private String riskDraft="";
     // UI-thread only, never serialized or carried into a new acquisition.
     private LiveRecoveryWindow pendingRecovery;
     private volatile PublicClockReader clockProbe; // display-only foreground auxiliary task
+    private volatile PublicClockReader bracketProbe; // only explicitly requested, same foreground owner
     private String clockBaseReceipt="";
     private final TextView status;
     private boolean dark, ready;
@@ -130,12 +131,23 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 status.setText(prior+"\n独立时钟核验已取消；原行情拒绝保持有效。");
             }else poll(true);
         });
+        bracketRefresh=new Button(context);
+        bracketRefresh.setText("完整时钟证据核验（不发布）");
+        bracketRefresh.setEnabled(false);
+        bracketRefresh.setOnClickListener(v->{
+            if(bracketProbe!=null){
+                generation++;cancelBracketProbe();closeLive();
+                send("window.cancelClosedFeed?.()");enable(ready);
+                status.setText("完整时钟证据核验已取消；不发布策略。");
+            }else if(riskDraft.isEmpty())poll(true,null,true);
+        });
         storageCheck=new Button(context);
         storageCheck.setText("存储自检（模拟，独立数据库）");
         storageCheck.setEnabled(false);
         storageCheck.setOnClickListener(v->runStorageSelfTest());
         addView(refresh,new LayoutParams(-1,-2));
         addView(liveRefresh,new LayoutParams(-1,-2));
+        addView(bracketRefresh,new LayoutParams(-1,-2));
         addView(storageCheck,new LayoutParams(-1,-2));
         addView(status,new LayoutParams(-1,-2));
     }
@@ -247,13 +259,18 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     private void enable(boolean value){
+        if(bracketRefresh!=null){
+            bracketRefresh.setEnabled((bracketProbe!=null||value&&pendingRecovery==null&&clockProbe==null&&riskDraft.isEmpty())&&getWindowVisibility()==VISIBLE&&isAttachedToWindow());
+            bracketRefresh.setText(bracketProbe==null?"完整时钟证据核验（不发布）":"取消完整时钟证据核验");
+        }
+        if(bracketProbe!=null){refresh.setEnabled(false);liveRefresh.setEnabled(false);storageCheck.setEnabled(false);return;}
         if(pendingRecovery!=null||clockProbe!=null){refresh.setEnabled(false);liveRefresh.setEnabled(true);storageCheck.setEnabled(false);return;}
         refresh.setEnabled(value);liveRefresh.setEnabled(value);
         storageCheck.setEnabled(value&&NativeJournalSelfTest.available(getContext()));
     }
     private void runStorageSelfTest(){
         final ExecutorService pool=executor;
-        if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||bracketProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         if(!OWNER.compareAndSet(false,true)){status.setText("已有核验任务，请完成后再试。");return;}
         final int id=generation;
         ++job; // Do not let an earlier asynchronous display receipt overwrite this self-test.
@@ -279,7 +296,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(pendingRecovery!=null){pendingRecovery.cancel();pendingRecovery=null;}
         if(liveRefresh!=null)liveRefresh.setText("实时行情准入核验（不发布）");
     }
-    private void closeLive(){PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
+    private void cancelBracketProbe(){
+        PublicClockReader q=bracketProbe;bracketProbe=null;
+        if(q!=null){try{q.close();}catch(RuntimeException ignored){}}
+    }
+    private void closeLive(){cancelBracketProbe();PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
     private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs) throws org.json.JSONException {
         JSONArray frames=new JSONArray();
         for(LiveFrameBuffer.Frame f:snapshot.frames)
@@ -305,13 +326,17 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private static RestClockLedger.Entry restTimingEntry(String label,JSONObject row){
         if(row==null)return null;
         return new RestClockLedger.Entry(label,row.opt("requested"),row.opt("received"),
-            row.opt("requestedElapsed"),row.opt("receivedElapsed"));
+            row.opt("requestedElapsed"),row.opt("receivedElapsed"),row.opt("end"));
     }
     // Display only: never a publication/market admission input. A completed
     // receipt is shown above the scrollable WebView even after the old
     // observation expires, and explicitly identified as historical evidence.
     private void showLiveReceipt(int id,int run,long at,String stage,int attempts,
             LiveRecoveryWindow planned,LiveRecoveryWindow previous,FormingVolumeStop.Regression regression,long anchorWall,long anchorElapsed,String restTiming){
+        showLiveReceipt(id,run,at,stage,attempts,planned,previous,regression,anchorWall,anchorElapsed,restTiming,true);
+    }
+    private void showLiveReceipt(int id,int run,long at,String stage,int attempts,
+            LiveRecoveryWindow planned,LiveRecoveryWindow previous,FormingVolumeStop.Regression regression,long anchorWall,long anchorElapsed,String restTiming,boolean allowPostAux){
         if(id!=generation||run!=job||web==null)return;
         // Native receipt is available even if the WebView callback is lost.
         // It uses only typed public fields captured before invalidation.
@@ -337,7 +362,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 previous!=null?"\n第2次独立采集；第1次因成交量倒退阻断（读取尝试 "+previous.firstAttempts+"）："+previous.firstFailure+"；未复用旧行情。":"";
             String terminal="本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic+"\n"+restTiming;
             status.setText(terminal);
-            if(ClockDiagnosticPolicy.eligible(receipt,riskDraft.isEmpty(),planned!=null||previous!=null))
+            if(allowPostAux&&ClockDiagnosticPolicy.eligible(receipt,riskDraft.isEmpty(),planned!=null||previous!=null))
                 beginClockDiagnostic(id,run,terminal,anchorWall,anchorElapsed);
         });
     }
@@ -372,7 +397,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private void beginClockDiagnostic(int id,int run,String terminal,long anchorWall,long anchorElapsed){
         final long now=SystemClock.elapsedRealtime();
         final ExecutorService pool=executor;
-        if(id!=generation||run!=job||pool==null||clockProbe!=null||pendingRecovery!=null||
+        if(id!=generation||run!=job||pool==null||clockProbe!=null||bracketProbe!=null||pendingRecovery!=null||
             !ready||!riskDraft.isEmpty()||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         if(!ClockDiagnosticPolicy.continuous(anchorWall,anchorElapsed,System.currentTimeMillis(),now)){
             status.setText(terminal+"\n独立时钟核验未启动：原采集终点与当前时钟不连续，无法归因。");return;
@@ -540,10 +565,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
         },delay);
     }
     private void poll(boolean live){poll(live,null);}
-    private void poll(boolean live,LiveRecoveryWindow previous){
+    private void poll(boolean live,LiveRecoveryWindow previous){poll(live,previous,false);}
+    private void poll(boolean live,LiveRecoveryWindow previous,boolean bracketMode){
         final ExecutorService pool=executor;
+        if(bracketMode&&(!live||previous!=null||!riskDraft.isEmpty()))return;
         final long clickedAt=SystemClock.elapsedRealtime();
-        if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||bracketProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         long quotaWait=ClosedPairPolicy.PUBLIC_QUOTA.remaining(clickedAt);
         if(quotaWait>0){
             status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。"+(previous!=null?" 上次："+previous.firstFailure+previous.firstDiagnostic():""));return;
@@ -557,9 +584,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
         final String selectedRisk=riskDraft;
         final boolean historicalRecovery=previous!=null&&previous.historicalOnly()&&!live;
         final boolean hold=live&&!selectedRisk.isEmpty();
+        final PublicClockReader bracketReader;
+        if(bracketMode){
+            try{bracketReader=new PublicClockReader();}
+            catch(RuntimeException e){OWNER.set(false);enable(ready);status.setText("完整时钟证据核验无法启动。");return;}
+            bracketProbe=bracketReader;
+        }else bracketReader=null;
         enable(false);
         long waiting=live||historicalRecovery?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
-        status.setText(live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约53秒起）。");
+        status.setText(bracketMode?"完整时钟证据核验：等待安全收盘窗口，尚未发送请求。":live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约53秒起）。");
         send("window.beginClosedFeed?.("+run+")");
         if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+")");
         if(historicalRecovery)send("window.markClosedRecovery?.("+run+")");
@@ -579,13 +612,38 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 ClosedPairPolicy.Reason publicRiskFailure=null;
                 JSONObject riskInputs=new JSONObject();
                 long recoveryStartWall=0L;
+                CaptureBracketSession bracket=null;
+                String bracketText="完整时钟证据未完成；原行情准入不变。";
+                long bracketSession=0L;
                 try {
                     ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
                         public long wall(){return System.currentTimeMillis();}
                         public long elapsed(){return SystemClock.elapsedRealtime();}
                         public void sleep(long duration) throws InterruptedException {Thread.sleep(duration);}
                     };
-                    if((live||historicalRecovery)&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
+                    if(bracketMode){
+                        CaptureBracketSession.Clock bracketClock=new CaptureBracketSession.Clock(){
+                            public long wall(){return clock.wall();}
+                            public long elapsed(){return clock.elapsed();}
+                            public void sleep(long ms)throws InterruptedException{clock.sleep(ms);}
+                        };
+                        java.util.function.BooleanSupplier active=()->id==generation&&bracketProbe==bracketReader;
+                        java.util.function.BooleanSupplier quota=()->rateWait(clock.elapsed())==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(clock.elapsed())==0L;
+                        if(!BracketWindowPolicy.await(bracketClock,active,quota)){
+                            bracketText="完整时钟证据核验：安全窗口等待取消、限额或时间异常。";return;
+                        }
+                        bracket=new CaptureBracketSession(bracketClock,deadline->{
+                            try{return bracketReader.read(deadline);}
+                            catch(ClosedPairPolicy.Failure failure){
+                                if(failure.reason==ClosedPairPolicy.Reason.RATE_LIMIT)pauseAfterRateLimit(clock.elapsed(),failure.cooldownMs);
+                                throw failure;
+                            }
+                        },active,quota);
+                        ui.post(()->{if(active.getAsBoolean())status.setText("正在读取本轮前置时钟证据（最多5次，不发布）。");});
+                        if(!bracket.prepare()||!bracket.awaitCaptureStart()||ClosedPairPolicy.liveWindowDelay(clock.wall())!=0L){
+                            bracketText="完整时钟证据核验：前置阶段未通过或已错过安全窗口；"+bracket.reason();return;
+                        }
+                    }else if((live||historicalRecovery)&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
                         liveReason="等待收盘边界时任务取消或时钟异常";return;
                     }
                     final long start=live||historicalRecovery?clock.elapsed():clickedAt;
@@ -601,6 +659,16 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         liveSocket=observer;
                         if(id!=generation)return;
                         observer.start();
+                        if(bracketMode){
+                            while(id==generation&&observer.currentSession()==0L&&SystemClock.elapsedRealtime()-start<25000L){
+                                if(observer.isClosed())break;
+                                Thread.sleep(50L);
+                            }
+                            bracketSession=observer.currentSession();
+                            if(!bracket.captureStarted(observer.captureClockStart(bracketSession))){
+                                bracketText="完整时钟证据核验：实际连接起点未与前置证据绑定；"+bracket.reason();return;
+                            }
+                        }
                         while(id==generation&&!observer.readyForReads()&&SystemClock.elapsedRealtime()-start<25000){
                             if(observer.isClosed())break;
                             Thread.sleep(100);
@@ -684,10 +752,26 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         LiveFrameBuffer.Snapshot snapshot=observer.awaitFreshCapture(observer.currentSession(),minuteEnd,
                             start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
                         if(snapshot!=null){
-                            livePacket=encode(snapshot,riskInputs);
+                            if(!bracketMode)livePacket=encode(snapshot,riskInputs);
                             captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;
                             captureStartWall=snapshot.startWall;captureStartElapsed=snapshot.startElapsed;
                             stage=hold?"同连接影子核验":"完整采集复核";
+                            if(bracketMode){
+                                // Freeze the exact capture and disconnect before auxiliary HTTP.
+                                // No later quote/price is imported into this original recording.
+                                observer.close();
+                                if(snapshot.session==bracketSession&&bracket.captureEnded(new CaptureClockBracket.Point(snapshot.wall,snapshot.elapsed))){
+                                    java.util.ArrayList<CaptureClockBracket.Point> points=new java.util.ArrayList<>();
+                                    for(LiveFrameBuffer.Frame frame:snapshot.frames)points.add(new CaptureClockBracket.Point(frame.wall,frame.elapsed));
+                                    ui.post(()->{if(id==generation&&bracketProbe==bracketReader)status.setText("行情已冻结，正在核对本轮后置时钟证据（最多5次，不发布）。");});
+                                    CaptureClockBracket.Result proof=bracket.finish(sampler.attempts(),restTimingEntries,points);
+                                    if(proof!=null&&proof.endBounds!=null){
+                                        bracketText="完整时钟证据（条件区间，非实时准入） · 19/19 REST · "+points.size()+"条原始行情时点 · 接口时间相对手机墙钟 ["+
+                                            (proof.endBounds.lo-snapshot.wall)+", "+(proof.endBounds.hi-snapshot.wall)+"]ms；不调整手机时钟，不放行策略。\n"+BracketMarketClockNote.describe(proof,snapshot,restTimingEntries);
+                                    }else bracketText="完整时钟证据未通过；"+bracket.reason()+"。原行情拒绝保持有效。";
+                                }else bracketText="完整时钟证据未通过：实际会话终点无效。";
+                            }
+                            if(bracketMode)livePacket=encode(snapshot,riskInputs);
                             if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
                             }
@@ -709,6 +793,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     }
                     final FormingVolumeStop.Regression regression=observer==null?null:observer.volumeRegressionReceipt();
                     liveSocket=null;
+                    if(bracketReader!=null){
+                        try{bracketReader.close();}catch(RuntimeException ignored){}
+                        // End-of-diagnostic cooldown is conservative; no second
+                        // automatic acquisition immediately after the extra reads.
+                        markAcquisitionStart(SystemClock.elapsedRealtime());
+                    }
                     final long expectedStart=lastAcquisitionStart();
                     OWNER.set(false);
                     final boolean finished=complete;
@@ -716,13 +806,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     final long anchorWall=captureWall,anchorElapsed=captureElapsed;
                     final long at=System.currentTimeMillis();
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
-                    final String restTiming=RestClockLedger.audit(captureStartWall,captureStartElapsed,anchorWall,anchorElapsed,attempts,restTimingEntries).receipt();
+                    final String restTiming=RestClockLedger.audit(captureStartWall,captureStartElapsed,anchorWall,anchorElapsed,attempts,restTimingEntries).receipt()+
+                        (bracketMode?"\n"+bracketText:"");
                     final long finishedElapsed=SystemClock.elapsedRealtime();
                     final long newHistoryStart=recoveryStartWall;
-                    final LiveRecoveryWindow recovery=live&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
+                    final LiveRecoveryWindow recovery=live&&!bracketMode&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
                         ?LiveRecoveryWindow.plan(previous!=null,!selectedRisk.isEmpty(),volumeCause,captured!=null,finishedElapsed,attempts,reason,regression):null;
                     ui.post(()->{
                         if(id!=generation||run!=job||web==null)return;
+                        if(bracketReader!=null&&bracketProbe==bracketReader)bracketProbe=null;
                         enable(ready);
                         if(live){
                             if(held!=null)send("window.finishNativeRehearsal?.("+run+","+JSONObject.quote(held)+")");
@@ -732,7 +824,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // Ask the renderer for this run's bounded terminal receipt.
                         // Queue before closed-feed rendering expiry can clear the web panel.
                         if(live&&recovery!=null&&run==job&&getWindowVisibility()==VISIBLE&&isAttachedToWindow())armRecovery(id,run,recovery,expectedStart);
-                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming);
+                        if(live){
+                            if(bracketMode)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming,false);
+                            else showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming);
+                        }
                         if(finished){
                             if(historicalRecovery){
                                 // Pass only time coordinates, never rejected OHLCV or old pages.

@@ -139,7 +139,7 @@ test("native report header is bound to the terminal live run, not generic closed
   assert.match(pane,/window.liveDiagnosticReceipt/);
   assert.match(pane,/历史采集，不发布/);
   assert.match(pane,/未验证通过/);
-  assert.match(pane,/if\(live\)showLiveReceipt/);
+  assert.match(pane,/if\(live\)\{\s*if\(bracketMode\)showLiveReceipt[\s\S]*?else showLiveReceipt/);
   assert.match(pane,/if\(!live\)status.setText\("读取结束/);
   assert.ok(prepare.indexOf('id="live-diagnostic"')<prepare.indexOf('id="strategy-observation"'));
 });
@@ -339,7 +339,7 @@ test("future timestamp diagnosis is a separate bounded display-only activity wit
   const pane=read(base+"ClosedAnalysisPane.java"), policy=read(base+"ClockDiagnosticPolicy.java"), reader=read(base+"PublicClockReader.java");
   const method=pane.slice(pane.indexOf("private void beginClockDiagnostic("),pane.indexOf("private String jsResult("));
   assert.match(pane,/captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;/);
-  assert.match(pane,/if\(ClockDiagnosticPolicy.eligible\(receipt,riskDraft.isEmpty\(\),planned!=null\|\|previous!=null\)\)\s*beginClockDiagnostic\(id,run,terminal,anchorWall,anchorElapsed\)/);
+  assert.match(pane,/if\(allowPostAux&&ClockDiagnosticPolicy.eligible\(receipt,riskDraft.isEmpty\(\),planned!=null\|\|previous!=null\)\)\s*beginClockDiagnostic\(id,run,terminal,anchorWall,anchorElapsed\)/);
   assert.match(method,/ClockDiagnosticPolicy.continuous\(anchorWall,anchorElapsed,System.currentTimeMillis\(\),now\)/);
   assert.match(method,/rateWait\(now\)>0\|\|ClosedPairPolicy.PUBLIC_QUOTA.remaining\(now\)>0\|\|!claim\(now\)/);
   assert.match(method,/\(\)->clockProbe==probe&&id==generation/);
@@ -379,9 +379,44 @@ test("REST clock ledger records both real clocks, displays only same-capture evi
   assert.match(pane,/if\(live\)restTimingEntries.add\(restTimingEntry\(period,row\)\)/);
   assert.match(pane,/final String restTiming=RestClockLedger.audit\(captureStartWall,captureStartElapsed,anchorWall,anchorElapsed,attempts,restTimingEntries\).receipt\(\)/);
   assert.match(pane,/receipt\+extra\+diagnostic\+"\\n"\+restTiming/);
-  assert.match(pane,/if\(ClockDiagnosticPolicy.eligible\(receipt,/);
+  assert.match(pane,/if\(allowPostAux&&ClockDiagnosticPolicy.eligible\(receipt,/);
   assert.match(ledger,/entries.size\(\)!=COUNT\|\|attempts!=COUNT/);
   assert.match(ledger,/m0-prevStart<3500L/);
   assert.match(ledger,/仅时间诊断，不改变实时准入/);
   assert.doesNotMatch(ledger,/okhttp|URL\s*\(|SystemClock\.|publish\(|quote\(|strategy\(|setCurrentTimeMillis/);
+});
+
+test("complete time bracket is opt-in, bound to real socket generation and read-only",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), socket=read(base+"PublicObservationSocket.java"),
+    bracket=read(base+"CaptureClockBracket.java"), session=read(base+"CaptureBracketSession.java"),
+    window=read(base+"BracketWindowPolicy.java"), note=read(base+"BracketMarketClockNote.java");
+  assert.match(pane,/else if\(riskDraft.isEmpty\(\)\)poll\(true,null,true\)/);
+  assert.match(pane,/private void poll\(boolean live,LiveRecoveryWindow previous\)\{poll\(live,previous,false\);\}/);
+  assert.match(pane,/if\(bracketMode&&\(!live\|\|previous!=null\|\|!riskDraft.isEmpty\(\)\)\)return/);
+  assert.match(pane,/active=\(\)->id==generation&&bracketProbe==bracketReader/);
+  assert.match(pane,/quota=\(\)->rateWait\(clock.elapsed\(\)\)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining\(clock.elapsed\(\)\)==0L/);
+  assert.match(pane,/if\(failure.reason==ClosedPairPolicy.Reason.RATE_LIMIT\)pauseAfterRateLimit/);
+  assert.match(pane,/BracketWindowPolicy.await\(bracketClock,active,quota\)/);
+  assert.match(pane,/!bracket.prepare\(\)\|\|!bracket.awaitCaptureStart\(\)\|\|ClosedPairPolicy.liveWindowDelay\(clock.wall\(\)\)!=0L/);
+  assert.match(pane,/bracketSession=observer.currentSession\(\);\s*if\(!bracket.captureStarted\(observer.captureClockStart\(bracketSession\)\)\)/);
+  assert.match(socket,/session=buffer.begin\(wall,elapsed\);\s*clockStartWall=wall;clockStartElapsed=elapsed;/);
+  assert.match(socket,/return expected!=0L&&expected==currentSession\(\)\s*\?new CaptureClockBracket.Point\(clockStartWall,clockStartElapsed\):null/);
+  assert.match(pane,/observer.close\(\);\s*if\(snapshot.session==bracketSession&&bracket.captureEnded/);
+  assert.match(pane,/bracket.finish\(sampler.attempts\(\),restTimingEntries,points\)/);
+  assert.match(pane,/if\(bracketMode\)livePacket=encode\(snapshot,riskInputs\)/);
+  assert.match(pane,/BracketMarketClockNote.describe\(proof,snapshot,restTimingEntries\)/);
+  assert.match(pane,/if\(bracketMode\)showLiveReceipt\(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming,false\)/);
+  assert.match(pane,/final LiveRecoveryWindow recovery=live&&!bracketMode/);
+  assert.match(pane,/generation\+\+;cancelBracketProbe\(\);closeLive\(\)/);
+  assert.match(pane,/private void closeLive\(\)\{cancelBracketProbe\(\);PublicObservationSocket q=liveSocket;if\(q!=null\)q.close\(\);\}/);
+  assert.match(pane,/if\(bracketReader!=null\)\{\s*try\{bracketReader.close\(\);\}/);
+  assert.match(session,/captureEnded\(CaptureClockBracket.Point actual\)/);
+  assert.match(session,/for\(int i=0;i<5;i\+\+\)/);
+  assert.match(session,/ClockEvidence.Sample sample=reader.read\(cap\)/);
+  assert.match(bracket,/RestClockLedger.audit\(start.wall,start.mono,end.wall,end.mono,attempts,rest\).verified!=RestClockLedger.COUNT/);
+  assert.match(bracket,/if\(lo>hi\|\|hi-lo>300L/);
+  assert.match(window,/RESERVE=PRE\+GAP\+MARKET/);
+  assert.match(note,/仅诊断，原行情门结果不变/);
+  for(const source of [session,bracket,window,note])assert.doesNotMatch(source,/setCurrentTimeMillis|evaluateJavascript|publish\(|\/trade\//);
 });

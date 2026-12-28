@@ -41,6 +41,7 @@ final class PublicObservationSocket implements AutoCloseable {
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
     private final LiveFrameBuffer buffer=new LiveFrameBuffer();
     private volatile long session;
+    private long clockStartWall,clockStartElapsed;
     private volatile boolean opened,closed;
     private LiveReadGate preReadGate;
     private final FormingVolumeStop formingVolumeStop=new FormingVolumeStop();
@@ -57,6 +58,7 @@ final class PublicObservationSocket implements AutoCloseable {
                     if(closed){ws.cancel();return;}
                     long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
                     session=buffer.begin(wall,elapsed);
+                    clockStartWall=wall;clockStartElapsed=elapsed;
                     preReadGate=new LiveReadGate(wall,elapsed);
                     for(String topic:TOPICS){
                         try {
@@ -81,6 +83,12 @@ final class PublicObservationSocket implements AutoCloseable {
     }
     long currentSession(){return opened&&!closed?session:0;}
     boolean isClosed(){return closed;}
+    // The actual onOpen coordinates for this still-active session, never a
+    // caller's guessed socket start or an earlier disconnected session.
+    synchronized CaptureClockBracket.Point captureClockStart(long expected){
+        return expected!=0L&&expected==currentSession()
+            ?new CaptureClockBracket.Point(clockStartWall,clockStartElapsed):null;
+    }
     synchronized boolean readyForReads(){
         if(currentSession()==0||preReadGate==null)return false;
         boolean ready=preReadGate.ready(System.currentTimeMillis(),SystemClock.elapsedRealtime());
