@@ -43,13 +43,20 @@ public final class ClockDeviceInstrumentation extends Instrumentation {
             WebView web=(WebView)field("web");
             Method show=null;
             for(Method m:type.getDeclaredMethods())if(m.getName().equals("showLiveReceipt"))show=m;
-            if(show==null||show.getParameterCount()!=10)throw new AssertionError("native receipt method missing");
+            if(show==null||(show.getParameterCount()!=10&&show.getParameterCount()!=11))throw new AssertionError("native receipt method missing");
             show.setAccessible(true);
             final Method method=show;
             int gen=(Integer)field("generation"),job=(Integer)field("job");
             long now=System.currentTimeMillis(),mono=SystemClock.elapsedRealtime();
             web.evaluateJavascript("window.liveDiagnosticReceipt=()=>"+JSONObject.quote(value),raw->{
-                try{method.invoke(pane,gen,job,now,"独立模拟测试",19,null,null,null,now-(badAnchor?1000:0),mono);}
+                try{
+                    Object[] args={gen,job,now,"独立模拟测试",19,null,null,null,now-(badAnchor?1000:0),mono};
+                    if(method.getParameterCount()==11){
+                        args=java.util.Arrays.copyOf(args,11);
+                        args[10]="REST收发时钟证据 · 模拟终态，无实际REST证据。";
+                    }
+                    method.invoke(pane,args);
+                }
                 catch(Exception e){throw new IllegalStateException(e);}
             });
         });

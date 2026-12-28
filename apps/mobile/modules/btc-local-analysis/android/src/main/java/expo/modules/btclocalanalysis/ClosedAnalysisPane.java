@@ -302,11 +302,16 @@ public final class ClosedAnalysisPane extends LinearLayout {
         }
         send((second?"window.finishLiveFinalize?.(":"window.finishLiveEvidence?.(")+run+")");
     }
+    private static RestClockLedger.Entry restTimingEntry(String label,JSONObject row){
+        if(row==null)return null;
+        return new RestClockLedger.Entry(label,row.opt("requested"),row.opt("received"),
+            row.opt("requestedElapsed"),row.opt("receivedElapsed"));
+    }
     // Display only: never a publication/market admission input. A completed
     // receipt is shown above the scrollable WebView even after the old
     // observation expires, and explicitly identified as historical evidence.
     private void showLiveReceipt(int id,int run,long at,String stage,int attempts,
-            LiveRecoveryWindow planned,LiveRecoveryWindow previous,FormingVolumeStop.Regression regression,long anchorWall,long anchorElapsed){
+            LiveRecoveryWindow planned,LiveRecoveryWindow previous,FormingVolumeStop.Regression regression,long anchorWall,long anchorElapsed,String restTiming){
         if(id!=generation||run!=job||web==null)return;
         // Native receipt is available even if the WebView callback is lost.
         // It uses only typed public fields captured before invalidation.
@@ -330,7 +335,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             String build=installedVersion();
             String extra=planned!=null?(planned.historicalOnly()?"\n1m成交量倒退已隔离；前台静候至少5分钟且等到安全收盘窗口，仅重新读取已收盘历史一次，实时准入仍阻断。离开页面或取消即停止。":"\n成交量倒退已阻断；前台静候至少5分钟且等到安全收盘窗口后，最多重新完整采集一次。离开页面或点击取消即停止。"):
                 previous!=null?"\n第2次独立采集；第1次因成交量倒退阻断（读取尝试 "+previous.firstAttempts+"）："+previous.firstFailure+"；未复用旧行情。":"";
-            String terminal="本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic;
+            String terminal="本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic+"\n"+restTiming;
             status.setText(terminal);
             if(ClockDiagnosticPolicy.eligible(receipt,riskDraft.isEmpty(),planned!=null||previous!=null))
                 beginClockDiagnostic(id,run,terminal,anchorWall,anchorElapsed);
@@ -564,6 +569,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 PublicObservationSocket observer=null;
                 String livePacket=null;
                 long captureWall=-1,captureElapsed=-1;
+                long captureStartWall=-1,captureStartElapsed=-1;
+                java.util.ArrayList<RestClockLedger.Entry> restTimingEntries=new java.util.ArrayList<>();
                 String rehearsalState=null;
                 String liveReason="实时连接或证据未就绪";
                 String stage="初始前检（未读 REST）";
@@ -638,6 +645,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                     return;
                                 }
                                 riskInputs.put(name,input.pages.get(0));
+                                restTimingEntries.add(restTimingEntry(name,input.pages.get(0)));
                             }
                         }
                         String period=PERIODS[i];long step=PERIOD_MS[i];
@@ -659,7 +667,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 if(live){liveReason=read.rateLabel(period);return;}
                             } else if(reason==ClosedPairPolicy.Reason.DEADLINE)stopped=reason;
                             if((live||historicalRecovery)&&reason!=null){liveReason=historicalRecovery?period+" · "+reason.label:reason.label;return;}
-                            for(JSONObject row:read.pages)pair.put(row);
+                            for(JSONObject row:read.pages){pair.put(row);if(live)restTimingEntries.add(restTimingEntry(period,row));}
                             if(live&&"1m".equals(period)&&reason==null&&read.pages.size()==2)
                                 minuteEnd=read.pages.get(0).getLong("end");
                         }
@@ -678,6 +686,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         if(snapshot!=null){
                             livePacket=encode(snapshot,riskInputs);
                             captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;
+                            captureStartWall=snapshot.startWall;captureStartElapsed=snapshot.startElapsed;
                             stage=hold?"同连接影子核验":"完整采集复核";
                             if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
@@ -707,6 +716,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     final long anchorWall=captureWall,anchorElapsed=captureElapsed;
                     final long at=System.currentTimeMillis();
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
+                    final String restTiming=RestClockLedger.audit(captureStartWall,captureStartElapsed,anchorWall,anchorElapsed,attempts,restTimingEntries).receipt();
                     final long finishedElapsed=SystemClock.elapsedRealtime();
                     final long newHistoryStart=recoveryStartWall;
                     final LiveRecoveryWindow recovery=live&&rateWait(finishedElapsed)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(finishedElapsed)==0L
@@ -722,7 +732,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // Ask the renderer for this run's bounded terminal receipt.
                         // Queue before closed-feed rendering expiry can clear the web panel.
                         if(live&&recovery!=null&&run==job&&getWindowVisibility()==VISIBLE&&isAttachedToWindow())armRecovery(id,run,recovery,expectedStart);
-                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed);
+                        if(live)showLiveReceipt(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming);
                         if(finished){
                             if(historicalRecovery){
                                 // Pass only time coordinates, never rejected OHLCV or old pages.

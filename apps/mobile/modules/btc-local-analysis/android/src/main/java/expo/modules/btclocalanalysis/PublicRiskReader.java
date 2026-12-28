@@ -39,6 +39,7 @@ final class PublicRiskReader {
                 }
             }
             long received=System.currentTimeMillis();
+            long receivedElapsed=SystemClock.elapsedRealtime();
             JSONObject raw=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
             Object code=raw.get("code");
             if("100410".equals(String.valueOf(code)))throw ClosedPairPolicy.rateLimit("100410",connection.getHeaderField("Retry-After"),raw.optString("msg",""),received,connection.getHeaderField("X-RateLimit-Requests-Remain"),connection.getHeaderField("X-RateLimit-Requests-Expire"));
@@ -47,7 +48,8 @@ final class PublicRiskReader {
             ClosedPairPolicy.PUBLIC_QUOTA.observeSuccess(connection.getHeaderField("X-RateLimit-Requests-Remain"),
                 connection.getHeaderField("X-RateLimit-Requests-Expire"),SystemClock.elapsedRealtime());
             // Preserve the source payload and both clocks for independent validation.
-            return new JSONObject().put("requested",requested).put("received",received).put("raw",raw);
+            return new JSONObject().put("requested",requested).put("received",received)
+                .put("requestedElapsed",started).put("receivedElapsed",receivedElapsed).put("raw",raw);
         } catch(SSLException|JSONException e){
             throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
         } catch(IOException e){

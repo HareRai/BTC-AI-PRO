@@ -43,6 +43,7 @@ public final class ClosedBarReader {
                 }
             }
             long received = System.currentTimeMillis();
+            long receivedElapsed = SystemClock.elapsedRealtime();
             JSONObject o = new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
             if ("100410".equals(String.valueOf(o.get("code")))) throw ClosedPairPolicy.rateLimit("100410",connection.getHeaderField("Retry-After"),o.optString("msg",""),received,connection.getHeaderField("X-RateLimit-Requests-Remain"),connection.getHeaderField("X-RateLimit-Requests-Expire"));
             if (!"0".equals(String.valueOf(o.get("code")))) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
@@ -51,6 +52,7 @@ public final class ClosedBarReader {
             ClosedPairPolicy.PUBLIC_QUOTA.observeSuccess(connection.getHeaderField("X-RateLimit-Requests-Remain"),
                 connection.getHeaderField("X-RateLimit-Requests-Expire"),SystemClock.elapsedRealtime());
             return new JSONObject().put("requested",requested).put("received",received)
+                .put("requestedElapsed",started).put("receivedElapsed",receivedElapsed)
                 .put("end",end).put("rows",list);
         } catch(SSLException | JSONException invalid) {
             throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);

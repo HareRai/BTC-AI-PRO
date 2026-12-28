@@ -4,7 +4,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 base="$repo/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis"
-sources=("$base/ClosedPairPolicy.java" "$base/LiveReadGate.java" "$base/FormingVolumeStop.java" "$base/LiveFrameBuffer.java" "$base/LiveRecoveryWindow.java" "$repo/tools/android-runtime-lab/ClosedPairPolicyCheck.java" "$repo/tools/android-runtime-lab/LiveReadGateCheck.java" "$repo/tools/android-runtime-lab/FormingVolumeStopCheck.java" "$repo/tools/android-runtime-lab/LiveRecoveryCheck.java" "$repo/tools/android-runtime-lab/FreshCaptureCheck.java" "$repo/tools/android-runtime-lab/HistoricalRecoveryCheck.java" "$base/HistoricalReadPacer.java" "$repo/tools/android-runtime-lab/HistoricalReadPacerCheck.java" "$base/ClockEvidence.java" "$base/ClockDiagnosticPolicy.java" "$repo/tools/android-runtime-lab/ClockDiagnosticCheck.java")
+sources=("$base/ClosedPairPolicy.java" "$base/LiveReadGate.java" "$base/FormingVolumeStop.java" "$base/LiveFrameBuffer.java" "$base/LiveRecoveryWindow.java" "$repo/tools/android-runtime-lab/ClosedPairPolicyCheck.java" "$repo/tools/android-runtime-lab/LiveReadGateCheck.java" "$repo/tools/android-runtime-lab/FormingVolumeStopCheck.java" "$repo/tools/android-runtime-lab/LiveRecoveryCheck.java" "$repo/tools/android-runtime-lab/FreshCaptureCheck.java" "$repo/tools/android-runtime-lab/HistoricalRecoveryCheck.java" "$base/HistoricalReadPacer.java" "$repo/tools/android-runtime-lab/HistoricalReadPacerCheck.java" "$base/ClockEvidence.java" "$base/ClockDiagnosticPolicy.java" "$repo/tools/android-runtime-lab/ClockDiagnosticCheck.java" "$base/RestClockLedger.java" "$repo/tools/android-runtime-lab/RestClockLedgerCheck.java")
 if command -v javac >/dev/null; then javac --release 17 -d "$tmp" "${sources[@]}"
 else java com.sun.tools.javac.Main -d "$tmp" "${sources[@]}"; fi
 java -cp "$tmp" ClosedPairPolicyCheck
@@ -16,6 +16,7 @@ java -cp "$tmp" FreshCaptureCheck
 java -cp "$tmp" HistoricalRecoveryCheck
 java -cp "$tmp" HistoricalReadPacerCheck
 java -cp "$tmp" expo.modules.btclocalanalysis.ClockDiagnosticCheck
+java -cp "$tmp" expo.modules.btclocalanalysis.RestClockLedgerCheck
 # Complete original replay against independent fresh sessions and mixed old evidence.
 python3 "$repo/tools/runtime-risk-proof/check_fresh_recovery.py"
 

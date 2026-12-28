@@ -231,7 +231,7 @@ test("volume failure receipt comes from bounded native fields, survives one-shot
   assert.match(pane,/previous==null\?"":previous.firstDiagnostic\(\)/);
   assert.match(pane,/regression==null\?"":.*regression.receipt\(\)/);
   assert.match(pane,/status.setText\(\(planned!=null[\s\S]*?\+diagnostic\);\s*web.evaluateJavascript/);
-  assert.match(pane,/String terminal=[^\n]*\+receipt\+extra\+diagnostic;\s*status.setText\(terminal\);/);
+  assert.match(pane,/String terminal=[^\n]*\+receipt\+extra\+diagnostic\+"\\n"\+restTiming;\s*status.setText\(terminal\);/);
   assert.doesNotMatch(pane,/JSONObject.quote\((?:diagnostic|regression|previous.firstDiagnostic|plan.firstDiagnostic)/);
   assert.doesNotMatch(pane,/put\("(?:diagnostic|regression|firstRegression)"/);
 });
@@ -364,4 +364,24 @@ test("future timestamp diagnosis is a separate bounded display-only activity wit
   assert.match(reader,/ClosedPairPolicy.PUBLIC_QUOTA.requireReady\(now\)/);
   assert.match(reader,/if\(pending!=null\)pending.cancel\(\)/);
   assert.doesNotMatch(reader,/apiKey|secretKey|Authorization|\/trade\//i);
+});
+
+test("REST clock ledger records both real clocks, displays only same-capture evidence and never alters the original gate",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const bar=read(base+"ClosedBarReader.java"),risk=read(base+"PublicRiskReader.java"),pane=read(base+"ClosedAnalysisPane.java"),ledger=read(base+"RestClockLedger.java");
+  for(const source of [bar,risk]){
+    assert.match(source,/long received\s*=\s*System.currentTimeMillis\(\);\s*long receivedElapsed\s*=\s*SystemClock.elapsedRealtime\(\);/);
+    assert.match(source,/\.put\("requested",requested\)\.put\("received",received\)\s*\.put\("requestedElapsed",started\)\.put\("receivedElapsed",receivedElapsed\)/);
+    assert.doesNotMatch(source,/SystemClock.setCurrentTimeMillis|ClockEvidence\.Interval|serverTime\s*[+-]/);
+  }
+  assert.match(pane,/captureStartWall=snapshot.startWall;captureStartElapsed=snapshot.startElapsed;/);
+  assert.match(pane,/restTimingEntries.add\(restTimingEntry\(name,input.pages.get\(0\)\)\)/);
+  assert.match(pane,/if\(live\)restTimingEntries.add\(restTimingEntry\(period,row\)\)/);
+  assert.match(pane,/final String restTiming=RestClockLedger.audit\(captureStartWall,captureStartElapsed,anchorWall,anchorElapsed,attempts,restTimingEntries\).receipt\(\)/);
+  assert.match(pane,/receipt\+extra\+diagnostic\+"\\n"\+restTiming/);
+  assert.match(pane,/if\(ClockDiagnosticPolicy.eligible\(receipt,/);
+  assert.match(ledger,/entries.size\(\)!=COUNT\|\|attempts!=COUNT/);
+  assert.match(ledger,/m0-prevStart<3500L/);
+  assert.match(ledger,/仅时间诊断，不改变实时准入/);
+  assert.doesNotMatch(ledger,/okhttp|URL\s*\(|SystemClock\.|publish\(|quote\(|strategy\(|setCurrentTimeMillis/);
 });
