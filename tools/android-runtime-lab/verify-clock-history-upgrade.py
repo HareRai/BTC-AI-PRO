@@ -78,7 +78,13 @@ def tap(n):
 
 def launch_settings():
     conn=adb("shell","dumpsys","connectivity")
-    assert re.search(r"Active default network: (?:none|null)",conn,re.I),"offline network not proven"
+    # Keep exact state from each launch, especially a real offline failure.
+    with (EVIDENCE / "offline-launch-checks.txt").open("a", encoding="utf-8") as log:
+        log.write(f"{time.time():.3f} {PKG} " + "\n".join(line for line in conn.splitlines() if line.startswith("Active default network:")) + "\n")
+    if not re.search(r"^Active default network: (?:none|null)\s*$",conn,re.I|re.M):
+        (EVIDENCE / "offline-launch-failure.txt").write_text(conn)
+        raise AssertionError("offline network not proven")
+    assert adb("shell","settings","get","global","airplane_mode_on").strip()=="1","airplane mode not proven"
     for pkg in (OLD, NEW):
         if f"package:{pkg}" in adb("shell","pm","list","packages",pkg).splitlines():
             adb("shell", "am", "force-stop", pkg)

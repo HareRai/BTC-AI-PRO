@@ -285,20 +285,60 @@ jobs:
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
-          "$ADB" shell cmd connectivity airplane-mode enable
-          "$ADB" shell svc wifi disable
-          "$ADB" shell svc data disable
           mkdir -p "$RUNNER_TEMP/upgrade-evidence"
-          # Confirm real offline state before launching either package. Disabling
-          # radios is asynchronous on the emulator; do not access live markets.
-          for n in $(seq 1 20); do
-            "$ADB" shell dumpsys connectivity > "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"
-            if grep -Eiq 'Active default network: (none|null)' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"; then break; fi
+          # A freshly booted Google APIs guest can briefly restore a default
+          # network after the first no-network observation. Block all non-loopback
+          # IPv4 AND IPv6 guest egress before installing either preview; retain
+          # the strict no-default-network check (the firewall is extra isolation,
+          # never a substitute for Android reporting offline).
+          "$ADB" root
+          timeout 60 "$ADB" wait-for-device
+          for n in $(seq 1 15); do
+            if [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r' || true)" = 0 ]; then break; fi
             sleep 2
           done
-          grep -Eiq 'Active default network: (none|null)' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"
-          test "$("$ADB" shell settings get global airplane_mode_on | tr -d '\r')" = 1
-          trap '"$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          test "$("$ADB" shell id -u | tr -d '\r')" = 0
+          "$ADB" shell 'iptables -w -I OUTPUT 1 ! -o lo -j REJECT'
+          "$ADB" shell 'ip6tables -w -I OUTPUT 1 ! -o lo -j REJECT'
+          "$ADB" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'
+          "$ADB" shell 'ip6tables -w -C OUTPUT ! -o lo -j REJECT'
+          "$ADB" shell 'iptables -w -S OUTPUT; ip6tables -w -S OUTPUT' > "$RUNNER_TEMP/upgrade-evidence/offline-firewall-before.txt"
+          # Require at least ten consecutive real observations across twenty
+          # seconds after boot/radio disable. Reassert only before app launch.
+          stable=0
+          for n in $(seq 1 45); do
+            "$ADB" shell cmd connectivity airplane-mode enable
+            "$ADB" shell svc wifi disable
+            "$ADB" shell svc data disable
+            "$ADB" shell dumpsys connectivity > "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"
+            if grep -Eiq '^Active default network: (none|null)[[:space:]]*$' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt" \
+                && [ "$("$ADB" shell settings get global airplane_mode_on | tr -d '\r')" = 1 ]; then
+              stable=$((stable+1))
+            else
+              stable=0
+            fi
+            printf '%s stable=%s\n' "$(date -u +%FT%TZ)" "$stable" >> "$RUNNER_TEMP/upgrade-evidence/offline-stability.txt"
+            if [ "$stable" -ge 10 ]; then break; fi
+            sleep 2
+          done
+          test "$stable" -ge 10
+          grep -Eiq '^Active default network: (none|null)[[:space:]]*$' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity.txt"
+          # Monitor throughout the actual upgrade and device instrumentation,
+          # without repairing state mid-test. Any sampled reconnect invalidates CI.
+          (
+            while true; do
+              conn=$("$ADB" shell dumpsys connectivity) || { touch "$RUNNER_TEMP/upgrade-evidence/offline-violation"; exit 1; }
+              mode=$("$ADB" shell settings get global airplane_mode_on | tr -d '\r') || { touch "$RUNNER_TEMP/upgrade-evidence/offline-violation"; exit 1; }
+              printf '%s airplane=%s %s\n' "$(date -u +%FT%TZ)" "$mode" "$(printf '%s\n' "$conn" | grep -E '^Active default network:' || true)" >> "$RUNNER_TEMP/upgrade-evidence/offline-monitor.txt"
+              if [ "$mode" != 1 ] || ! grep -Eiq '^Active default network: (none|null)[[:space:]]*$' <<< "$conn"; then
+                printf '%s\n' "$conn" > "$RUNNER_TEMP/upgrade-evidence/offline-violation"
+                exit 1
+              fi
+              sleep 2
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; "$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-clock-history-upgrade.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
           "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/clock-instrument/clocklab.apk"
@@ -316,6 +356,17 @@ jobs:
           test "$(grep -c 'CLOCK_REAL_CLOCK_SAMPLE' "$RUNNER_TEMP/upgrade-evidence/real-timing-log.txt")" = 2
           ! grep -q 'CLOCK_DEVICE_FAIL' "$RUNNER_TEMP/upgrade-evidence/clock-device.txt"
           "$ADB" uninstall org.btcaipro.clocklab
+          "$ADB" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'
+          "$ADB" shell 'ip6tables -w -C OUTPUT ! -o lo -j REJECT'
+          "$ADB" shell 'iptables -w -S OUTPUT; ip6tables -w -S OUTPUT' > "$RUNNER_TEMP/upgrade-evidence/offline-firewall-after.txt"
+          "$ADB" shell dumpsys connectivity > "$RUNNER_TEMP/upgrade-evidence/offline-connectivity-after.txt"
+          grep -Eiq '^Active default network: (none|null)[[:space:]]*$' "$RUNNER_TEMP/upgrade-evidence/offline-connectivity-after.txt"
+          test "$("$ADB" shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          kill -0 "$monitor"
+          kill "$monitor"
+          wait "$monitor" || true
+          test ! -e "$RUNNER_TEMP/upgrade-evidence/offline-violation"
+          test "$(wc -l < "$RUNNER_TEMP/upgrade-evidence/offline-monitor.txt")" -ge 10
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
