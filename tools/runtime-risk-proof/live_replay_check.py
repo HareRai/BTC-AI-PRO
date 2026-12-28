@@ -207,7 +207,7 @@ def check():
     # A deliberately different early volume/price must NOT leak into the
     # independent later valid update or produce a false regression.
     def early_case(ahead=383, replacement=100, edit=None, duplicate=False,
-                   replacement_edit=None, include_early=True):
+                   replacement_edit=None, include_early=True, duplicate_edit=None):
         p,r=fixture()
         opening=boundary("1m",AT)
         start=opening-9000;mono=100000
@@ -222,7 +222,13 @@ def check():
         if edit:edit(early)
         if include_early:
             emit(opening-ahead,json.dumps(early))
-            if duplicate:emit(opening-ahead+1,json.dumps(early))
+            if duplicate:
+                repeats=1 if duplicate is True else duplicate
+                for j in range(1,repeats+1):
+                    extra=copy.deepcopy(early)
+                    extra["data"][0].update(v=str(100000+j),c="901")
+                    if duplicate_edit:duplicate_edit(extra,early)
+                    emit(opening-ahead+j,json.dumps(extra))
         if replacement is not None:
             later=json.loads(kline("1m"))
             later["data"][0]["T"]=opening
@@ -253,12 +259,31 @@ def check():
     assert check_live_recording(p,r)["ready"]
     results["exact 3s replacement deadline"]="ready"
     def alter(key,value):return lambda obj:obj["data"][0].update({key:value})
+    # All repeated future observations remain discarded; an actual later
+    # valid row is mandatory. The private-profile paths are still strict.
+    for duplicate in (True,2,3):
+        p,r=early_case(duplicate=duplicate)
+        out=check_live_recording(p,r)
+        assert out["ready"] and not out["publish"] and out["isolated_1m_frames"]==int(duplicate)+1,out
+        assert check_live_prefix(p)["prefix_ok"]
+        assert not check_live_recording(p,r,profile={})["ready"]
+        assert not check_live_recording(p,r,inspection=lambda *_:None)["ready"]
+        results[f"same boundary repeated discard {duplicate}"]="ready only with actual later frame"
+    p,r=early_case(duplicate=True,duplicate_edit=lambda obj,early:obj.update(copy.deepcopy(early)))
+    out=check_live_recording(p,r)
+    assert out["ready"] and not out["publish"] and out["isolated_1m_frames"]==2,out
+    results["identical future frame discarded, not reused"]="passed"
     rejected=[
         ("501ms future",dict(ahead=501)),
         ("no replacement",dict(replacement=None)),
         ("late replacement",dict(replacement=3001)),
         ("early replacement",dict(replacement=-1)),
-        ("duplicate early",dict(duplicate=True)),
+        ("four repeats exceed per-boundary cap",dict(duplicate=4)),
+        ("malformed repeated frame",dict(duplicate=True,duplicate_edit=lambda obj,early:obj["data"][0].update(v="NaN"))),
+        ("repeated frame with invalid OHLC",dict(duplicate=True,duplicate_edit=lambda obj,early:obj["data"][0].update(h="0"))),
+        ("repeated early without replacement",dict(duplicate=True,replacement=None)),
+        ("repeated early late replacement",dict(duplicate=True,replacement=3001)),
+        ("repeated early invalid replacement",dict(duplicate=True,replacement_edit=alter("v","-1"))),
         ("bad replacement OHLC",dict(replacement_edit=alter("h","90"))),
         ("bad replacement volume",dict(replacement_edit=alter("v","-1"))),
         ("off grid early",dict(edit=alter("T",boundary("1m",AT)+1))),
@@ -333,6 +358,31 @@ def check():
     finally:
         core.now=old_now;core.time=old_time
     results["future values discarded, real later row only"]="passed"
+    # Repeated future values must not change any original cache, counters,
+    # trade or forming state, nor extend the fixed 3-second deadline.
+    p,r=early_case(duplicate=3)
+    old_now=core.now;old_time=core.time
+    try:
+        w=[p["startWall"]]
+        core.now=lambda:w[0]
+        core.time=SimpleNamespace(time=lambda:w[0]/1000)
+        o=_CollectionObservation();sid=o.opened(lambda _:None)
+        for i,f in enumerate(p["frames"][:15]):
+            w[0]=f["wall"]
+            assert o.feed(sid,f["raw"]),(i,o.last_failure)
+            if 10<=i<=13:
+                assert o.early_count==1 and o.early_discarded==i-9
+                assert o.early_pending_frames==i-9 and o.early_open==boundary("1m",AT)
+                assert "1m" not in o.forming and not o.cache and o.stats["1m"]==0
+            if i==14:
+                assert o.early_confirmed==1 and o.early_open is None and o.early_pending_frames==0
+                assert o.forming["1m"]["volume"]=="10" and o.forming["1m"]["close"]=="100"
+                assert o.forming["1m"]["updated"]==f["wall"] and o.stats["1m"]==1
+        o.closed(sid)
+        assert o.early_discarded==0 and o.early_pending_frames==0
+        results["four discarded future frames never enter parser state"]="passed"
+    finally:
+        core.now=old_now;core.time=old_time
     # Failure details cannot survive a newly opened connection.
     from live_observation import Observation
     o=Observation()

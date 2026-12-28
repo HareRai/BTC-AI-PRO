@@ -22,7 +22,8 @@ MAX_FRAMES=4096
 # independent, later actual frame is the only possible forming evidence.
 EARLY_1M_MS=500
 EARLY_CONFIRM_MS=3000
-MAX_EARLY_1M_PER_SESSION=2  # at most two minute boundaries in a 95s recording
+MAX_EARLY_1M_PER_SESSION=2  # at most two distinct minute boundaries in a 95s recording
+MAX_EARLY_FRAMES_PER_BOUNDARY=4  # bounded discard only; no OHLC or timestamp is reused
 
 
 class _CollectionObservation(Observation):
@@ -31,6 +32,8 @@ class _CollectionObservation(Observation):
         self.early_open=None
         self.early_count=0
         self.early_confirmed=0
+        self.early_pending_frames=0
+        self.early_discarded=0
 
     def _early_candidate(self, raw, at):
         topic=SYMBOL+"@kline_1m"
@@ -67,10 +70,22 @@ class _CollectionObservation(Observation):
             raise Invalid("1m过早帧未及时获得独立合法更新")
         t=self._early_candidate(raw,at)
         if t is not None:
-            if self.early_open is not None or self.early_count>=MAX_EARLY_1M_PER_SESSION:
-                raise Invalid("1m过早帧重复或超过本轮隔离上限")
-            self.early_open=t
-            self.early_count+=1
+            if self.early_open is not None:
+                # Repeated observations of the same future opening are not
+                # forming evidence. Count and discard them; never restart the
+                # original deadline or replace the expected opening.
+                if t!=self.early_open:
+                    raise Invalid("1m过早帧开盘冲突")
+                if self.early_pending_frames>=MAX_EARLY_FRAMES_PER_BOUNDARY:
+                    raise Invalid("1m过早帧超过单边界隔离上限")
+            else:
+                if self.early_count>=MAX_EARLY_1M_PER_SESSION:
+                    raise Invalid("1m过早帧超过本轮隔离上限")
+                self.early_open=t
+                self.early_count+=1
+                self.early_pending_frames=0
+            self.early_pending_frames+=1
+            self.early_discarded+=1
             return  # no original candle, cache, records, trade or heartbeat mutation
         super().accept(raw)
         if self.early_open is not None and at>=self.early_open:
@@ -80,6 +95,7 @@ class _CollectionObservation(Observation):
             if (latest and latest["time"]==self.early_open and latest["updated"]==at
                 and latest["source"]=="BingX WS" and latest["closed"] is False):
                 self.early_open=None
+                self.early_pending_frames=0
                 self.early_confirmed+=1
 
 
@@ -227,8 +243,8 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
                 "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,
                 "as_of":end,"publish":False}
         if isolated:
-            output["isolated_1m_frames"]=isolated
-            output["reason"]+=f"；已隔离{isolated}条提前到达的1m帧，并取得独立合法更新"
+            output["isolated_1m_frames"]=o.early_discarded
+            output["reason"]+=f"；已隔离{o.early_discarded}条提前到达的1m帧，并取得独立合法更新"
         if inspection is not None:
             # Trusted local module callback only, never an input-provided callable.
             output["inspection"]=inspection(o,sid,inputs,clock)
