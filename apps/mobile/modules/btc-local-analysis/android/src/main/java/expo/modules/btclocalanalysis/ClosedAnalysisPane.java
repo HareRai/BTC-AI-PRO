@@ -100,6 +100,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private String riskDraft="";
     // UI-thread only, never serialized or carried into a new acquisition.
     private LiveRecoveryWindow pendingRecovery;
+    private volatile PublicClockReader clockProbe; // display-only foreground auxiliary task
+    private String clockBaseReceipt="";
     private final TextView status;
     private boolean dark, ready;
     private volatile int generation;
@@ -123,6 +125,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 String diagnostic=pendingRecovery.firstDiagnostic();
                 cancelPendingRecovery();enable(ready);
                 status.setText("已取消自动复核；上次异常仍有效，不发布策略。"+diagnostic);
+            }else if(clockProbe!=null){
+                String prior=clockBaseReceipt;cancelClockProbe();enable(ready);
+                status.setText(prior+"\n独立时钟核验已取消；原行情拒绝保持有效。");
             }else poll(true);
         });
         storageCheck=new Button(context);
@@ -193,7 +198,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
-        generation++;cancelPendingRecovery();closeLive();riskDraft="";ready=false;enable(false);
+        generation++;cancelPendingRecovery();cancelClockProbe();closeLive();riskDraft="";ready=false;enable(false);
         // shutdown (not shutdownNow): a claimed job which has not started yet
         // must still run its finally and release the process-wide owner.
         if(executor!=null){executor.shutdown();executor=null;}
@@ -205,7 +210,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if(visibility!=VISIBLE) {
-            generation++;cancelPendingRecovery();closeLive();riskDraft="";
+            generation++;cancelPendingRecovery();cancelClockProbe();closeLive();riskDraft="";
             send("window.cancelClosedFeed?.()");
             if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(false);
             if(status!=null)status.setText("页面不可见，已清除分析结果。");
@@ -215,7 +220,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         // In-memory only. Empty string means no explicit reference profile.
         if(value==null||value.length()>4096)value="";
         if(!riskDraft.equals(value)){
-            riskDraft=value;generation++;cancelPendingRecovery();closeLive();
+            riskDraft=value;generation++;cancelPendingRecovery();cancelClockProbe();closeLive();
             send("window.cancelClosedFeed?.()");
             if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(ready);
         }
@@ -242,13 +247,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     private void enable(boolean value){
-        if(pendingRecovery!=null){refresh.setEnabled(false);liveRefresh.setEnabled(true);storageCheck.setEnabled(false);return;}
+        if(pendingRecovery!=null||clockProbe!=null){refresh.setEnabled(false);liveRefresh.setEnabled(true);storageCheck.setEnabled(false);return;}
         refresh.setEnabled(value);liveRefresh.setEnabled(value);
         storageCheck.setEnabled(value&&NativeJournalSelfTest.available(getContext()));
     }
     private void runStorageSelfTest(){
         final ExecutorService pool=executor;
-        if(!ready||pool==null||pendingRecovery!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         if(!OWNER.compareAndSet(false,true)){status.setText("已有核验任务，请完成后再试。");return;}
         final int id=generation;
         ++job; // Do not let an earlier asynchronous display receipt overwrite this self-test.
@@ -322,11 +327,88 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 }
             }catch(Exception ignored){}
             String time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date(at));
-            String build=getContext().getPackageName();
+            String build=installedVersion();
             String extra=planned!=null?(planned.historicalOnly()?"\n1m成交量倒退已隔离；前台静候至少5分钟且等到安全收盘窗口，仅重新读取已收盘历史一次，实时准入仍阻断。离开页面或取消即停止。":"\n成交量倒退已阻断；前台静候至少5分钟且等到安全收盘窗口后，最多重新完整采集一次。离开页面或点击取消即停止。"):
                 previous!=null?"\n第2次独立采集；第1次因成交量倒退阻断（读取尝试 "+previous.firstAttempts+"）："+previous.firstFailure+"；未复用旧行情。":"";
-            status.setText("本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build.substring(build.lastIndexOf('.')+1)+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic);
+            String terminal="本次实时准入核验 · "+time+"（历史采集，不发布）\n版本 "+build+" · "+stage+" · 读取尝试 "+attempts+"（含本地拦截）\n"+receipt+extra+diagnostic;
+            status.setText(terminal);
+            if(ClockDiagnosticPolicy.eligible(receipt,riskDraft.isEmpty(),planned!=null||previous!=null))
+                beginClockDiagnostic(id,run,terminal);
         });
+    }
+    // Package identity stays stable across upgrade; read installed manifest, not package suffix.
+    private String installedVersion(){
+        try{
+            android.content.pm.PackageInfo p=getContext().getPackageManager().getPackageInfo(getContext().getPackageName(),0);
+            if(p.versionName==null||p.versionName.length()>64)return "未知";
+            long code=android.os.Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;
+            return code>0?p.versionName+" ("+code+")":"未知";
+        }catch(Exception ignored){return "未知";}
+    }
+    // Independent OS network time is informational only and may be unavailable or imprecise.
+    private static String networkClockNote(){
+        if(android.os.Build.VERSION.SDK_INT<33)return "系统网络时钟：该Android版本不支持。";
+        try{
+            long m0=SystemClock.elapsedRealtime(),w0=System.currentTimeMillis();
+            long sample=SystemClock.currentNetworkTimeClock().millis();
+            long w1=System.currentTimeMillis(),m1=SystemClock.elapsedRealtime();
+            if(w0<1500000000000L||w1<w0||sample<1500000000000L||sample>9999999999999L||
+                m1<m0||m1-m0>50||Math.abs((w1-w0)-(m1-m0))>5)return "系统网络时钟：读数不可靠。";
+            return "系统网络时钟相对手机墙钟 ["+(sample-w1)+", "+(sample-w0)+"]ms（系统读数精度不保证，仅辅助）。";
+        }catch(Exception ignored){return "系统网络时钟：暂不可用。";}
+    }
+    private void cancelClockProbe(){
+        PublicClockReader probe=clockProbe;clockProbe=null;clockBaseReceipt="";
+        if(probe!=null){try{probe.close();}catch(RuntimeException ignored){}}
+        if(liveRefresh!=null&&pendingRecovery==null)liveRefresh.setText("实时行情准入核验（不发布）");
+    }
+    // This is a separate, one-shot auxiliary diagnostic after an actual future-quote denial.
+    // It never invokes the live parser, storage, fund/strategy logic, or changes any clock.
+    private void beginClockDiagnostic(int id,int run,String terminal){
+        final long now=SystemClock.elapsedRealtime();
+        final ExecutorService pool=executor;
+        if(id!=generation||run!=job||pool==null||clockProbe!=null||pendingRecovery!=null||
+            !ready||!riskDraft.isEmpty()||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(rateWait(now)>0||ClosedPairPolicy.PUBLIC_QUOTA.remaining(now)>0||!claim(now)){
+            status.setText(terminal+"\n独立时钟核验未启动：冷却、限额或其他任务占用；原行情仍阻断。");return;
+        }
+        final PublicClockReader probe;
+        try{probe=new PublicClockReader();}catch(RuntimeException e){
+            OWNER.set(false);status.setText(terminal+"\n独立时钟核验不可用；原行情仍阻断。");return;
+        }
+        clockProbe=probe;clockBaseReceipt=terminal;
+        String osNote=networkClockNote();
+        enable(false);liveRefresh.setText("取消时钟核验");
+        status.setText(terminal+"\n独立时钟核验进行中（最多30秒，不发布）。\n"+osNote);
+        try{pool.execute(()->{
+            String outcome;
+            try{
+                ClockDiagnosticPolicy.Clock clock=new ClockDiagnosticPolicy.Clock(){
+                    public long elapsed(){return SystemClock.elapsedRealtime();}
+                    public void sleep(long ms)throws InterruptedException{Thread.sleep(ms);}
+                };
+                ClockDiagnosticPolicy.Result result=ClockDiagnosticPolicy.collect(clock,probe::read,
+                    ()->clockProbe==probe&&id==generation,
+                    ()->rateWait(SystemClock.elapsedRealtime())==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining(SystemClock.elapsedRealtime())==0L,
+                    now+ClockDiagnosticPolicy.GAP);
+                outcome=result.receipt();
+            }catch(ClosedPairPolicy.Failure e){
+                if(e.reason==ClosedPairPolicy.Reason.RATE_LIMIT)pauseAfterRateLimit(SystemClock.elapsedRealtime(),e.cooldownMs);
+                outcome="独立时钟核验停止："+e.reason.label+"；原行情仍阻断。";
+            }catch(InterruptedException e){
+                Thread.currentThread().interrupt();outcome="独立时钟核验已取消；原行情仍阻断。";
+            }catch(Exception e){
+                outcome="独立时钟核验不可用；原行情仍阻断。";
+            }finally{try{probe.close();}catch(RuntimeException ignored){}finally{OWNER.set(false);}}
+            final String report=outcome;
+            ui.post(()->{
+                if(clockProbe!=probe||id!=generation||run!=job||web==null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+                clockProbe=null;clockBaseReceipt="";liveRefresh.setText("实时行情准入核验（不发布）");
+                enable(ready);status.setText(terminal+"\n"+osNote+"\n"+report);
+            });
+        });}catch(RuntimeException e){
+            cancelClockProbe();OWNER.set(false);enable(ready);status.setText(terminal+"\n独立时钟核验未能启动；原行情仍阻断。");
+        }
     }
     private String jsResult(int id,String expression,long until) throws InterruptedException {
         if(id!=generation||SystemClock.elapsedRealtime()>=until)return null;
@@ -453,7 +535,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private void poll(boolean live,LiveRecoveryWindow previous){
         final ExecutorService pool=executor;
         final long clickedAt=SystemClock.elapsedRealtime();
-        if(!ready||pool==null||pendingRecovery!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+        if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         long quotaWait=ClosedPairPolicy.PUBLIC_QUOTA.remaining(clickedAt);
         if(quotaWait>0){
             status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。"+(previous!=null?" 上次："+previous.firstFailure+previous.firstDiagnostic():""));return;
