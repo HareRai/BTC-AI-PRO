@@ -19,6 +19,20 @@ final class CaptureBracketSession {
     private final BooleanSupplier active,quota;
     private State state=State.NEW;
     private List<ClockEvidence.Sample> pre,post;
+    static final class FullReferenceSamples{
+        final List<ClockEvidence.Sample> pre,post;
+        FullReferenceSamples(List<ClockEvidence.Sample> pre,List<ClockEvidence.Sample> post){
+            this.pre=List.copyOf(pre);this.post=List.copyOf(post);
+        }
+    }
+    private FullReferenceSamples referenceSamples;
+    List<ClockEvidence.Sample> provisionalSamples(){
+        return state==State.CAPTURING&&available()&&pre!=null?List.copyOf(pre):null;
+    }
+    FullReferenceSamples takeFullReferenceSamples(){
+        if(state!=State.COMPLETE||!available()){referenceSamples=null;return null;}
+        var result=referenceSamples;referenceSamples=null;return result;
+    }
     private CaptureClockBracket.Point start,end;
     private String reason="";
     CaptureBracketSession(Clock clock,Reader reader,BooleanSupplier active,BooleanSupplier quota){
@@ -26,7 +40,7 @@ final class CaptureBracketSession {
     }
     State state(){return state;}
     String reason(){return reason;}
-    private boolean fail(String msg){state=State.FAILED;reason=msg;pre=null;post=null;return false;}
+    private boolean fail(String msg){state=State.FAILED;reason=msg;pre=null;post=null;referenceSamples=null;return false;}
     private boolean available(){return active!=null&&quota!=null&&active.getAsBoolean()&&quota.getAsBoolean();}
     private CaptureClockBracket.Point now(){return new CaptureClockBracket.Point(clock.wall(),clock.elapsed());}
     private static boolean sane(CaptureClockBracket.Point p){return p!=null&&p.wall>=1500000000000L&&p.wall<=9999999999999L&&p.mono>=0&&p.mono<Long.MAX_VALUE-155000L;}
@@ -137,6 +151,7 @@ final class CaptureBracketSession {
             if(post==null){fail("后置时间证据不足");return null;}
             var result=CaptureClockBracket.audit(start,end,pre,post,attempts,rest,frames);
             if(result.endBounds==null){fail(result.reason);return result;}
+            referenceSamples=new FullReferenceSamples(pre,post);
             state=State.COMPLETE;reason=result.reason;pre=null;post=null;return result;
         }catch(InterruptedException e){Thread.currentThread().interrupt();fail("已取消");return null;}
          catch(Exception e){fail("后置读取失败");return null;}

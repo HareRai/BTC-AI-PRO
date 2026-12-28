@@ -2,7 +2,7 @@
 // This script is bundled only into the integrated private app-assets page.
 // It consumes native-supplied, bounded captured evidence; cannot fetch network.
 const livePanel=document.querySelector("#live-diagnostic");
-let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt,prefixEvidence,prefixReceipt;
+let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt,prefixEvidence,prefixReceipt,referenceRun;
 // Terminal UI receipt only: no prices, private rehearsal payloads, or new
 // authority. The native header can display this even on a short screen.
 function reportCapture(id,text){
@@ -122,7 +122,7 @@ window.finishNativeRehearsal=(id,state)=>{
     (allowed.has(state)?"\n"+state:"\n核验失败")+"。未发布真实策略。");
 };
 const previousBegin=window.beginClosedFeed;
-window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;prefixEvidence=undefined;prefixReceipt=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
+window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;prefixEvidence=undefined;prefixReceipt=undefined;referenceRun=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
 window.markClosedRecovery=id=>{
   if(activeFeed?.id!==id)return;
   livePanel.textContent="实时准入未通过；仅进行独立收盘历史复核，不发布策略。";
@@ -132,11 +132,11 @@ window.cancelClosedFeed=()=>{
   previousCancel();
   liveEvidence=undefined;
   liveReceipt=undefined;
-  prefixEvidence=undefined;prefixReceipt=undefined;
+  prefixEvidence=undefined;prefixReceipt=undefined;referenceRun=undefined;
   resetRisk();
   livePanel.textContent="未进行实时准入核验。";
 };
-window.beginLiveEvidence=(id,profileText="",hold=false)=>{
+window.beginLiveEvidence=(id,profileText="",hold=false,reference=false)=>{
   let profile;
   if(typeof profileText==="string"&&profileText.length>0&&profileText.length<=4096){
     try{const p=JSON.parse(profileText);if(p&&typeof p==="object"&&!Array.isArray(p))profile=p;}catch{}
@@ -144,14 +144,19 @@ window.beginLiveEvidence=(id,profileText="",hold=false)=>{
   liveReceipt=undefined;
   prefixEvidence=undefined;prefixReceipt=undefined;
   liveEvidence={id,chunks:[],size:0,total:null,profile,hold:hold===true&&!!profile};
+  referenceRun=reference===true&&!profile&&!hold?{id,used:false}:undefined;
   if(liveEvidence.hold)startHandshake(id);
   livePanel.textContent="正在核验同一会话的逐笔成交、八周期订阅及收盘数据。";
 };
 // Advisory budget gate, separate from the full evidence and strategy worker.
 // A successful prefix NEVER marks the market or strategy ready.
-window.beginLivePrefix=id=>{
+window.beginLivePrefix=(id,referenceText=null)=>{
   if(liveEvidence?.id!==id||activeFeed?.id!==id||prefixEvidence||prefixReceipt)return;
-  prefixEvidence={id,chunks:[],size:0,total:null};
+  let proof;
+  if(referenceRun?.id===id&&typeof referenceText==="string"&&referenceText.length<=8192){
+    try{proof=JSON.parse(referenceText)}catch{}
+  }
+  prefixEvidence={id,chunks:[],size:0,total:null,proof};
 };
 window.pushLivePrefixChunk=(id,index,total,chunk)=>{
   if(prefixEvidence?.id!==id)return;
@@ -175,6 +180,18 @@ window.finishLivePrefix=id=>{
     if(output.publish!==false||output.ready!==false||typeof output.prefix_ok!=="boolean"||
         typeof output.reason!=="string"||output.reason.length>120)throw Error();
     prefixReceipt={id,text:output.prefix_ok?"继续读取":output.reason};
+    // Never override the raw refusal with readiness. For this explicit
+    // clock-reference run only, bounded public acquisition may proceed if
+    // the original denial was solely the aligned future K-line timestamp
+    // and both conditional replay bounds agree. The full post proof is
+    // mandatory before the separate historical diagnostic can pass.
+    if(!output.prefix_ok&&referenceRun?.id===id&&state.proof&&
+      /^第 [1-9][0-9]{0,3} 条WebSocket消息核验失败 · K线时间不在周期边界或晚于接收时间 · (?:1m|5m|15m|30m|1h|4h|1d|1w) 开盘[0-9]{13} 接收[0-9]{13} 周期偏0ms 超前[1-9][0-9]{0,3}ms$/.test(output.reason)){
+      const checked=clockReferenceReplay(packet,null,state.proof,false);
+      if(checked?.collection_allowed===true&&checked.conditional_historical===false&&checked.ready===false&&checked.publish===false&&Date.now()-packet.wall<=6000&&Date.now()>=packet.wall){
+        prefixReceipt={id,text:"条件校时继续读取",rawRefusal:output.reason};
+      }
+    }
   }catch{prefixReceipt={id,text:"初始消息证据不完整或超时"};}
   finally {if(installed)pythonRuntime.globals.delete("_prefix_native_text");}
 };
@@ -187,7 +204,7 @@ window.pushLiveEvidenceChunk=(id,index,total,chunk)=>{
 };
 window.failLiveEvidence=(id,reason)=>{
   if(liveEvidence?.id!==id)return;
-  liveEvidence=undefined;prefixEvidence=undefined;prefixReceipt=undefined;
+  liveEvidence=undefined;prefixEvidence=undefined;prefixReceipt=undefined;referenceRun=undefined;
   previousCancel();stopRisk();
   reportCapture(id,"实时准入未通过： "+String(reason).slice(0,120)+"。不会生成策略单。");
 };
@@ -225,4 +242,48 @@ window.finishLiveEvidence=id=>{
   } finally {
     pythonRuntime.globals.delete("_live_native_text");
   }
+};
+
+// Independent historical conditional reference; never a live gate or strategy
+// worker entry. Only native explicitly opted-in run can submit one after
+// original raw capture receipt. Native owner closes socket before post samples.
+function clockReferenceReplay(packet,periods,proof,full){
+  let installed=false;
+  try{
+    pythonRuntime.globals.set("_clock_reference_native",JSON.stringify({packet,periods,proof,full}));installed=true;
+    return JSON.parse(pythonRuntime.runPython(
+      "import json\nfrom reference_clock import assess\njson.dumps((lambda x: assess(x['packet'],x['periods'],x['proof'],full=x['full']))(json.loads(_clock_reference_native)),ensure_ascii=False,allow_nan=False)"
+    ));
+  }catch{return null}
+  finally{if(installed)pythonRuntime.globals.delete("_clock_reference_native")}
+}
+window.beginClockReference=(id,referenceText)=>{
+  if(referenceRun?.id!==id||referenceRun.used||activeFeed?.id!==id||liveReceipt?.id!==id||
+      typeof referenceText!=="string"||referenceText.length>8192)return;
+  referenceRun.used=true;
+  try{referenceRun.evidence={id,chunks:[],size:0,total:null,proof:JSON.parse(referenceText)}}catch{}
+};
+window.pushClockReferenceChunk=(id,index,total,chunk)=>{
+  if(referenceRun?.id!==id||!referenceRun.evidence)return;
+  if(!chunkInto(referenceRun.evidence,id,index,total,chunk))referenceRun.evidence=undefined;
+};
+window.finishClockReference=id=>{
+  if(referenceRun?.id!==id||activeFeed?.id!==id||liveReceipt?.id!==id)return;
+  const state=referenceRun.evidence;
+  referenceRun=undefined;
+  if(!state||!pythonRuntime)return;
+  const original=liveReceipt.text;
+  try{
+    const packet=readChunks(state);
+    // Original raw 15-second replay remains unmodified; post clock evidence
+    // is historical only and arrives within its independently bounded 30s
+    // group plus 2s UI delivery allowance.
+    if(!Number.isSafeInteger(packet.wall)||packet.wall>Date.now()||Date.now()-packet.wall>32000)throw Error("expired historical reference");
+    const output=clockReferenceReplay(packet,activeFeed.periods,state.proof,true);
+    const offsets=output?.offset_interval;
+    if(output?.conditional_historical===true&&output?.collection_allowed===false&&output?.ready===false&&output?.publish===false&&
+       Array.isArray(offsets)&&offsets.length===2&&offsets.every(Number.isSafeInteger)&&offsets[0]>=-5000&&offsets[1]<=5000&&offsets[0]<=offsets[1]&&offsets[1]-offsets[0]<=300&&Date.now()-packet.wall<=32000&&Date.now()>=packet.wall){
+      reportCapture(id,original+"\n条件校时后历史采集核验通过：9/9频道 · 8/8周期 · 19/19公开读取 · 时间条件区间 ["+offsets[0]+", "+offsets[1]+"]ms。非当前实时策略，不发布。");
+    }else reportCapture(id,original+"\n条件校时历史核验未通过，原准入结果不变；不发布。");
+  }catch{reportCapture(id,original+"\n条件校时证据过期或不完整，原准入结果不变；不发布。")}
 };

@@ -470,8 +470,9 @@ test("strictly denied prefix can finish only a separate bounded clock diagnostic
   const pane=read(base+"ClosedAnalysisPane.java"), socket=read(base+"PublicObservationSocket.java"),
     bracket=read(base+"CaptureClockBracket.java"), session=read(base+"CaptureBracketSession.java"),
     note=read(base+"RejectedPrefixClockNote.java");
-  assert.match(pane,/if\(deniedPrefix!=null&&!"继续读取".equals\(v\)\)deniedPrefix.set\(prefix\)/);
-  const start=pane.indexOf('if(!"继续读取".equals(prefix)||!observer.readyForReads()||id!=generation)');
+  assert.match(pane,/if\(deniedPrefix!=null&&!"继续读取".equals\(v\)&&!"条件校时继续读取".equals\(v\)\)deniedPrefix.set\(prefix\)/);
+  const start=pane.indexOf('if(!("继续读取".equals(prefix)||conditionalCollection)||!observer.readyForReads()||id!=generation)');
+  assert.match(pane,/boolean conditionalCollection=bracketMode&&referenceEvidence!=null&&"条件校时继续读取".equals\(prefix\)/);
   const end=pane.indexOf("final PublicObservationSocket transport=observer",start);
   assert.ok(start>=0&&end>start);
   const denied=pane.slice(start,end);
@@ -494,4 +495,29 @@ test("strictly denied prefix can finish only a separate bounded clock diagnostic
   assert.match(bracket,/else if\(RestClockLedger.audit\(start.wall,start.mono,end.wall,end.mono,attempts,rest\).verified!=RestClockLedger.COUNT\)/);
   assert.match(note,/REST 0\/19，绝非完整行情准入/);
   assert.match(note,/原行情拒绝保持有效，不发布/);
+});
+
+
+test("explicit reference mode preserves original admission and separate bounded historical receipt",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), session=read(base+"CaptureBracketSession.java"),
+    evidence=read(base+"ClockReferenceEvidence.java"), js=read("../../../tools/runtime-risk-proof/live-pane.js");
+  assert.match(pane,/ClockReferenceEvidence.provisional\(bracketSession,bracket.provisionalSamples\(\),networkBefore\)/);
+  assert.match(pane,/boolean conditionalCollection=bracketMode&&referenceEvidence!=null&&"条件校时继续读取".equals\(prefix\)/);
+  assert.match(pane,/ClockReferenceEvidence.complete\(snapshot.session,sampler.attempts\(\),/);
+  assert.match(pane,/bracket.takeFullReferenceSamples\(\),networkBefore,ClockReferenceEvidence.networkClock\(\)/);
+  assert.match(pane,/referenceChunks\(run,originalCapture,reference\)/);
+  assert.match(session,/referenceSamples=new FullReferenceSamples\(pre,post\)/);
+  assert.match(session,/referenceSamples=null;return result/);
+  assert.match(evidence,/if\(Build.VERSION.SDK_INT<33\)return null/);
+  assert.match(evidence,/SystemClock.currentNetworkTimeClock\(\).millis\(\)/);
+  assert.match(evidence,/attempts!=19/);
+  assert.match(js,/referenceRun=reference===true&&!profile&&!hold/);
+  assert.match(js,/output.ready!==false\|\|typeof output.prefix_ok/);
+  assert.match(js,/checked\?\.collection_allowed===true&&checked.conditional_historical===false&&checked.ready===false&&checked.publish===false/);
+  assert.match(js,/Date.now\(\)-packet.wall>15000/);
+  assert.match(js,/Date.now\(\)-packet.wall>32000/);
+  assert.match(js,/output\?\.conditional_historical===true&&output\?\.collection_allowed===false&&output\?\.ready===false&&output\?\.publish===false/);
+  const ref=js.slice(js.indexOf("window.beginClockReference="));
+  assert.doesNotMatch(ref,/evaluateShadow\(|startHandshake\(|postMessage\(/);
 });

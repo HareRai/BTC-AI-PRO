@@ -323,6 +323,16 @@ public final class ClosedAnalysisPane extends LinearLayout {
         }
         send((second?"window.finishLiveFinalize?.(":"window.finishLiveEvidence?.(")+run+")");
     }
+    private void referenceChunks(int run,String captured,String reference){
+        int count=(captured.length()+32767)/32768;
+        if(count<1||count>512||reference==null||reference.length()>8192)return;
+        send("window.beginClockReference?.("+run+","+JSONObject.quote(reference)+")");
+        for(int n=0;n<count;n++){
+            String chunk=captured.substring(n*32768,Math.min(captured.length(),(n+1)*32768));
+            send("window.pushClockReferenceChunk?.("+run+","+n+","+count+","+JSONObject.quote(chunk)+")");
+        }
+        send("window.finishClockReference?.("+run+")");
+    }
     private static RestClockLedger.Entry restTimingEntry(String label,JSONObject row){
         if(row==null)return null;
         return new RestClockLedger.Entry(label,row.opt("requested"),row.opt("received"),
@@ -457,7 +467,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     // initial frames before spending any REST quota. This is an extra deny
     // gate, never authority to publish or to skip the subsequent full replay.
     private String checkInitialFrames(int id,int run,PublicObservationSocket observer,long deadline,
-            java.util.concurrent.atomic.AtomicReference<LiveFrameBuffer.Snapshot> deniedPrefix)throws Exception{
+            java.util.concurrent.atomic.AtomicReference<LiveFrameBuffer.Snapshot> deniedPrefix,String referenceEvidence)throws Exception{
         long until=Math.min(deadline,SystemClock.elapsedRealtime()+6000L);
         LiveFrameBuffer.Snapshot prefix=observer.snapshot(observer.currentSession());
         if(prefix==null)return "初始实时会话已失效";
@@ -466,7 +476,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(count<1||count>512)return "初始消息证据过大";
         ui.post(()->{
             if(id!=generation||run!=job||web==null)return;
-            send("window.beginLivePrefix?.("+run+")");
+            send("window.beginLivePrefix?.("+run+","+(referenceEvidence==null?"null":JSONObject.quote(referenceEvidence))+")");
             for(int n=0;n<count;n++){
                 String chunk=encoded.substring(n*32768,Math.min(encoded.length(),(n+1)*32768));
                 send("window.pushLivePrefixChunk?.("+run+","+n+","+count+","+JSONObject.quote(chunk)+")");
@@ -479,7 +489,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 Object v=new JSONTokener(raw).nextValue();
                 if(v instanceof String&&((String)v).length()>0&&((String)v).length()<=120){
                     if(SystemClock.elapsedRealtime()>=until||!observer.readyForReads()||id!=generation)break;
-                    if(deniedPrefix!=null&&!"继续读取".equals(v))deniedPrefix.set(prefix);
+                    if(deniedPrefix!=null&&!"继续读取".equals(v)&&!"条件校时继续读取".equals(v))deniedPrefix.set(prefix);
                     return (String)v;
                 }
             }
@@ -596,7 +606,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         long waiting=live||historicalRecovery?ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis()):0L;
         status.setText(bracketMode?"完整时钟证据核验：等待安全收盘窗口，尚未发送请求。":live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"正在核对八周期，每个周期读取两次（约53秒起）。");
         send("window.beginClosedFeed?.("+run+")");
-        if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+")");
+        if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+","+bracketMode+")");
         if(historicalRecovery)send("window.markClosedRecovery?.("+run+")");
         try{
             pool.execute(()->{
@@ -617,6 +627,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 CaptureBracketSession bracket=null;
                 String bracketText="完整时钟证据未完成；原行情准入不变。";
                 long bracketSession=0L;
+                JSONObject networkBefore=null;
                 try {
                     ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
                         public long wall(){return System.currentTimeMillis();}
@@ -645,6 +656,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         if(!bracket.prepare()||!bracket.awaitCaptureStart()||ClosedPairPolicy.liveWindowDelay(clock.wall())!=0L){
                             bracketText="完整时钟证据核验：前置阶段未通过或已错过安全窗口；"+bracket.reason();return;
                         }
+                        networkBefore=ClockReferenceEvidence.networkClock();
                     }else if((live||historicalRecovery)&&!ClosedPairPolicy.awaitLiveWindow(clock,()->id==generation)){
                         liveReason="等待收盘边界时任务取消或时钟异常";return;
                     }
@@ -681,9 +693,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         ui.post(()->{if(id==generation)status.setText("正在核验初始实时消息，尚未读取收盘行情。");});
                         java.util.concurrent.atomic.AtomicReference<LiveFrameBuffer.Snapshot> deniedPrefix=
                             bracketMode?new java.util.concurrent.atomic.AtomicReference<>():null;
-                        String prefix=checkInitialFrames(id,run,observer,start+ClosedPairPolicy.LIVE_BUDGET_MS,deniedPrefix);
-                        if(!"继续读取".equals(prefix)||!observer.readyForReads()||id!=generation){
-                            liveReason="继续读取".equals(prefix)?"初始实时会话已失效":prefix;
+                        String referenceEvidence=bracketMode&&bracket!=null
+                            ?ClockReferenceEvidence.provisional(bracketSession,bracket.provisionalSamples(),networkBefore):null;
+                        String prefix=checkInitialFrames(id,run,observer,start+ClosedPairPolicy.LIVE_BUDGET_MS,deniedPrefix,referenceEvidence);
+                        boolean conditionalCollection=bracketMode&&referenceEvidence!=null&&"条件校时继续读取".equals(prefix);
+                        if(!("继续读取".equals(prefix)||conditionalCollection)||!observer.readyForReads()||id!=generation){
+                            liveReason=("继续读取".equals(prefix)||conditionalCollection)?"初始实时会话已失效":prefix;
                             // Preserve original strict rejection; no candle or risk REST
                             // reads can be reached. Only the exact parser receipt for an
                             // aligned but future K-line may trigger partial time evidence.
@@ -812,6 +827,17 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                     if(proof!=null&&proof.endBounds!=null){
                                         bracketText="完整时钟证据（条件区间，非实时准入） · 19/19 REST · "+points.size()+"条原始行情时点 · 接口时间相对手机墙钟 ["+
                                             (proof.endBounds.lo-snapshot.wall)+", "+(proof.endBounds.hi-snapshot.wall)+"]ms；不调整手机时钟，不放行策略。\n"+BracketMarketClockNote.describe(proof,snapshot,restTimingEntries);
+                                        final String reference=ClockReferenceEvidence.complete(snapshot.session,sampler.attempts(),
+                                            bracket.takeFullReferenceSamples(),networkBefore,ClockReferenceEvidence.networkClock());
+                                        if(reference!=null){
+                                            // Historical-only bounded second receipt. Original capture is already
+                                            // replayed with raw wall time. No strategy profile, ready flag or risk worker.
+                                            ui.post(()->{
+                                                if(id!=generation||run!=job||web==null||bracketProbe!=bracketReader||
+                                                    getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
+                                                referenceChunks(run,originalCapture,reference);
+                                            });
+                                        }else bracketText+="\n条件校时证据缺少独立系统时钟或完整样本，不作校时判断。";
                                     }else bracketText="完整时钟证据未通过；"+bracket.reason()+"。原行情拒绝保持有效。";
                                 }else bracketText="完整时钟证据未通过：实际会话终点无效。";
                             }

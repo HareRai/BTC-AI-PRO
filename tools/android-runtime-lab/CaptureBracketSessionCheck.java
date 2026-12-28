@@ -30,13 +30,23 @@ public final class CaptureBracketSessionCheck {
         if(!s.prepare()){check(!complete&&s.state()==CaptureBracketSession.State.FAILED,"prep fail");return;}
         try{if(!s.awaitCaptureStart()){check(!complete,"pre gap failed");return;}}catch(InterruptedException ex){throw new AssertionError(ex);}var start=f.pt();
         if(!s.captureStarted(start)){check(!complete,"start failure");return;}
+        if(complete){
+            var before=s.provisionalSamples();
+            check(before!=null&&before.size()==5,"exact provisional sample group");
+            try{before.clear();throw new AssertionError("mutable provisional sample list");}
+            catch(UnsupportedOperationException expected){check(true,"immutable pre");}
+        }
         f.sleep(70000L);var end=f.pt();
         if(!s.captureEnded(end)){check(!complete,"end failure");return;}
         var r=s.finish(19,rest(start),Arrays.asList(start,end));
         boolean success=r!=null&&r.endBounds!=null;
         check(success==complete,"completion");
         check(s.state()==(complete?CaptureBracketSession.State.COMPLETE:CaptureBracketSession.State.FAILED),"terminal state");
-        if(complete){check(f.calls==10,"exact ten requests");check(s.finish(19,rest(start),Arrays.asList(start,end))==null&&f.calls==10,"one use");}
+        if(complete){check(f.calls==10,"exact ten requests");
+            var receipt=s.takeFullReferenceSamples();check(receipt!=null&&receipt.pre.size()==5&&receipt.post.size()==5,"exact full samples");
+            check(s.takeFullReferenceSamples()==null,"full samples one use");
+            check(s.finish(19,rest(start),Arrays.asList(start,end))==null&&f.calls==10,"one use");
+        }else check(s.takeFullReferenceSamples()==null,"failed session has no full receipt");
     }
     public static void main(String[]args){
         run(new Fake(),true);

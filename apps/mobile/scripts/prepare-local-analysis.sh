@@ -43,7 +43,7 @@ import sys
 p=Path(sys.argv[1])
 s=p.read_text()
 a=r'if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path)) throw Error("invalid module path");'
-b=r'if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path) && !["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py"].includes(path)) throw Error("invalid module path");'
+b=r'if (!/^app\/(?:[a-z_]+\/)?[a-z_]+\.py$/.test(path) && !["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py","reference_clock.py"].includes(path)) throw Error("invalid module path");'
 assert s.count(a)==1
 s=s.replace(a,b).replace('python.FS.mkdirTree(path.slice(0,path.lastIndexOf("/")));','if (path.includes("/")) python.FS.mkdirTree(path.slice(0,path.lastIndexOf("/")));')
 p.write_text(s)
