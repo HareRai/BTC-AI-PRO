@@ -53,3 +53,37 @@ USDT perpetual, but the latter never substitutes for official OHLCV.
   proven live trade quote and risk data, and a separate Android research candidate.
   Any replacement of core live admission or original acceptance definition needs
   explicit review; do not enable executable strategies on these observations.
+
+## Short real research completed; next strict alternative long test
+
+Exact `cfa7dd413e28756b6b9c2570238ae52bdda7fdc0`:
+[actual closed-authority run 52635657158](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52635657158)
+(job 162884650931; artifact
+[18191724052](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52635657158/artifacts/18191724052),
+ZIP digest f1269c548b69ca989f775132b063b849f76b24d8448f5b3d93b633aa2d9b0997).
+All 20 original application records are reproduced in `short-online-original.jsonl`
+with digest. The initial eight independent pairs completed in 52.809 seconds;
+four complete observations had 499 rows for each of seven periods and 343
+weekly rows; the single trade-only session delivered 1,251 distinct trades by
+the last observation. At the four checkpoints source quote ages were
+192, 281, 256, 232 ms. Three new minute boundaries were observed and blocked
+until the new pair completed. Observation 1 to 4 spanned 165.368 s; this was not
+continuous sampling of price freshness. All four retained the original 1w extreme
+volatility global filter; **none of the six detectors was eligible to run**,
+zero candidates, zero tickets, no live admission. No higher-period boundary
+was crossed. [Android isolated runtime lab](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52635657024)
+passed on that code, not a handset session or signed upgrade; prior full
+core CI (52634245405) was cancelled, not a pass for the current head.
+
+The new alternative-specific 120-minute test will demand 121 consecutive
+confirmed observations (120 newer 1m closes), no skipped minute, exact latest
+8/8 close coordinates, all simultaneously affected periods independently
+refreshed, max two seconds between one-second quote samples, same single socket,
+no future/stale/ambiguous quote (stricter original strategy 10 s freshness),
+95 s initial acquisition, exact original global read pacing and cap,
+each rolling batch bounded further by its specific minute end. Its separate
+workflow replays all real REST application bodies by SHA256, actual dual-clock
+receipts and the original historical engine, and verifies the quote telemetry.
+Raw accepted public bodies and failure telemetry are uploaded without credentials.
+This is **not** the original nine-channel continuous test or executable strategy
+admission. Any failure will be retained; no publish path changed. No APK yet.

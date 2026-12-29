@@ -1,0 +1,20 @@
+{"event":"start","utcMs":1798586427591,"mode":"separate_closed_authority_research","initial_budget_ms":95000,"original_strict_live_admission":false}
+{"event":"paired","utcMs":1798586431400,"period":"1w","end":1798416000000,"attempts":2}
+{"event":"paired","utcMs":1798586438401,"period":"1d","end":1798502400000,"attempts":4}
+{"event":"paired","utcMs":1798586445391,"period":"4h","end":1798574400000,"attempts":6}
+{"event":"paired","utcMs":1798586452386,"period":"1h","end":1798585200000,"attempts":8}
+{"event":"paired","utcMs":1798586459379,"period":"30m","end":1798585200000,"attempts":10}
+{"event":"paired","utcMs":1798586466409,"period":"15m","end":1798586100000,"attempts":12}
+{"event":"paired","utcMs":1798586473395,"period":"5m","end":1798586400000,"attempts":14}
+{"event":"paired","utcMs":1798586480400,"period":"1m","end":1798586460000,"attempts":16}
+{"event":"observation","utcMs":1798586480875,"number":1,"quote":{"trade_time":1798586480683,"age_ms":192,"messages":311,"older_trade_events":0,"duplicates":0},"mode":"confirmed_closed_observation_only","as_of":1798586480400,"ends":{"1w":1798416000000,"1d":1798502400000,"4h":1798574400000,"1h":1798585200000,"30m":1798585200000,"15m":1798586100000,"5m":1798586400000,"1m":1798586460000},"rows":{"1m":499,"5m":499,"15m":499,"30m":499,"1h":499,"4h":499,"1d":499,"1w":343},"assessed_families":0,"global_strategy_filter":"1w \u6781\u7aef\u6ce2\u52a8","internal_candidate_count":0,"live_ready":false,"publish":false}
+{"event":"boundary_blocked","utcMs":1798586522000,"periods":["1m"],"publish":false}
+{"event":"paired","utcMs":1798586525774,"period":"1m","end":1798586520000,"attempts":18}
+{"event":"observation","utcMs":1798586526238,"number":2,"quote":{"trade_time":1798586525957,"age_ms":281,"messages":575,"older_trade_events":0,"duplicates":0},"mode":"confirmed_closed_observation_only","as_of":1798586525774,"ends":{"1w":1798416000000,"1d":1798502400000,"4h":1798574400000,"1h":1798585200000,"30m":1798585200000,"15m":1798586100000,"5m":1798586400000,"1m":1798586520000},"rows":{"1m":499,"5m":499,"15m":499,"30m":499,"1h":499,"4h":499,"1d":499,"1w":343},"assessed_families":0,"global_strategy_filter":"1w \u6781\u7aef\u6ce2\u52a8","internal_candidate_count":0,"live_ready":false,"publish":false}
+{"event":"boundary_blocked","utcMs":1798586582000,"periods":["1m"],"publish":false}
+{"event":"paired","utcMs":1798586585772,"period":"1m","end":1798586580000,"attempts":4}
+{"event":"observation","utcMs":1798586586235,"number":3,"quote":{"trade_time":1798586585979,"age_ms":256,"messages":920,"older_trade_events":0,"duplicates":0},"mode":"confirmed_closed_observation_only","as_of":1798586585772,"ends":{"1w":1798416000000,"1d":1798502400000,"4h":1798574400000,"1h":1798585200000,"30m":1798585200000,"15m":1798586100000,"5m":1798586400000,"1m":1798586580000},"rows":{"1m":499,"5m":499,"15m":499,"30m":499,"1h":499,"4h":499,"1d":499,"1w":343},"assessed_families":0,"global_strategy_filter":"1w \u6781\u7aef\u6ce2\u52a8","internal_candidate_count":0,"live_ready":false,"publish":false}
+{"event":"boundary_blocked","utcMs":1798586642000,"periods":["1m"],"publish":false}
+{"event":"paired","utcMs":1798586645779,"period":"1m","end":1798586640000,"attempts":4}
+{"event":"observation","utcMs":1798586646243,"number":4,"quote":{"trade_time":1798586646011,"age_ms":232,"messages":1251,"older_trade_events":0,"duplicates":0},"mode":"confirmed_closed_observation_only","as_of":1798586645779,"ends":{"1w":1798416000000,"1d":1798502400000,"4h":1798574400000,"1h":1798585200000,"30m":1798585200000,"15m":1798586100000,"5m":1798586400000,"1m":1798586640000},"rows":{"1m":499,"5m":499,"15m":499,"30m":499,"1h":499,"4h":499,"1d":499,"1w":343},"assessed_families":0,"global_strategy_filter":"1w \u6781\u7aef\u6ce2\u52a8","internal_candidate_count":0,"live_ready":false,"publish":false}
+{"event":"complete","utcMs":1798586646243,"observations":4,"live_ready":false,"publish":false}
