@@ -286,8 +286,10 @@ def test_old_rest_response_cannot_satisfy_new_session(monkeypatch):
         c.close()
 
 
-@pytest.mark.parametrize("failure", [None, "mismatch", "early", "wrong_coordinate",
-                                    "new_generation", "new_incident", "storage"])
+@pytest.mark.parametrize(
+    "failure",
+    [None, "mismatch", "early", "wrong_coordinate", "new_generation", "new_incident", "storage"],
+)
 def test_exact_volume_recovery_requires_fresh_pair_and_generation(monkeypatch, failure):
     opening = 1766649600000
     prior = opening + 15000
@@ -305,7 +307,7 @@ def test_exact_volume_recovery_requires_fresh_pair_and_generation(monkeypatch, f
 
     def fetch(*_, **params):
         calls.append(params)
-        assert params == dict(startTime=opening, endTime=opening+59999, limit=1)
+        assert params == dict(startTime=opening, endTime=opening + 59999, limit=1)
         if len(calls) == 1:
             return [raw], stamp - (1 if failure == "early" else 0), stamp + 100
         second = raw.copy()
@@ -316,8 +318,8 @@ def test_exact_volume_recovery_requires_fresh_pair_and_generation(monkeypatch, f
         if failure == "new_generation":
             c.generation += 1
         if failure == "new_incident":
-            c.record_volume_incident("1m", opening, prior+1)
-        return [second], stamp+200, stamp+300
+            c.record_volume_incident("1m", opening, prior + 1)
+        return [second], stamp + 200, stamp + 300
 
     monkeypatch.setattr(c.db, "fetch", fetch)
     ingest = MagicMock()
@@ -348,10 +350,10 @@ def test_volume_fence_roundtrip_and_cooldown(monkeypatch):
     c = Collector(MagicMock())
     other = Collector(MagicMock())
     opening = 1766649600000
-    prior = opening+15000
-    monkeypatch.setattr(collector, "now", lambda: prior+299999)
+    prior = opening + 15000
+    monkeypatch.setattr(collector, "now", lambda: prior + 299999)
     c.record_volume_incident("1m", opening, prior)
-    c.record_volume_incident("1m", opening, prior+1)
+    c.record_volume_incident("1m", opening, prior + 1)
     save = MagicMock()
     monkeypatch.setattr(c.db, "save", save)
     fetch = MagicMock()
@@ -359,11 +361,12 @@ def test_volume_fence_roundtrip_and_cooldown(monkeypatch):
     try:
         assert c.persist_volume_fence()
         other.restore_volume_fence(save.call_args.args[2])
-        assert other.volume_fence == {("1m", opening): prior+1}
-        assert not c.recover_volume_incident("1m", opening, prior+1, 0)
+        assert other.volume_fence == {("1m", opening): prior + 1}
+        assert not c.recover_volume_incident("1m", opening, prior + 1, 0)
         fetch.assert_not_called()
-        other.restore_volume_fence(dict(kind="volume_fence_v1", blocked=False,
-                                       incidents=[["1m", opening+1, prior]]))
+        other.restore_volume_fence(
+            dict(kind="volume_fence_v1", blocked=False, incidents=[["1m", opening + 1, prior]])
+        )
         assert other.volume_fence_blocked
     finally:
         c.close()

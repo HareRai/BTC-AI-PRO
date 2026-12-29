@@ -257,10 +257,16 @@ class Collector:
 
     def record_volume_incident(self, period, opening, receipt):
         # Called under cache_lock (or during startup, before workers exist).
-        if (type(period) is not str or period not in STEPS or type(opening) is not int or type(receipt) is not int
-                or opening < 1500000000000 or opening > 9999999999999
-                or boundary(period, opening) != opening
-                or not opening <= receipt < opening + STEPS[period]):
+        if (
+            type(period) is not str
+            or period not in STEPS
+            or type(opening) is not int
+            or type(receipt) is not int
+            or opening < 1500000000000
+            or opening > 9999999999999
+            or boundary(period, opening) != opening
+            or not opening <= receipt < opening + STEPS[period]
+        ):
             self.volume_fence_blocked = True
             return
         key = (period, opening)
@@ -270,9 +276,14 @@ class Collector:
         self.volume_fence[key] = max(receipt, self.volume_fence.get(key, 0))
 
     def restore_volume_fence(self, row):
-        if (not isinstance(row, dict) or set(row) != {"kind", "blocked", "incidents"}
-                or row["kind"] != "volume_fence_v1" or type(row["blocked"]) is not bool
-                or not isinstance(row["incidents"], list) or len(row["incidents"]) > 16):
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"kind", "blocked", "incidents"}
+            or row["kind"] != "volume_fence_v1"
+            or type(row["blocked"]) is not bool
+            or not isinstance(row["incidents"], list)
+            or len(row["incidents"]) > 16
+        ):
             self.volume_fence_blocked = True
             return
         self.volume_fence_blocked = row["blocked"]
@@ -290,9 +301,15 @@ class Collector:
         # Rare fault/clear only; serialize database state with the generation
         # fence. No network I/O under cache_lock. A storage failure blocks live.
         try:
-            self.db.save("collector", "volume_fence_v1",
-                         dict(kind="volume_fence_v1", blocked=self.volume_fence_blocked,
-                              incidents=[[i, t, r] for (i, t), r in self.volume_fence.items()]))
+            self.db.save(
+                "collector",
+                "volume_fence_v1",
+                dict(
+                    kind="volume_fence_v1",
+                    blocked=self.volume_fence_blocked,
+                    incidents=[[i, t, r] for (i, t), r in self.volume_fence.items()],
+                ),
+            )
             return True
         except Exception:
             self.volume_fence_blocked = True
@@ -309,23 +326,43 @@ class Collector:
         params = dict(startTime=opening, endTime=opening + STEPS[i] - 1, limit=1)
         first, requested, received = self.db.fetch(self.rest, i, **params)
         a = self.db.verified(i, first, requested, received)
-        if (len(first) != 1 or len(a) != 1 or a[0]["time"] != opening
-                or requested < max(prior + 300000, opening + STEPS[i])):
+        if (
+            len(first) != 1
+            or len(a) != 1
+            or a[0]["time"] != opening
+            or requested < max(prior + 300000, opening + STEPS[i])
+        ):
             raise Invalid("volume recovery first")
         second, started, finished = self.db.fetch(self.rest, i, **params)
         b = self.db.verified(i, second, started, finished)
-        if (len(second) != 1 or len(b) != 1 or b[0]["time"] != opening
-                or started < received or not equal(a[0], b[0])):
+        if (
+            len(second) != 1
+            or len(b) != 1
+            or b[0]["time"] != opening
+            or started < received
+            or not equal(a[0], b[0])
+        ):
             raise Invalid("volume recovery mismatch")
         # Archive keeps its existing independent dispute/revision protocol;
         # never bypass it, even when the immediate exact pair agrees.
-        self.db.ingest(self.rest, i, second, finished, requested=started,
-                       expected_start=opening, expected_end=opening + STEPS[i])
+        self.db.ingest(
+            self.rest,
+            i,
+            second,
+            finished,
+            requested=started,
+            expected_start=opening,
+            expected_end=opening + STEPS[i],
+        )
         with self.cache_lock:
             key = (i, opening)
-            if (self.generation != generation or self.state != "connected"
-                    or self.forming_regression is not None
-                    or self.volume_fence_blocked or self.volume_fence.get(key) != prior):
+            if (
+                self.generation != generation
+                or self.state != "connected"
+                or self.forming_regression is not None
+                or self.volume_fence_blocked
+                or self.volume_fence.get(key) != prior
+            ):
                 return False
             self.volume_fence.pop(key)
             self.pending.add(i)
@@ -357,9 +394,11 @@ class Collector:
                         self.volume_fence_blocked = True
                     else:
                         self.last_disconnect.update(self.forming_regression)
-                        self.record_volume_incident(self.forming_regression["period"],
-                                                    self.forming_regression["candle_open"],
-                                                    self.forming_regression["current_received"])
+                        self.record_volume_incident(
+                            self.forming_regression["period"],
+                            self.forming_regression["candle_open"],
+                            self.forming_regression["current_received"],
+                        )
                     self.persist_volume_fence()
             self.state = "reconnecting"
             self.pending = set(STEPS)
@@ -489,8 +528,11 @@ class Collector:
         with self.cache_lock:
             gen = self.generation
             # Inspect a stable coordinate snapshot before starting any HTTP.
-            eligible = [(opening, receipt) for (period, opening), receipt in self.volume_fence.items()
-                        if period == i and now() >= max(receipt + 300000, opening + STEPS[i])]
+            eligible = [
+                (opening, receipt)
+                for (period, opening), receipt in self.volume_fence.items()
+                if period == i and now() >= max(receipt + 300000, opening + STEPS[i])
+            ]
             connected = self.state == "connected" and not self.volume_fence_blocked
         if connected and eligible:
             opening, receipt = min(eligible)
@@ -534,9 +576,14 @@ class Collector:
             self.latest[i] = before
             self.changed.set()
             self.error.pop(i, None)
-            if (gen == self.generation and self.state == "connected" and i in self.pending
-                    and not any(key[0] == i for key in self.volume_fence)
-                    and not self.volume_fence_blocked and self.forming_regression is None):
+            if (
+                gen == self.generation
+                and self.state == "connected"
+                and i in self.pending
+                and not any(key[0] == i for key in self.volume_fence)
+                and not self.volume_fence_blocked
+                and self.forming_regression is None
+            ):
                 self.pending.discard(i)
                 self.stats["rechecked"] += 1
 
@@ -553,8 +600,12 @@ class Collector:
             if now() < self.limited:
                 state = "limited"
             elif state == "connected":
-                if (self.pending or self.volume_fence or self.volume_fence_blocked
-                        or self.forming_regression is not None):
+                if (
+                    self.pending
+                    or self.volume_fence
+                    or self.volume_fence_blocked
+                    or self.forming_regression is not None
+                ):
                     state = "recovering"
                 elif disputed or any(
                     self.latest.get(i) != boundary(i, now()) or i in self.error for i in STEPS
@@ -598,11 +649,18 @@ class Collector:
                     and (
                         self.latest.get(i) != boundary(i, now())
                         or self.age(i) > 25000
-                        or (i in self.pending and self.state == "connected"
+                        or (
+                            i in self.pending
+                            and self.state == "connected"
                             and not volume_fence_blocked
-                            and (not any(k[0] == i for k in volume_fence)
-                                 or any(k[0] == i and now() >= max(r + 300000, k[1] + STEPS[i])
-                                        for k, r in volume_fence.items())))
+                            and (
+                                not any(k[0] == i for k in volume_fence)
+                                or any(
+                                    k[0] == i and now() >= max(r + 300000, k[1] + STEPS[i])
+                                    for k, r in volume_fence.items()
+                                )
+                            )
+                        )
                     )
                 ]
                 due = [k for k in PERIOD if self.due.get(k, 0) <= at]

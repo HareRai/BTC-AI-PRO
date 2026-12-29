@@ -2,7 +2,7 @@ name: Phase 8 isolated Android runtime lab
 on:
   push:
     branches: [feat/phase8-production-release]
-    paths: ['.github/workflows/phase8-runtime-lab.yml', 'tools/android-runtime-lab/**', 'tools/runtime-risk-proof/check_history_fallback.py']
+    paths: ['.github/workflows/phase8-runtime-lab.yml', 'tools/android-runtime-lab/**', 'tools/runtime-risk-proof/**', 'backend/app/collector.py', 'backend/app/archive.py']
 permissions:
   contents: read
 jobs:
@@ -32,3 +32,4 @@ jobs:
           path: ${{ runner.temp }}/result/
           if-no-files-found: error
           retention-days: 7
+
