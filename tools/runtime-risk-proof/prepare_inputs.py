@@ -21,4 +21,5 @@ sources["public_fields.py"]=(
 sources["risk_inputs.py"]=(Path(__file__).parent/"risk_inputs.py").read_text()
 sources["shadow_eval.py"]=(Path(__file__).parent/"shadow_eval.py").read_text()
 sources["two_phase_eval.py"]=(Path(__file__).parent/"two_phase_eval.py").read_text()
+sources["continuous_observation.py"]=(Path(__file__).parent/"continuous_observation.py").read_text()
 output.write_text(json.dumps(sources,ensure_ascii=False))

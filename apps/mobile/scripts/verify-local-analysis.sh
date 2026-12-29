@@ -20,6 +20,7 @@ python3 "$lab/history-cache-check.py"
 python3 "$repo/tools/runtime-risk-proof/live_replay_check.py"
 python3 "$repo/tools/runtime-risk-proof/reference_clock_check.py" "$temp/reference-fixture.json"
 node "$repo/tools/runtime-risk-proof/reference_clock_wasm_check.mjs" "$assets" "$temp/reference-fixture.json"
+node "$repo/tools/runtime-risk-proof/rolling_worker_wasm_check.mjs" "$assets" "$repo/tools/runtime-risk-proof/check_continuous_observation.py"
 python3 - "$repo/tools/runtime-risk-proof" "$temp/live-fixture.json" <<'PY'
 import sys,json,ast,pathlib
 sys.path.insert(0,sys.argv[1])

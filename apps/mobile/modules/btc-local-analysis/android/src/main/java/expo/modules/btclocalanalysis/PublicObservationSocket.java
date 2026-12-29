@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.zip.GZIPInputStream;
@@ -40,6 +41,9 @@ final class PublicObservationSocket implements AutoCloseable {
         .retryOnConnectionFailure(false).build();
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
     private final LiveFrameBuffer buffer=new LiveFrameBuffer();
+    private RollingFrameBuffer rolling;
+    private ScheduledFuture<?> initialTimeout;
+    private long initialDeadline;
     private volatile long session;
     private long clockStartWall,clockStartElapsed;
     private volatile boolean opened,closed;
@@ -52,6 +56,7 @@ final class PublicObservationSocket implements AutoCloseable {
     private WebSocket socket;
     synchronized void start() {
         if(socket!=null || session!=0 || closed)throw new IllegalStateException("same-session only");
+        initialDeadline=SystemClock.elapsedRealtime()+LiveFrameBuffer.DURATION_MS;
         socket=client.newWebSocket(new Request.Builder().url(URL).build(),new WebSocketListener(){
             @Override public void onOpen(WebSocket ws,Response response) {
                 synchronized(PublicObservationSocket.this){
@@ -78,7 +83,8 @@ final class PublicObservationSocket implements AutoCloseable {
             @Override public void onClosed(WebSocket ws,int code,String reason){close();}
         });
         // Bound the entire attempt including connection setup, not just WS time.
-        timer.schedule(this::close,LiveFrameBuffer.DURATION_MS,TimeUnit.MILLISECONDS);
+        initialTimeout=timer.schedule(this::close,
+            Math.max(0L,initialDeadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
         // Callers wait for currentSession() rather than inventing an opened session.
     }
     long currentSession(){return opened&&!closed?session:0;}
@@ -104,7 +110,8 @@ final class PublicObservationSocket implements AutoCloseable {
     private synchronized void record(WebSocket ws,String raw) {
         long id=currentSession();
         long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-        if(id==0 || preReadGate==null || !preReadGate.check(wall,elapsed) || !buffer.append(id,wall,elapsed,raw)){
+        if(id==0 || preReadGate==null || !preReadGate.check(wall,elapsed) ||
+            !(rolling==null?buffer.append(id,wall,elapsed,raw):rolling.append(id,wall,elapsed,raw))){
             close();return;
         }
         frameNumber++;
@@ -156,9 +163,53 @@ final class PublicObservationSocket implements AutoCloseable {
         }
     }
     synchronized LiveFrameBuffer.Snapshot snapshot(long expected) {
-        if(expected==0 || expected!=currentSession() || !readyForReads())return null;
+        if(rolling!=null||expected==0 || expected!=currentSession() || !readyForReads())return null;
         LiveFrameBuffer.Snapshot value=buffer.snapshot(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
         if(value==null)close();
+        return value;
+    }
+    /** Future rolling-controller handoff, not invoked by the current preview.
+     * Caller must have independently completed the strict initial worker replay.
+     * All subsequent frames are retained from the exact original prefix.
+     */
+    synchronized boolean continueAfterVerifiedInitial(LiveFrameBuffer.Snapshot initial,long originalDeadline){
+        if(rolling!=null||initial==null||initial.session!=currentSession()||!readyForReads()){
+            close();return false;
+        }
+        long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        long deadline=Math.min(initialDeadline,originalDeadline);
+        LiveFrameBuffer.Snapshot current=buffer.snapshot(initial.session,wall,elapsed);
+        RollingFrameBuffer candidate=new RollingFrameBuffer();
+        if(!candidate.activate(initial,current,deadline)){
+            close();return false;
+        }
+        // Not an extension of acquisition: the initial replay and its exact
+        // prefix were accepted before the existing hard deadline.
+        rolling=candidate;
+        buffer.invalidate(session);
+        if(initialTimeout==null||!initialTimeout.cancel(false)){
+            close();return false;
+        }
+        timer.scheduleAtFixedRate(this::rollingWatchdog,250L,250L,TimeUnit.MILLISECONDS);
+        return true;
+    }
+    private synchronized void rollingWatchdog(){
+        if(rolling==null||currentSession()==0)return;
+        if(!readyForReads()||!rolling.checkAlive(session,System.currentTimeMillis(),SystemClock.elapsedRealtime()))
+            close();
+    }
+    synchronized RollingFrameBuffer.Batch rollingCheckpoint(long expected){
+        if(rolling==null||expected!=currentSession()||!readyForReads()){
+            close();return null;
+        }
+        RollingFrameBuffer.Batch value=rolling.checkpoint(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
+        if(!rolling.active())close();
+        return value;
+    }
+    synchronized RollingFrameBuffer.Receipt acknowledgeRolling(RollingFrameBuffer.Batch issued,long next){
+        if(rolling==null||!readyForReads()){close();return null;}
+        RollingFrameBuffer.Receipt value=rolling.acknowledge(issued,next,System.currentTimeMillis(),SystemClock.elapsedRealtime());
+        if(!value.accepted)close();
         return value;
     }
     // Diagnostic-only terminal freeze of an already denied exact prefix.
@@ -176,7 +227,7 @@ final class PublicObservationSocket implements AutoCloseable {
     // freshTradeHint() succeeded but before snapshot(), changing the evidence
     // to a future quote. Check the exact snapshot time and hint atomically.
     private synchronized LiveFrameBuffer.Snapshot freshSnapshot(long expected,long minuteEnd,long deadline) {
-        if(expected==0||expected!=currentSession()||!readyForReads())return null;
+        if(rolling!=null||expected==0||expected!=currentSession()||!readyForReads())return null;
         long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
         if(LiveFrameBuffer.freshWaitSlice(wall,elapsed,deadline,minuteEnd)<=0)return null;
         return buffer.snapshotIfFresh(expected,wall,elapsed,latestTradeHint);
@@ -202,6 +253,7 @@ final class PublicObservationSocket implements AutoCloseable {
     @Override public synchronized void close(){
         if(closed)return;
         closed=true;opened=false;buffer.invalidate(session);
+        if(rolling!=null)rolling.invalidate();
         if(socket!=null)socket.cancel();
         timer.shutdownNow();
         client.dispatcher().cancelAll();

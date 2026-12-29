@@ -1,0 +1,27 @@
+PASS initial suffix preserved
+PASS one in-flight batch
+PASS later frame queued before ACK
+PASS ack cannot erase later frame
+PASS contiguous suffix
+PASS exact caught-up receipt
+PASS continue live to 90s
+PASS checkpoint 91s
+PASS continue after original 95s
+PASS rolling receipt 111s
+PASS wrong sequence closes
+PASS expired handoff
+PASS watchdog closes stalled worker without new frames
+PASS valid one-use ACK
+PASS replayed ACK closes
+PASS wrong connection invalidates
+PASS clock shift invalidates
+PASS out of order receipt invalidates
+PASS checkpoint gap invalidates
+PASS oversize single frame
+PASS bounded unacknowledged frame count
+PASS bounded unacknowledged bytes
+PASS cannot extend original attempt deadline
+PASS original 95s capture remains unchanged
+PASS different instance same numeric session rejected
+PASS explicit cancellation clears
+rolling transport checks: 26

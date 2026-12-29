@@ -1,0 +1,78 @@
+/** Synthetic VM transport plus actual bundled Pyodide/risk sources.
+ * This is not a browser, native socket, real market, or publication test.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+const assets=path.resolve(process.argv[2]);
+const test=path.resolve(process.argv[3]);
+const {loadPyodide}=await import(pathToFileURL(path.join(assets,"pyodide.mjs")).href);
+const py=await loadPyodide({indexURL:assets+"/",jsglobals:{}});
+await py.loadPackage("pydantic");
+const risk=JSON.parse(fs.readFileSync(path.join(assets,"risk-subset.json"),"utf8"));
+assert.ok(Object.hasOwn(risk,"continuous_observation.py"));
+assert.equal(Object.hasOwn(risk,"reference_clock.py"),false);
+const dir="/rolling-test"; py.FS.mkdir(dir);
+for(const [name,source] of Object.entries(risk)){
+  assert.match(name,/^(?:app\/(?:[a-z_]+\/)?[a-z_]+|[a-z_]+)\.py$/);
+  const target=dir+"/"+name;
+  if(name.includes("/"))py.FS.mkdirTree(target.slice(0,target.lastIndexOf("/")));
+  py.FS.writeFile(target,source);
+}
+py.FS.writeFile(dir+"/check_continuous_observation.py",fs.readFileSync(test,"utf8"));
+py.runPython("import sys;sys.path.insert(0,'/rolling-test')");
+py.runPython("from check_continuous_observation import check\ncheck(True)");
+const fixture=JSON.parse(py.runPython(`
+import json
+from types import SimpleNamespace
+from check_continuous_observation import initial, checkpoint, pair, SETTINGS
+p, periods = initial()
+seq=SimpleNamespace(next_frame=len(p["frames"]))
+packets=[]
+for offset in (90000,110000,120000,127000):
+    rest=[dict(kind="period",name="1m",pair=pair("1m",122000))] if offset==127000 else None
+    batch=checkpoint(seq,offset,rest=rest)
+    packets.append(batch)
+    seq.next_frame+=len(batch["frames"])
+json.dumps(dict(packet=p,periods=periods,profile=SETTINGS,batches=packets),ensure_ascii=False)
+`));
+let now=fixture.packet.wall;
+function worker(){
+  let closed=false;
+  const messages=[];
+  const self={location:{href:"https://appassets.androidplatform.net/assets/btc-local/risk-worker.js"},
+    postMessage:m=>messages.push(structuredClone(m)),close:()=>{closed=true;}};
+  const ctx={self,URL,Date:class extends Date{static now(){return now}},
+    loadPyodide:async()=>py,fetch:async()=>({ok:true,json:async()=>risk})};
+  const source=fs.readFileSync(path.join(assets,"risk-worker.js"),"utf8")
+    .replace('import {loadPyodide} from "./pyodide.mjs";','');
+  vm.createContext(ctx);vm.runInContext(source,ctx);
+  return {messages,closed:()=>closed,send:async data=>{assert.equal(closed,false);await self.onmessage({data})}};
+}
+const w=worker();
+const id=500;
+await w.send({id,mode:"warm"});
+await w.send({id,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
+assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-started",accepted:true,next_frame:fixture.packet.frames.length,ready:false,publish:false});
+for(const [i,packet] of fixture.batches.entries()){
+  now=packet.wall;
+  await w.send({id,mode:"rolling_step",packet});
+  assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-batch",accepted:true,next_frame:packet.first+packet.frames.length,ready:i!==2,publish:false});
+}
+await w.send({id,mode:"rolling_shadow"});
+assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-shadow",evaluated_families:6,ready:false,publish:false});
+await w.send({id,mode:"rolling_step",packet:fixture.batches.at(-1)});
+assert.equal(w.closed(),true);
+assert.equal(w.messages.at(-1).stage,"failed");
+assert.equal(w.messages.at(-1).publish,false);
+const bad=worker();now=fixture.packet.wall+15001;
+await bad.send({id:501,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
+assert.equal(bad.closed(),true);
+assert.equal(bad.messages.at(-1).stage,"failed");
+const cancelled=worker();now=fixture.packet.wall;
+await cancelled.send({id:502,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
+await cancelled.send({id:502,mode:"rolling_close"});
+assert.equal(cancelled.closed(),true);
+console.log("ACTUAL_WASM_ROLLING_PASS: strict initial receipt, >95s incremental same session, closed boundary block/refresh, six-family original shadow, wrong sequence, expired start, and cancellation; no strategy output.");

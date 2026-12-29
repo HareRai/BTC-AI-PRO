@@ -1,0 +1,215 @@
+"""Synthetic native checkpoint protocol and rolling evidence regressions."""
+import copy
+import json
+import sys
+
+from app.archive import boundary
+from app.market import STEPS, SYMBOL
+import live_core as core
+from continuous_observation import ContinuousObservation
+
+# Existing synthetic profile; not a default or a real user's funds.
+SETTINGS = {"capital": "20000", "risk": "1", "cap": "150", "min_rr": "1",
+            "notional": "30000", "leverage": "2", "fee": "0.05", "slip": "0.02",
+            "funding": "0.01", "max_rank": "98", "max_active": 2, "minutes": 15,
+            "shares": [50, 30, 20],
+            "enabled": ["趋势跟随", "趋势回调", "结构突破", "震荡区间", "假突破反转", "多周期共振"]}
+BASE = 1766649602000
+MONO = 100000
+SESSION = 42
+
+
+def point(offset):
+    return BASE + offset, MONO + offset
+
+
+def native_read(offset, **data):
+    w, e = point(offset)
+    return dict(requested=w, received=w+100, requestedElapsed=e,
+                receivedElapsed=e+100, **data)
+
+
+def bars(period, offset):
+    w, _ = point(offset)
+    end = boundary(period, w)
+    return dict(end=end, rows=[dict(time=end-i*STEPS[period], open="50000",
+                high="50010", low="49990", close="50001", volume="10")
+                for i in range(200, 0, -1)])
+
+
+def pair(period, offset):
+    return [native_read(t, **bars(period, t)) for t in (offset, offset+3500)]
+
+
+def raw_risk(name, offset):
+    w, _ = point(offset)
+    raw = {
+        "contracts": [dict(symbol=SYMBOL, asset="BTC", currency="USDT", status=1,
+                       pricePrecision=1, quantityPrecision=4, size="0.0001",
+                       tradeMinQuantity="0.0001", tradeMinUSDT="2",
+                       maintainTime=0, offTime=0)],
+        "premiumIndex": dict(symbol=SYMBOL, markPrice="50001", indexPrice="50002",
+                             lastFundingRate="0.0001", time=w, nextFundingTime=BASE+3600000),
+        "fundingRate": [dict(symbol=SYMBOL, fundingTime=BASE-3600000, fundingRate="0.0001")],
+    }
+    return native_read(offset, raw={"code": 0, "data": raw[name]})
+
+
+def frame(offset, raw):
+    w, e = point(offset)
+    return dict(wall=w, elapsed=e, raw=raw if isinstance(raw, str) else json.dumps(raw))
+
+
+def updates(offset, *, trade=True, ping=True, volume="10"):
+    at, _ = point(offset)
+    result = [frame(offset, "Ping")] if ping else []
+    if trade:
+        result.append(frame(offset, dict(code=0, dataType=core.TOPIC, data=[
+            dict(s=SYMBOL, p="50001", q="1", t=str(at), T=at)])))
+    for period in STEPS:
+        result.append(frame(offset, dict(code=0, dataType=SYMBOL+"@kline_"+period,
+            s=SYMBOL, data=[dict(T=boundary(period, at), o="50000", h="50010",
+                                l="49990", c="50001", v=volume)])))
+    return result
+
+
+def initial():
+    frames = [frame(0, dict(code=0, id=t)) for t in core.TOPICS]
+    frames.append(frame(0, "Ping"))
+    for t in (1000, 20000, 40000, 60000, 72000):
+        frames.extend(updates(t))
+    offset = 5000
+    pairs, risk = {}, {}
+    for period in reversed(tuple(STEPS)):
+        if period == "1m":
+            for name in ("contracts", "premiumIndex", "fundingRate"):
+                risk[name] = raw_risk(name, offset)
+                offset += 3500
+        pairs[period] = pair(period, offset)
+        offset += 7000
+    w, e = point(73000)
+    return dict(session=SESSION, startWall=BASE, startElapsed=MONO, wall=w,
+                elapsed=e, frames=frames, riskInputs=risk), pairs
+
+
+def checkpoint(session, offset, *, rest=None, frames=None, active=True):
+    w, e = point(offset)
+    return dict(session=SESSION, startWall=BASE, startElapsed=MONO,
+                wall=w, elapsed=e, first=session.next_frame, active=active,
+                frames=updates(offset) if frames is None else frames,
+                updates=[] if rest is None else rest)
+
+
+def check(check_strategy=False):
+    results = []
+    def record(label, value, expected):
+        assert value["ready"] is expected and value["publish"] is False, (label, value)
+        assert not set(value) & {"ticket", "side", "plan", "price", "quantity", "stop"}
+        results.append(dict(case=label, ready=expected, reason=value["reason"]))
+        return value
+
+    def make():
+        s = ContinuousObservation()
+        p, pairs = initial()
+        record("initial frozen receipt is not current", s.start(p, pairs, SETTINGS), False)
+        assert s.observation is not None
+        return s
+
+    def step(s, label, t, expected, **kw):
+        p = checkpoint(s, t, **kw)
+        return record(label, s.step(p, p["wall"]), expected)
+
+    s = make()
+    step(s, "same session after first receipt", 90000, True)
+    step(s, "continuous beyond original bounded capture", 110000, True)
+    step(s, "1m boundary blocks old confirmed history", 120000, False)
+    step(s, "independent 1m double read restores", 127000, True,
+         rest=[dict(kind="period", name="1m", pair=pair("1m", 122000))])
+    if check_strategy:
+        v = s.shadow(BASE+127000)
+        record("original strategy shadow remains non-executable", v, False)
+        assert v["evaluated_families"] == 6, v
+    for t in (147000, 167000):
+        step(s, "ongoing heartbeat and fresh trade "+str(t), t, True)
+    step(s, "next minute awaits current pair", 180000, False)
+    step(s, "new closed minute independently updated", 187000, True,
+         rest=[dict(kind="period", name="1m", pair=pair("1m", 182000))])
+    step(s, "fresh market but expired premium input", 208000, False)
+    step(s, "fresh independently requested premium restores", 213000, True,
+         rest=[dict(kind="risk", name="premiumIndex", value=raw_risk("premiumIndex", 211000))])
+
+    # Wrong sequence, identity, clock, stale worker receipt and explicit close.
+    for label, mutate, delay in [
+        ("omitted sequence", lambda p: p.update(first=p["first"]+1), 0),
+        ("replayed sequence", lambda p: p.update(first=p["first"]-1), 0),
+        ("new socket same timestamps", lambda p: p.update(session=SESSION+1), 0),
+        ("same id previous clock origin", lambda p: p.update(startElapsed=MONO-1), 0),
+        ("clock shift", lambda p: p.update(elapsed=p["elapsed"]+501), 0),
+        ("expired worker handoff", lambda p: None, 2001),
+        ("explicit disconnected transport", lambda p: p.update(active=False), 0),
+    ]:
+        s = make()
+        p = checkpoint(s, 90000)
+        mutate(p)
+        record(label, s.step(p, p["wall"]+delay), False)
+        assert s.observation is None
+        step(s, "closed session cannot resurrect "+label, 91000, False)
+
+    s = make()
+    step(s, "future forming raw frame", 90000, False,
+         frames=[frame(90000, dict(code=0, dataType=SYMBOL+"@kline_1m", s=SYMBOL,
+            data=[dict(T=boundary("1m", BASE+90000)+60000, o="50000", h="50010",
+                       l="49990", c="50001", v="10")]))])
+    assert s.observation is None
+    s = make()
+    step(s, "cumulative forming volume regression", 90000, False,
+         frames=updates(90000, volume="9"))
+    assert s.observation is None
+
+    s = make()
+    step(s, "only old trade cannot remain fresh", 90000, False,
+         frames=updates(90000, trade=False))
+    step(s, "new trade restores within same session", 91000, True)
+    s = make()
+    step(s, "empty frame batch is not manufactured fresh", 90000, False, frames=[])
+    step(s, "heartbeat expiration invalidates even without new messages", 100000, False,
+         frames=[])
+    assert s.observation is None
+
+    for label, mutate in [
+        ("old minute pair", lambda p: p.update(updates=[dict(kind="period", name="1m",
+                                                             pair=pair("1m", 65000))])),
+        ("REST monotonic mismatch", lambda p: p["updates"][0]["pair"][1].update(
+            receivedElapsed=p["updates"][0]["pair"][1]["receivedElapsed"]+501)),
+        ("REST spacing violation", lambda p: p["updates"][0].update(pair=[
+            native_read(122000, **bars("1m", 122000)), native_read(123000, **bars("1m", 123000))])),
+        ("independent history revision", lambda p: [
+            page["rows"][-2].update(volume="11") for page in p["updates"][0]["pair"]]),
+    ]:
+        s = make()
+        step(s, "prepare boundary "+label, 95000, True)
+        step(s, "boundary block "+label, 119000, False)
+        p = checkpoint(s, 127000, rest=[dict(kind="period", name="1m", pair=pair("1m", 122000))])
+        mutate(p)
+        record(label, s.step(p, p["wall"]), False)
+        assert s.observation is None
+
+    s = ContinuousObservation()
+    p, pairs = initial()
+    p["wall"] += 95000
+    p["elapsed"] += 95000
+    record("initial acquisition over original 95s budget", s.start(p, pairs, SETTINGS), False)
+    assert s.observation is None
+    p, pairs = initial()
+    p["riskInputs"]["contracts"].pop("requestedElapsed")
+    record("missing initial raw dual clock", s.start(p, pairs, SETTINGS), False)
+    assert s.observation is None
+    p, pairs = initial()
+    record("no implicit risk profile", s.start(p, pairs, None), False)
+    assert s.observation is None
+    print(json.dumps(dict(synthetic_only=True, cases=len(results), passed=len(results),
+                          results=results), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    check("--strategy" in sys.argv)

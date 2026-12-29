@@ -1,0 +1,245 @@
+"""Strict incremental foreground observation; a building block, not a publisher.
+
+Initial evidence still has the original 95-second budget. Later native
+checkpoints continue that live session, not a new replay with retimed inputs.
+Only a trusted native transport may supply these sequenced checkpoints. No
+executable strategy, storage write, I/O, or user-visible price is returned.
+"""
+from contextlib import contextmanager
+from types import SimpleNamespace
+import json
+
+import live_core as core
+import public_fields
+from app.archive import boundary, equal
+from app.market import STEPS
+from live_replay import MAX_BYTES, MAX_FRAME, MAX_FRAMES, check_live_recording
+from risk_inputs import FIELDS, RiskInputs
+
+GAP = 3500
+READ_BUDGET = 95000
+HEARTBEAT = 25000
+HANDOFF = 2000
+IDENTITY = ("session", "startWall", "startElapsed")
+
+
+class ContinuousObservation:
+    def __init__(self):
+        self.close()
+
+    def close(self):
+        # No partial state is carried into a later native connection.
+        previous = getattr(self, "observation", None)
+        if previous is not None:
+            previous.closed(previous.generation)
+        self.observation = self.risk = self.identity = None
+        self.wall = self.elapsed = self.next_frame = 0
+        self.last_request = self.last_received = None
+
+    @staticmethod
+    def receipt(reason, ready=False, **extra):
+        return {"ready": ready, "reason": reason, "publish": False, **extra}
+
+    def fail(self, reason):
+        self.close()
+        return self.receipt(reason)
+
+    @contextmanager
+    def _clock(self, wall):
+        # The isolated worker is single-caller, like the original recorder.
+        old_now, old_time, old_public = core.now, core.time, public_fields.now
+        clock = [wall]
+        try:
+            core.now = lambda: clock[0]
+            core.time = SimpleNamespace(time=lambda: clock[0] / 1000)
+            public_fields.now = core.now
+            yield clock
+        finally:
+            core.now, core.time, public_fields.now = old_now, old_time, old_public
+
+    def _point(self, wall, elapsed):
+        _, start, mono = self.identity
+        return (type(wall) is int and type(elapsed) is int and
+                wall >= start and elapsed >= mono and
+                abs((wall - start) - (elapsed - mono)) <= 500)
+
+    def _read(self, page, cutoff, cutoff_elapsed):
+        """Independent raw dual-clock evidence and original global REST pace."""
+        w, e, r, re = (page[k] for k in
+                      ("requested", "requestedElapsed", "received", "receivedElapsed"))
+        if (not self._point(w, e) or not self._point(r, re) or
+                not w <= r <= cutoff or not e <= re <= cutoff_elapsed or
+                r - w > 12000 or re - e > 10000 or
+                cutoff - w > READ_BUDGET or cutoff_elapsed - e > READ_BUDGET):
+            raise ValueError("REST clock/budget")
+        if self.last_request is not None:
+            pw, pe = self.last_request
+            rw, ree = self.last_received
+            if w - pw < GAP or e - pe < GAP or w <= rw or e < ree:
+                raise ValueError("REST pacing")
+        self.last_request, self.last_received = (w, e), (r, re)
+
+    def start(self, packet, periods, profile):
+        self.close()
+        try:
+            self.identity = tuple(packet[k] for k in IDENTITY)
+            self.wall, self.elapsed = packet["wall"], packet["elapsed"]
+            if not self._point(self.wall, self.elapsed):
+                return self.fail("initial clock")
+            # Native order: seven high periods, three public risk inputs,
+            # then the final 1m pair. No cached/missing/reordered read.
+            for period in reversed(tuple(STEPS)):
+                if period == "1m":
+                    for name in ("contracts", "premiumIndex", "fundingRate"):
+                        self._read(packet["riskInputs"][name], self.wall, self.elapsed)
+                for page in periods[period]:
+                    self._read(page, self.wall, self.elapsed)
+
+            def inspect(observation, sid, raw, clock):
+                risk = RiskInputs()
+                risk.configure(profile)
+                end = clock[0]
+                try:
+                    for name in ("contracts", "premiumIndex", "fundingRate"):
+                        value = raw[name]
+                        clock[0] = value["received"]
+                        if not risk.accept(observation, sid, name, value["requested"],
+                                           value["received"], value["raw"]):
+                            raise ValueError("initial risk evidence")
+                finally:
+                    clock[0] = end
+                if not risk.view(observation, sid)["ready"]:
+                    raise ValueError("initial risk/profile")
+                self.observation, self.risk = observation, risk
+                self.next_frame = len(packet["frames"])
+                return True
+
+            result = check_live_recording(packet, periods, inspection=inspect)
+            if not result.get("ready") or result.get("inspection") is not True:
+                return self.fail("initial strict admission failed")
+            # Never 'promote' an initial frozen capture to a current strategy.
+            return self.receipt("awaiting current same-session checkpoint")
+        except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
+            return self.fail("initial protocol")
+
+    def _refresh(self, updates, clock):
+        o, sid = self.observation, self.observation.generation
+        if not isinstance(updates, list) or len(updates) > 19:
+            raise ValueError("REST batch")
+        attempts = 0
+        for update in updates:
+            name, kind = update["name"], update["kind"]
+            if kind == "period" and name in STEPS:
+                pair = update["pair"]
+                if not isinstance(pair, list) or len(pair) != 2:
+                    raise ValueError("double read")
+                attempts += 2
+                for page in pair:
+                    self._read(page, self.wall, self.elapsed)
+                end = boundary(name, self.wall)
+                if end <= o.latest.get(name, 0):
+                    raise ValueError("unchanged/old period")
+                old_rows = [json.loads(r[1]) for r in o.records[name]]
+                before = {bar["time"]: bar for bar in old_rows}
+                clock[0] = self.wall
+                if not o.reconciled(sid, name, pair):
+                    raise ValueError("period pair")
+                overlap = 0
+                for record in o.records[name]:
+                    bar = json.loads(record[1])
+                    if bar["time"] in before:
+                        if not equal(before[bar["time"]], bar):
+                            raise ValueError("confirmed history revision")
+                        overlap += 1
+                if not overlap:
+                    raise ValueError("confirmed history overlap missing")
+            elif kind == "risk" and name in FIELDS:
+                attempts += 1
+                data = update["value"]
+                self._read(data, self.wall, self.elapsed)
+                clock[0] = data["received"]
+                if not self.risk.accept(o, sid, name, data["requested"],
+                                        data["received"], data["raw"]):
+                    raise ValueError("risk refresh")
+            else:
+                raise ValueError("unknown read")
+            if attempts > 19:
+                raise ValueError("REST attempt cap")
+        clock[0] = self.wall
+
+    def step(self, packet, observed_wall):
+        """Advance only with the next native sequence and a current receipt.
+
+        'active' describes the transport, never market readiness. Any protocol
+        fault destroys the whole state. Ordinary boundary/expiry gaps withhold
+        analysis until fresh independent inputs are obtained in the same session.
+        """
+        if self.observation is None:
+            return self.receipt("no continuous session")
+        try:
+            if (packet["active"] is not True or
+                    tuple(packet[k] for k in IDENTITY) != self.identity or
+                    any(type(packet[k]) is not int for k in IDENTITY) or
+                    type(packet["first"]) is not int or packet["first"] != self.next_frame):
+                return self.fail("session or sequence changed")
+            wall, elapsed = packet["wall"], packet["elapsed"]
+            if (not self._point(wall, elapsed) or type(observed_wall) is not int or
+                    not 0 <= observed_wall - wall <= HANDOFF or
+                    not 0 <= wall - self.wall <= HEARTBEAT or
+                    not 0 < elapsed - self.elapsed <= HEARTBEAT or
+                    abs((wall - self.wall) - (elapsed - self.elapsed)) > 500):
+                return self.fail("checkpoint expired/clock changed")
+            frames = packet["frames"]
+            if not isinstance(frames, list) or len(frames) > MAX_FRAMES:
+                return self.fail("frame batch")
+            o, sid = self.observation, self.observation.generation
+            last_wall, last_elapsed = self.wall, self.elapsed
+            total = 0
+            with self._clock(wall) as clock:
+                for f in frames:
+                    w, e, raw = f["wall"], f["elapsed"], f["raw"]
+                    if (not self._point(w, e) or not last_wall <= w <= wall or
+                            not last_elapsed <= e <= elapsed or not isinstance(raw, str) or
+                            len(raw) > MAX_FRAME):
+                        return self.fail("frame time/order")
+                    size = len(raw.encode("utf-8", errors="strict"))
+                    total += size
+                    if size > MAX_FRAME or total > MAX_BYTES:
+                        return self.fail("frame size")
+                    clock[0] = w
+                    if not o.feed(sid, raw):
+                        return self.fail("original frame admission failed")
+                    last_wall, last_elapsed = w, e
+                self.wall, self.elapsed = wall, elapsed
+                clock[0] = wall
+                if not o.last_ping or not 0 <= wall - o.last_ping <= HEARTBEAT:
+                    return self.fail("heartbeat expired")
+                self._refresh(packet["updates"], clock)
+                self.next_frame += len(frames)
+                # Check at actual worker handoff, not the older last frame.
+                clock[0] = observed_wall
+                current = o.capture(sid)
+                risk = self.risk.view(o, sid)
+                if not current["ready"] or not risk["ready"]:
+                    return self.receipt("current market/risk not verified",
+                                        frame_count=self.next_frame)
+                return self.receipt("same-session rolling observation", True,
+                                    frame_count=self.next_frame, periods=len(o.records))
+        except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
+            return self.fail("invalid incremental evidence")
+
+    def shadow(self, observed_wall):
+        # Internal only; native current-watermark check and publication/lifecycle
+        # are not wired to this prototype. Never display or persist a ticket.
+        if self.observation is None or type(observed_wall) is not int or not 0 <= observed_wall - self.wall <= HANDOFF:
+            return self.receipt("shadow receipt expired")
+        from shadow_eval import evaluate
+        try:
+            with self._clock(observed_wall):
+                v = evaluate(self.observation, self.risk, self.observation.generation)
+                if v.get("publish") is not False:
+                    return self.fail("publication forbidden")
+                return self.receipt("shadow only", False,
+                                    evaluated_families=v.get("family_count", 0))
+        except (ValueError, TypeError, KeyError, ArithmeticError):
+            return self.receipt("shadow unavailable")

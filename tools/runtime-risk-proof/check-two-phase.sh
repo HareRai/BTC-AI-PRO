@@ -19,3 +19,4 @@ for fn,source in json.loads(pathlib.Path(sys.argv[1]).read_text()).items():
     p.write_text(source)
 PY
 PYTHONPATH="$tmp/pure:tools/runtime-risk-proof" python tools/runtime-risk-proof/check_two_phase.py "$tmp/cases/cases.json"
+PYTHONPATH="$tmp/pure:tools/runtime-risk-proof" python tools/runtime-risk-proof/check_continuous_observation.py --strategy
