@@ -48,3 +48,41 @@ export function parse(payload: unknown, direct: boolean, now: number): Tick {
     throw Error("价格无效");
   return { price, time: data.time };
 }
+
+// Display-only arbitration for one foreground generation. Neither the quote
+// watermark nor the push receipt is used as a strategy/admission input.
+export class DirectQuoteGate {
+  private latest?: Tick;
+  private latestTransport?: "REST" | "WSS";
+  private push?: { wall: number; elapsed: number };
+
+  freshPublic(wall: number, elapsed: number) {
+    const receipt = this.push;
+    return !!(receipt && this.latest && fresh(this.latest.time, wall) &&
+      wall >= receipt.wall && wall - receipt.wall < 8000 &&
+      elapsed >= receipt.elapsed && elapsed - receipt.elapsed < 8000);
+  }
+
+  observe(tick: Tick, transport: "REST" | "WSS", wall: number, elapsed: number) {
+    if (!fresh(tick.time, wall) || !Number.isFinite(elapsed)) return false;
+    // Preserve the existing preference for a genuinely current push stream
+    // when an already in-flight REST reply arrives.
+    if (transport === "REST" && this.freshPublic(wall, elapsed)) return false;
+    // Never move the accepted exchange time backwards, even if the UI has
+    // expired its previous tick. A conflicting same-time price is not newer.
+    if (this.latest && (tick.time < this.latest.time ||
+        (tick.time === this.latest.time &&
+          (tick.price !== this.latest.price ||
+            (transport === "WSS" && this.latestTransport === "WSS"))))) return false;
+    this.latest = { ...tick };
+    this.latestTransport = transport;
+    this.push = transport === "WSS" ? { wall, elapsed } : undefined;
+    return true;
+  }
+
+  disconnect() {
+    const hadPush = this.push !== undefined;
+    this.push = undefined;
+    return hadPush;
+  }
+}

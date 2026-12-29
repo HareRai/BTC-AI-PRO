@@ -347,7 +347,7 @@ test("actual foreground provider keeps newest WSS price, switches to public fall
 
 test("direct foreground ticker suspends REST while live, resumes on outage, and closes on background", async () => {
   const clock = timers(), pending = [], streams = [];
-  let snapshot, cleanup, appState;
+  let snapshot, cleanup, appState, wall = t0, elapsed = 0;
   const react = {
     ...React,
     useState: (init) => [init(), (update) => { snapshot = typeof update === "function" ? update(snapshot) : update; }],
@@ -370,7 +370,8 @@ test("direct foreground ticker suspends REST while live, resumes on outage, and 
       appState = handler;
       return { remove() {} };
     } } },
-  }, { ...clock.globals, Date: class extends Date { static now() { return t0; } } });
+  }, { ...clock.globals, Date: class extends Date { static now() { return wall; } },
+    performance: { now: () => elapsed } });
   const drained = () => new Promise((resolve) => setImmediate(resolve));
   Provider({});
   try {
@@ -380,14 +381,34 @@ test("direct foreground ticker suspends REST while live, resumes on outage, and 
     await drained();
     assert.equal(snapshot.tick.price, "20");
     assert.equal(snapshot.transport, "WSS");
+    wall += 5000; elapsed += 5000;
     clock.fire(5000);
     assert.equal(pending.length, 1);
     streams[0].publish({ status: "rest" });
     assert.equal(pending.length, 2);
-    pending[1].resolve({ mode: "direct", clock: t0, tick: ticker(t0, "22") });
+    pending[1].resolve({ mode: "direct", clock: wall, tick: ticker(wall, "22") });
     await drained();
     assert.equal(snapshot.transport, "REST");
     assert.equal(snapshot.tick.price, "22");
+    // A valid-looking push that is older than the accepted REST watermark
+    // must not replace the REST price or keep the next REST request paused.
+    streams[0].publish({ status: "live", tick: ticker(wall - 1, "19"), clock: wall });
+    assert.equal(snapshot.tick.price, "22");
+    assert.equal(snapshot.stream, "rest");
+    wall += 5000; elapsed += 5000;
+    clock.fire(5000);
+    assert.equal(pending.length, 3);
+    streams[0].publish({ status: "live", tick: ticker(wall, "23"), clock: wall });
+    pending[2].resolve({ mode: "direct", clock: wall, tick: ticker(wall - 1, "21") });
+    await drained();
+    assert.equal(snapshot.tick.price, "23");
+    assert.equal(snapshot.transport, "WSS");
+    // A conflicting same-millisecond REST value is not evidence of a newer quote.
+    streams[0].publish({ status: "rest" });
+    assert.equal(pending.length, 4);
+    pending[3].resolve({ mode: "direct", clock: wall, tick: ticker(wall, "99") });
+    await drained();
+    assert.equal(snapshot.tick.price, "23");
     appState("background");
     assert.equal(streams[0].closed, true);
     streams[0].publish({ status: "live", tick: ticker(t0, "30"), clock: t0 });

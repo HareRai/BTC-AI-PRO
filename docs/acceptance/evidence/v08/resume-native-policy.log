@@ -1,0 +1,17 @@
+Rate limit: 15 checks passed; no retries, five-minute minimum, Retry-After and bounded error code.
+19 synthetic full-capture request positions: one positive 19-call path, 19 exact 100410 stops, max 3 starts/10s, no retry.
+Quota advice: zero remaining proactively blocks network reads, partial pair discarded, reset honored, unknown and overflow tested.
+Live 5m boundary: all 2190 start positions, settle, cancellation and clock jump checks passed.
+Closed pair policy: 8 original plus metadata shared pacing, cancellation and no-retry checks passed; two fresh successes required, no partial reuse, paced, 429/invalid/deadline/cancel fail closed.
+Live preread gate: late ack / first and recurring heartbeat deadlines, zero REST, pair discard, clock shift, timely later Ping, inclusive boundaries and new socket passed (synthetic).
+Forming-volume fail-only guard: 125 synthetic checks passed.
+One-shot recovery policy: 357 synthetic assertions passed; all original sampling checks retained.
+Fresh capture: 15 assertions passed (synthetic); original quote gates unchanged.
+Historical recovery native routing: 14 assertions passed.
+Historical wall receipt pacing and minute window: 43 checks passed (synthetic).
+Clock diagnostic policy: 45 assertions passed; bounded attempts, cancellation, quota, deadline and no publish.
+REST clock ledger 97 checks passed (synthetic, display only)
+CaptureClockBracket: 7589 checks passed (synthetic, diagnostic only)
+CaptureBracketSession: 917 checks passed (synthetic, no transport)
+BracketWindowPolicy: 7975 checks passed (synthetic scheduling only)
+Rejected prefix clock: 3100 checks passed (synthetic, diagnostic only)

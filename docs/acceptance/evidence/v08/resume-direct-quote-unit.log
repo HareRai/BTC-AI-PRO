@@ -1,0 +1,15 @@
+✔ direct and backend contracts (6.319487ms)
+✔ fail closed (1.226857ms)
+✔ public origin only (2.59353ms)
+✔ preserve high precision strings and reject malformed values (1.014865ms)
+✔ shared direct quote gate denies older WS and keeps REST enabled, even after UI expiry (1.360273ms)
+✔ live push receipt is tied to admitted quote, clocks and foreground instance (0.394711ms)
+✔ display expiry during wall-clock correction never admits an older individually fresh quote (0.521999ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 593.171662
