@@ -112,6 +112,16 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
             subscriptions=9,
             last_ping=stamp,
         )
+        if fault in ("volume", "volume_close_error"):
+            receipt.update(
+                period="1m",
+                candle_open=boundary("1m", stamp),
+                prior_received=stamp,
+                current_received=stamp,
+                prior_source="BingX WS",
+                prior_volume="20",
+                current_volume="19",
+            )
         assert evidence_at_close == [receipt]
         assert c.disconnect_evidence() == receipt
         # External reads cannot change retained diagnostic evidence.
@@ -131,6 +141,43 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         c.publish("price", dict(symbol=SYMBOL, price="10", time=stamp), stamp, "WS")
         assert c.status()["valid"] is True
         assert c.disconnect_evidence() == receipt
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("source", ["BingX WS", "BingX REST"])
+def test_forming_regression_keeps_source_and_does_not_accept_lower_volume(monkeypatch, source):
+    stamp = 1766649645000
+    c = Collector(MagicMock())
+    c.generation = 1
+    c.acks.add(SYMBOL + "@kline_1m")
+    opening = boundary("1m", stamp)
+    old = dict(time=opening, open="8", high="10", low="7", close="9", volume="20")
+    c.forming["1m"] = candle("1m", old, stamp - 500, source)
+    current = json.dumps(
+        dict(
+            code=0,
+            dataType=SYMBOL + "@kline_1m",
+            s=SYMBOL,
+            data=[dict(T=opening, o="8", h="10", l="7", c="9", v="19")],
+        )
+    )
+    monkeypatch.setattr(collector, "now", lambda: stamp)
+    try:
+        with pytest.raises(collector.Invalid, match="regression") as fault:
+            c.accept(current)
+        assert c.forming["1m"]["volume"] == "20"
+        c.invalidate_socket(fault.value, "parse")
+        receipt = c.disconnect_evidence()
+        assert receipt is not None
+        assert receipt["prior_source"] == source
+        assert receipt["period"] == "1m"
+        assert receipt["candle_open"] == opening
+        assert receipt["prior_received"] == stamp - 500
+        assert receipt["current_received"] == stamp
+        assert receipt["prior_volume"] == "20" and receipt["current_volume"] == "19"
+        assert c.pending == set(STEPS)
+        assert c.state == "reconnecting"
     finally:
         c.close()
 

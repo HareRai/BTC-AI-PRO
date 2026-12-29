@@ -83,6 +83,7 @@ class Observation(core.Core):
     def reset(self):
         self.acks = set()
         self.forming = {}
+        self.forming_regression = None
         self.pending = set(STEPS)
         self.last_ping = 0
         self.limited = 0

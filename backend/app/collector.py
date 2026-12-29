@@ -103,6 +103,7 @@ class Collector:
         self.last_ping = 0
         self.generation = 0
         self.last_disconnect: dict[str, int | str] | None = None
+        self.forming_regression: dict[str, int | str] | None = None
         self.error: dict[str, str] = {}
         self.limited = 0
         self.handle = None
@@ -213,6 +214,27 @@ class Collector:
                     old = self.forming.get(i)
                     if old and old["time"] == row["time"]:
                         if number(row["volume"], zero=True) < number(old["volume"], zero=True):
+                            # Fail closed exactly as before. Capture the bounded,
+                            # normalized public coordinates under the same lock.
+                            # A REST seed and a same-session WS update are not
+                            # interchangeable evidence of arrival ordering.
+                            previous_source = old.get("source")
+                            if previous_source not in ("BingX WS", "BingX REST"):
+                                previous_source = "unknown"
+                            prior_volume, current_volume = old["volume"], row["volume"]
+                            if len(prior_volume) > 80:
+                                prior_volume = "oversize"
+                            if len(current_volume) > 80:
+                                current_volume = "oversize"
+                            self.forming_regression = dict(
+                                period=i,
+                                candle_open=row["time"],
+                                prior_received=old["updated"],
+                                current_received=row["updated"],
+                                prior_source=previous_source,
+                                prior_volume=prior_volume,
+                                current_volume=current_volume,
+                            )
                             raise Invalid("regression")
                         if all(
                             old[x] == row[x] for x in ("open", "high", "low", "close", "volume")
@@ -228,14 +250,17 @@ class Collector:
     def invalidate_socket(self, exc=None, stage="unknown"):
         with self.cache_lock:
             if exc is not None:
+                category = disconnect_category(exc, stage)
                 self.last_disconnect = dict(
                     session=self.generation,
                     at=now(),
                     stage=stage,
-                    category=disconnect_category(exc, stage),
+                    category=category,
                     subscriptions=len(self.acks),
                     last_ping=self.last_ping,
                 )
+                if category == "forming_volume_regression" and self.forming_regression is not None:
+                    self.last_disconnect.update(self.forming_regression)
             self.state = "reconnecting"
             self.pending = set(STEPS)
             # Keep the timestamp waterline for late REST responses, but the
@@ -257,6 +282,7 @@ class Collector:
                         self.generation += 1
                         self.acks = set()
                         self.forming = {}
+                        self.forming_regression = None
                         self.pending = set(STEPS)
                         self.last_ping = 0
                         started = now()

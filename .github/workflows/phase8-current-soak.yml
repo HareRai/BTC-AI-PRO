@@ -1,4 +1,5 @@
 name: Phase 8 exact candidate isolated public market soak
+# Same acceptance; capture bounded prior/next forming-source provenance on failure.
 on:
   push:
     branches: [feat/phase8-production-release]
