@@ -104,6 +104,25 @@ await decision.send({id:id2,serial:7,mode:"rolling_prepare"});
 assert.equal(decision.closed(),true);
 assert.equal(decision.messages.at(-1).stage,"failed");
 
+// Synthetic positive envelope fixture checks transport only. This does not
+// represent an original-engine signal; the real negative result above and
+// existing two-phase original-engine tests retain their independent meaning.
+const positive=worker();now=privateFixture.packet.wall;
+await positive.send({id:505,serial:1,mode:"rolling_start",packet:privateFixture.packet,periods:privateFixture.periods,profile:privateFixture.profile});
+now=privateFixture.first.wall;
+await positive.send({id:505,serial:2,mode:"rolling_step",packet:privateFixture.first});
+await positive.send({id:505,serial:3,mode:"rolling_prepare"});
+now=privateFixture.second.wall;
+await positive.send({id:505,serial:4,mode:"rolling_step",packet:privateFixture.second});
+py.runPython("import two_phase_eval\n_original_rolling_decision=two_phase_eval.decision_on_fresh_observation\ntwo_phase_eval.decision_on_fresh_observation=lambda a,s,f,r,at:dict(state='候选通过二次独立校验',publish=False,ticket={'fixture':'synthetic'},limits={'max_active':2},quote={'symbol':'BTC-USDT'},at=at)");
+try{
+  await positive.send({id:505,serial:5,mode:"rolling_finalize"});
+  assert.deepEqual(positive.messages.at(-1),{id:505,serial:5,stage:"rolling-finalized",independent_candidate:true,ready:false,publish:false,
+    rehearsal:{ticket:{fixture:"synthetic"},limits:{max_active:2},quote:{symbol:"BTC-USDT"},at:now}});
+}finally{py.runPython("two_phase_eval.decision_on_fresh_observation=_original_rolling_decision\ndel _original_rolling_decision");}
+await positive.send({id:505,serial:6,mode:"rolling_finalize"});
+assert.equal(Object.hasOwn(positive.messages.at(-1),"rehearsal"),false);
+
 const frozen=worker();now=privateFixture.packet.wall;
 await frozen.send({id:504,mode:"rolling_start",packet:privateFixture.packet,periods:privateFixture.periods,profile:privateFixture.profile});
 await frozen.send({id:504,mode:"rolling_shadow"});

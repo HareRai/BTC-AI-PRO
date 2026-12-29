@@ -319,8 +319,8 @@ window.finishClockReference=id=>{
 };
 
 // Foreground continuous native-to-worker bridge. A serialized exact receipt
-// is consumed once by the native owner. No market price, plan, risk setting
-// or strategy ticket is returned to/rendered by this bridge.
+// is consumed once by the native owner. Only positive finalization can
+// carry the bounded private rollback payload, never rendered or published.
 const rollingStages={rolling_start:"rolling-started",rolling_step:"rolling-batch",
   rolling_prepare:"rolling-prepared",rolling_finalize:"rolling-finalized"};
 const rollingNeeds=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w",
@@ -362,7 +362,15 @@ function startRollingPane(id,profile){
         }
       }else if(v.ready!==false){failRollingPane(r);return;}
       else if(p.mode==="rolling_prepare"&&typeof v.prepared==="boolean")safe.prepared=v.prepared;
-      else if(p.mode==="rolling_finalize"&&typeof v.independent_candidate==="boolean")safe.independent_candidate=v.independent_candidate;
+      else if(p.mode==="rolling_finalize"&&typeof v.independent_candidate==="boolean"){
+        safe.independent_candidate=v.independent_candidate;
+        if(v.independent_candidate){
+          const x=v.rehearsal, object=o=>o&&typeof o==="object"&&!Array.isArray(o);
+          if(!object(x)||Object.keys(x).length!==4||!object(x.ticket)||!object(x.limits)||!object(x.quote)||
+             !Number.isSafeInteger(x.at)||JSON.stringify(x).length>120000){failRollingPane(r);return;}
+          safe.rehearsal={ticket:x.ticket,limits:x.limits,quote:x.quote,at:x.at};
+        }
+      }
       else{failRollingPane(r);return;}
       r.pending=null;r.receipt=safe;
     };
@@ -431,8 +439,8 @@ window.rollingDisplay=(id,state)=>{
     waiting:"持续连接中，等待当前八周期及风险证据。",
     admitted:"最近一次当前行情核验通过，持续采集；未发布策略。",
     checking:"正在核对新行情或收盘双读，旧策略结果不可用。",
-    observed:"本次同会话独立决策已完成；观望或无候选，不发布。",
-    candidate:"本次候选仅通过内部独立校验；发布及持久事务未开放。"
+    observed:"本次同会话独立决策已完成；观望、无合格候选或风控拒绝，不发布。",
+    candidate:"本次候选通过独立校验与本地事务回滚演练；未开放策略发布。"
   };
   if(!Object.hasOwn(labels,state)){failRollingPane(r);return;}
   livePanel.textContent=labels[state];

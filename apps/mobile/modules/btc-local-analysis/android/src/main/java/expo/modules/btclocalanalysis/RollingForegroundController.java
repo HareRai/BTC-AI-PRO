@@ -5,7 +5,7 @@ import java.util.concurrent.Future;
 
 /** Single foreground owner for the real rolling transport. The public
  * REST reader is serialized on its own executor so it cannot stall WS
- * checkpoints. No receipt carries a strategy ticket or permits publication. */
+ * checkpoints. Positive finalization may trigger only a private rollback; no publication. */
 final class RollingForegroundController<T> {
     static final long TICK_MS=500L;
     interface Port<T>{
@@ -18,7 +18,7 @@ final class RollingForegroundController<T> {
         boolean current(RollingFrameBuffer.Receipt receipt);
         Step step(RollingFrameBuffer.Batch batch,T completed,long deadline)throws Exception;
         boolean prepare(long deadline)throws Exception;
-        boolean finalizeDecision(long deadline)throws Exception;
+        boolean finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt receipt,long deadline)throws Exception;
         Future<T> refresh(String name);
         void display(String state);
     }
@@ -66,11 +66,12 @@ final class RollingForegroundController<T> {
                     long minute=Math.floorDiv(batch.wall,60000L);
                     if(prepared&&port.elapsed()>preparedUntil)prepared=false;
                     if(prepared&&step.next>beforeFrame){
-                        boolean candidate=port.finalizeDecision(Math.min(until,preparedUntil));
+                        long decisionDeadline=Math.min(until,preparedUntil);
+                        boolean candidate=port.finalizeDecision(batch,ack,decisionDeadline);
                         prepared=false;
                         // A native raw frame racing the final computation
                         // revokes the result even if the independent check passed.
-                        if(port.current(ack)){
+                        if(port.elapsed()<=decisionDeadline&&port.current(ack)){
                             evaluatedMinute=minute;
                             state=candidate?"candidate":"observed";
                         }else state="checking";

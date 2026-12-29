@@ -584,3 +584,24 @@ test("rolling automatic recovery is foreground-only, bounded and starts from new
     assert.ok(i>=0);assert.match(pane.slice(i,i+800),/cancelPendingRollingRecovery\(\)/);
   }
 });
+
+test("rolling positive candidate can only rehearse a private transaction on current native evidence",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"),controller=read(base+"RollingForegroundController.java"),
+    journal=read(base+"LocalStrategyJournal.java"),worker=read("../../../tools/runtime-risk-proof/risk-worker.js"),
+    bridge=read("../../../tools/runtime-risk-proof/live-pane.js");
+  assert.match(worker,/if\(passed===true&&serialMode\)/);
+  assert.match(worker,/v.at!==at\|\|JSON.stringify\(v\).length>120000/);
+  assert.match(bridge,/if\(v.independent_candidate\)\{[\s\S]*?safe.rehearsal=\{ticket:x.ticket,limits:x.limits,quote:x.quote,at:x.at\}/);
+  const start=pane.indexOf("private boolean rehearseRolling("),end=pane.indexOf("private RollingOutcome continueRolling(",start);
+  assert.ok(start>=0&&end>start);
+  const rehearsal=pane.slice(start,end);
+  assert.match(rehearsal,/receiptInteger\(ticket,"market_time"\)!=marketTime\|\|receiptInteger\(ticket,"created"\)!=at/);
+  assert.match(rehearsal,/maxActive!=receiptInteger\(claimed,"max_active"\)/);
+  assert.match(rehearsal,/RollingDecisionGuard.current\(batch,clock.wall\(\),clock.elapsed\(\),at,marketTime,deadline\)&&\s*observer.currentRollingAcknowledgement\(ack,batch.session\)/);
+  assert.match(rehearsal,/if\(!fresh.getAsBoolean\(\)\)return false;\s*String denial=journal.rehearseAfterIndependentValidation\(ticket.toString\(\),limits,at\);\s*return fresh.getAsBoolean\(\)&&denial==null/);
+  assert.doesNotMatch(rehearsal,/storeAfterIndependentValidation|evaluateJavascript|send\(|publishPlan/);
+  assert.match(controller,/if\(port.elapsed\(\)<=decisionDeadline&&port.current\(ack\)\)/);
+  assert.match(journal,/String rehearseAfterIndependentValidation[\s\S]*?return write\(source,limits,at,false\)/);
+  assert.match(journal,/if\(commit\)db.setTransactionSuccessful\(\)/);
+});

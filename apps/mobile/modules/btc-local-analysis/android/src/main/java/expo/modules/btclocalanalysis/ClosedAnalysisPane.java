@@ -609,7 +609,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         while(id==generation&&observer.readyForReads()&&SystemClock.elapsedRealtime()<until){
             String raw=jsResult(id,"window.takeRollingReceipt?.("+run+","+serial+")",until);
             if(raw!=null&&!"null".equals(raw)){
-                if(raw.length()>8192)throw new IllegalStateException("rolling receipt size");
+                if(raw.length()>("rolling_finalize".equals(mode)?256000:8192))throw new IllegalStateException("rolling receipt size");
                 Object value=new JSONTokener(raw).nextValue();
                 if(!(value instanceof String))throw new IllegalStateException("rolling receipt type");
                 JSONObject receipt=new JSONObject((String)value);
@@ -651,8 +651,40 @@ public final class ClosedAnalysisPane extends LinearLayout {
         RollingOutcome(String reason,RollingReconnectPolicy.Cause cause){this.reason=reason;this.cause=cause;}
         static RollingOutcome terminal(String reason){return new RollingOutcome(reason,RollingReconnectPolicy.Cause.TERMINAL);}
     }
+    // The original one-shot private transaction remains unchanged. The rolling
+    // path additionally binds its transaction to the exact incremental native
+    // batch and current acknowledgement, not merely a previous ready flag.
+    private boolean rehearseRolling(int id,JSONObject out,String selectedRisk,PublicObservationSocket observer,
+            RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt ack,long deadline,ClosedPairPolicy.Clock clock)throws Exception{
+        if(out.toString().length()>120000||out.length()!=4)throw new IllegalStateException("invalid rolling rollback payload");
+        JSONObject ticket=out.getJSONObject("ticket"),quote=out.getJSONObject("quote"),claimed=out.getJSONObject("limits");
+        long at=receiptInteger(out,"at"),marketTime=receiptInteger(quote,"time");
+        if(!"BTC-USDT".equals(quote.getString("symbol"))||!"BTC-USDT".equals(ticket.getString("symbol"))||
+            !"BingX".equals(ticket.getString("exchange"))||!"BingX WS".equals(ticket.getString("source"))||
+            receiptInteger(ticket,"market_time")!=marketTime||receiptInteger(ticket,"created")!=at||
+            decimal(ticket,"price").compareTo(decimal(quote,"price"))!=0)
+            throw new IllegalStateException("rolling ticket evidence mismatch");
+        JSONObject local=new JSONObject(selectedRisk);
+        BigDecimal capital=decimal(local,"capital");
+        BigDecimal budget=decimal(local,"cap").min(capital.multiply(decimal(local,"risk")).divide(new BigDecimal("100")));
+        BigDecimal notional=decimal(local,"notional").min(capital.multiply(decimal(local,"leverage")));
+        int maxActive=local.getInt("max_active");
+        if(budget.compareTo(decimal(claimed,"budget"))!=0||notional.compareTo(decimal(claimed,"notional"))!=0||
+            maxActive!=receiptInteger(claimed,"max_active"))throw new IllegalStateException("rolling risk mismatch");
+        java.util.function.BooleanSupplier fresh=()->id==generation&&
+            RollingDecisionGuard.current(batch,clock.wall(),clock.elapsed(),at,marketTime,deadline)&&
+            observer.currentRollingAcknowledgement(ack,batch.session);
+        if(!fresh.getAsBoolean())return false;
+        LocalPublicationGate.Limits limits=new LocalPublicationGate.Limits(budget,notional,maxActive);
+        LocalStrategyJournal journal=new LocalStrategyJournal(getContext());
+        try{
+            if(!fresh.getAsBoolean())return false;
+            String denial=journal.rehearseAfterIndependentValidation(ticket.toString(),limits,at);
+            return fresh.getAsBoolean()&&denial==null;
+        }finally{journal.close();}
+    }
     private RollingOutcome continueRolling(int id,int run,ClosedPairPolicy.Clock clock,long start,PublicObservationSocket observer,
-            LiveFrameBuffer.Snapshot snapshot,String initialEncoded,java.util.List<RestClockLedger.Entry> initial)throws Exception{
+            LiveFrameBuffer.Snapshot snapshot,String initialEncoded,java.util.List<RestClockLedger.Entry> initial,String selectedRisk)throws Exception{
         long until=Math.min(start+ClosedPairPolicy.LIVE_BUDGET_MS,snapshot.elapsed+15000L);
         JSONObject first=rollingRequest(id,run,1,"rolling_start",initialEncoded,until,observer);
         if(!Boolean.TRUE.equals(first.opt("accepted"))||!Boolean.FALSE.equals(first.opt("ready"))||
@@ -692,10 +724,14 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     if(!Boolean.FALSE.equals(r.opt("ready"))||!(r.opt("prepared") instanceof Boolean))throw new IllegalStateException("rolling prepare");
                     return Boolean.TRUE.equals(r.opt("prepared"));
                 }
-                public boolean finalizeDecision(long deadline)throws Exception{
+                public boolean finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt ack,long deadline)throws Exception{
                     JSONObject r=rollingRequest(id,run,++serial,"rolling_finalize",null,deadline,observer);
                     if(!Boolean.FALSE.equals(r.opt("ready"))||!(r.opt("independent_candidate") instanceof Boolean))throw new IllegalStateException("rolling finalize");
-                    return Boolean.TRUE.equals(r.opt("independent_candidate"));
+                    if(!Boolean.TRUE.equals(r.opt("independent_candidate"))){
+                        if(r.has("rehearsal"))throw new IllegalStateException("unexpected private payload");
+                        return false;
+                    }
+                    return rehearseRolling(id,r.getJSONObject("rehearsal"),selectedRisk,observer,batch,ack,deadline,clock);
                 }
                 public java.util.concurrent.Future<JSONObject> refresh(String key){
                     return restPool.submit(()->{
@@ -713,7 +749,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         status.setText("持续实时内部核验中（不发布） · "+switch(state){
                             case "admitted"->"最近一次行情核验通过";
                             case "observed"->"最近一次独立决策核验结束";
-                            case "candidate"->"候选仅完成内部核验";
+                            case "candidate"->"候选已完成独立校验与本地事务回滚";
                             default->"等待当前行情/风险证据";
                         });
                     });
@@ -1072,7 +1108,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 if(sampler.attempts()!=RestClockLedger.COUNT||restTimingEntries.size()!=RestClockLedger.COUNT){
                                     liveReason="初次持续会话必须具有完整19次独立读取；已阻断";return;
                                 }
-                                RollingOutcome rolling=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries);
+                                RollingOutcome rolling=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries,selectedRisk);
                                 liveReason=rolling.reason;rollingCause=rolling.cause;
                             }else if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);

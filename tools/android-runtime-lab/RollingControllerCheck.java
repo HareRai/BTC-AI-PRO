@@ -108,7 +108,8 @@ public final class RollingControllerCheck {
             return new RollingForegroundController.Step(b.next()+(wrong?1:0),applied==1,applied==0?List.of("period:1m"):List.of());
         }
         public boolean prepare(long deadline){if(applied!=1)throw new AssertionError("stale prepare");prepares++;return true;}
-        public boolean finalizeDecision(long deadline){
+        public boolean finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt receipt,long deadline){
+            if(!current(receipt))throw new AssertionError("stale rollback watermark");
             finalizes++;
             if(wrongCurrent&&finalizes==1)roll.append(1,wall(),elapsed(),"racing raw frame");
             return true;
@@ -118,6 +119,16 @@ public final class RollingControllerCheck {
     }
     public static void main(String[] args)throws Exception{
         budgets();
+        TestPort watermark=new TestPort();
+        RollingFrameBuffer.Batch b=watermark.checkpoint();
+        long at=b.wall+10,trade=b.wall-8000,due=b.elapsed+2000;
+        check(RollingDecisionGuard.current(b,b.wall+20,b.elapsed+20,at,trade,due),"rolling private decision fresh native clocks");
+        check(!RollingDecisionGuard.current(b,b.wall+20,b.elapsed+20,b.wall-1,trade,due),"decision predates exact checkpoint");
+        check(!RollingDecisionGuard.current(b,b.wall+20,b.elapsed+20,at,b.wall+11,due),"future market quote");
+        check(!RollingDecisionGuard.current(b,b.wall+2001,b.elapsed+2001,at,trade,due),"private transaction cannot extend handoff");
+        check(!RollingDecisionGuard.current(b,b.wall+20,b.elapsed+20,at,trade,b.elapsed+19),"private transaction must fit original deadline");
+        check(!RollingDecisionGuard.current(b,b.wall+20,b.elapsed+600,at,trade,due),"clock divergence rejects transaction");
+        check(!RollingDecisionGuard.current(b,b.wall+20,b.elapsed+20,at,b.wall-10000,due),"stale quote at transaction");
         TestPort p=new TestPort();new RollingForegroundController<>(p).run();
         check(p.refreshes==1&&p.applied==1&&p.tick>=10,"one async double read while checkpoints continue");
         check(p.prepares==1&&p.finalizes==1&&p.displays.contains("candidate"),"one nonpublishing two-stage evaluation per minute");

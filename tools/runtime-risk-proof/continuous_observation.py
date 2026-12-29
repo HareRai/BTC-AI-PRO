@@ -315,9 +315,9 @@ class ContinuousObservation:
     def finalize_private(self, observed_wall):
         """Rebuild/validate the original decision on fresh ordered raw evidence.
 
-        Not a publisher. Return only a bounded rehearsal status, deliberately
-        discard any ticket until the trusted native transaction is connected.
-        No intermediate or final candidate fields reach JS or the user.
+        Not a publisher. A positive result carries only a private, one-use
+        rollback payload to the trusted native transaction; never to the DOM.
+        No intermediate candidate or denied result carries any ticket.
         """
         prior, self.prepared = self.prepared, None
         if (prior is None or not self._current(observed_wall) or
@@ -343,7 +343,17 @@ class ContinuousObservation:
                 state = result.get("state")
                 if state not in labels:
                     return self.receipt("second analysis invalid")
+                candidate = state == "候选通过二次独立校验"
+                if not candidate:
+                    return self.receipt("private second decision: " + state, independent_candidate=False)
+                # Same exact bounded private contract as the original
+                # two-recording rollback proof. No publication or storage I/O.
+                private = {k: result[k] for k in ("ticket", "limits", "quote", "at")}
+                if (not all(isinstance(private[k], dict) for k in ("ticket", "limits", "quote"))
+                        or type(private["at"]) is not int or private["at"] != observed_wall
+                        or len(json.dumps(private, ensure_ascii=False, allow_nan=False, default=str)) > 120000):
+                    return self.fail("invalid private rollback payload")
                 return self.receipt("private second decision: " + state,
-                                    independent_candidate=state == "候选通过二次独立校验")
+                                    independent_candidate=True, rehearsal=private)
         except (ValueError, TypeError, KeyError, ArithmeticError, AttributeError):
             return self.receipt("second analysis failed")

@@ -76,16 +76,30 @@ test("explicit publication=true never passes",()=>{
   worker.emit({id:17,serial:2,stage:"rolling-batch",ready:true,publish:true,accepted:true,next_frame:1,needs:[]});
   assert.equal(worker.terminated,true);
 });
-test("actual worker candidate fields not transmitted to native or rendered",()=>{
+test("positive private rollback payload is one-use and never rendered",()=>{
   const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_prepare");
   worker.emit({id:17,serial:2,stage:"rolling-prepared",ready:false,publish:false,prepared:true});
   assert.equal(JSON.parse(h.w.takeRollingReceipt(17,2)).prepared,true);
   h.w.rollingAction(17,3,"rolling_finalize");
-  worker.emit({id:17,serial:3,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:true,plan:{price:"secret"}});
+  const rehearsal={ticket:{price:"secret"},quote:{symbol:"BTC-USDT"},limits:{max_active:2},at:1766649602000};
+  worker.emit({id:17,serial:3,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:true,rehearsal,plan:{price:"secret"}});
   const r=JSON.parse(h.w.takeRollingReceipt(17,3));
   assert.equal(r.independent_candidate,true);assert.equal(Object.hasOwn(r,"plan"),false);
+  assert.deepEqual(r.rehearsal,rehearsal);assert.equal(h.w.takeRollingReceipt(17,3),null);
   h.w.rollingDisplay(17,"candidate");assert.match(h.panels["#live-diagnostic"].textContent,/未开放/);
   assert.equal(h.panels["#live-diagnostic"].textContent.includes("secret"),false);
+});
+test("positive candidate requires bounded private payload",()=>{
+  for(const rehearsal of [undefined,{ticket:{},limits:{},quote:{},at:"bad"},{ticket:{text:"x".repeat(120001)},limits:{},quote:{},at:1766649602000}]){
+    const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_finalize");
+    worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:true,rehearsal});
+    assert.equal(worker.terminated,true);assert.equal(JSON.parse(h.w.takeRollingReceipt(17,2)).failed,true);
+  }
+});
+test("negative finalization strips untrusted private fields",()=>{
+  const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_finalize");
+  worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:false,rehearsal:{ticket:{price:"secret"}}});
+  assert.equal(Object.hasOwn(JSON.parse(h.w.takeRollingReceipt(17,2)),"rehearsal"),false);
 });
 test("expired incremental raw capture stops before worker sees it",()=>{
   const h=setup(),worker=h.initial();h.advance(2001);

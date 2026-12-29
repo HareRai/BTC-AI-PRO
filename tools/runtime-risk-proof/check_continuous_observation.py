@@ -123,6 +123,8 @@ def check(check_strategy=False):
     def record(label, value, expected):
         assert value["ready"] is expected and value["publish"] is False, (label, value)
         assert not set(value) & {"ticket", "side", "plan", "price", "quantity", "stop"}
+        if value.get("independent_candidate") is not True:
+            assert "rehearsal" not in value
         results.append(dict(case=label, ready=expected, reason=value["reason"]))
         return value
 
@@ -259,6 +261,25 @@ def check(check_strategy=False):
         assert v["independent_candidate"] is False and "无合格候选或风控拒绝" in v["reason"]
         v = record("second success receipt cannot replay", s.finalize_private(BASE+91000), False)
         assert "independent_candidate" not in v
+
+        # Explicit protocol fixture, NOT an original strategy signal or a
+        # public market result. Original engine positive paths are separately
+        # tested by the two-phase fixture suite.
+        import two_phase_eval
+        s = private_start()
+        step(s, "synthetic transport fixture for positive rollback handoff", 91000, True)
+        synthetic = dict(state="候选通过二次独立校验", publish=False,
+                         ticket={"fixture": "synthetic"}, limits={"max_active": 2},
+                         quote={"symbol": SYMBOL}, at=BASE+91000)
+        prior_decision = two_phase_eval.decision_on_fresh_observation
+        try:
+            two_phase_eval.decision_on_fresh_observation = lambda *_: synthetic
+            v = record("bounded positive private rollback envelope", s.finalize_private(BASE+91000), False)
+        finally:
+            two_phase_eval.decision_on_fresh_observation = prior_decision
+        assert v["independent_candidate"] is True and v["rehearsal"] == {
+            k: synthetic[k] for k in ("ticket", "limits", "quote", "at")}
+        assert "rehearsal" not in s.finalize_private(BASE+91000)
 
         s = private_start()
         step(s, "empty checkpoint still within original quote age", 91000, True, frames=[])

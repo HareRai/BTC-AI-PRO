@@ -23,7 +23,8 @@ function fail(id){
   self.close();
 }
 // Foreground continuation protocol. The worker never publishes a strategy;
-// it returns only bounded state and fixed public refresh names.
+// only an exact serial-native finalization can return a private rollback
+// payload; all other replies contain bounded state and public refresh names.
 const needsAllowed=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w","risk:contracts","risk:premiumIndex","risk:fundingRate"]);
 async function rolling(id,mode,packet,periods,profile,serial){
   if(mode==="rolling_close"){
@@ -48,7 +49,7 @@ async function rolling(id,mode,packet,periods,profile,serial){
   else {
     const method={rolling_shadow:"shadow",rolling_prepare:"prepare_private",rolling_finalize:"finalize_private"}[mode];
     if(!method)throw Error();
-    code="import json\n_d=json.loads(_rolling_input)\njson.dumps(_roll."+method+"(_d['at']),ensure_ascii=False,allow_nan=False)";
+    code="import json\n_d=json.loads(_rolling_input)\njson.dumps(_roll."+method+"(_d['at']),ensure_ascii=False,allow_nan=False,default=str)";
   }
   py.globals.set("_rolling_input",JSON.stringify({packet,periods,profile,at}));
   let result;
@@ -78,7 +79,16 @@ async function rolling(id,mode,packet,periods,profile,serial){
     }else{
       const passed=result.independent_candidate;
       if(passed!==undefined&&typeof passed!=="boolean")throw Error();
-      self.postMessage({id,...serialReceipt,stage:"rolling-finalized",independent_candidate:passed===true,ready:false,publish:false});
+      let rehearsal;
+      if(passed===true&&serialMode){
+        const v=result.rehearsal;
+        const object=x=>x&&typeof x==="object"&&!Array.isArray(x);
+        if(!object(v)||Object.keys(v).length!==4||!object(v.ticket)||!object(v.limits)||!object(v.quote)||
+          !Number.isSafeInteger(v.at)||v.at!==at||JSON.stringify(v).length>120000)throw Error();
+        rehearsal={ticket:v.ticket,limits:v.limits,quote:v.quote,at:v.at};
+      }
+      self.postMessage({id,...serialReceipt,stage:"rolling-finalized",independent_candidate:passed===true,ready:false,publish:false,
+        ...(rehearsal?{rehearsal}:{})});
     }
   }
   stage="rolling";
