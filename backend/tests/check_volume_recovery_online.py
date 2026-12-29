@@ -171,12 +171,18 @@ try:
     log("natural_fault", evidence=fault)
     recovered = False
     blocked = 0
+    quiet_samples = 0
     marker = None
     until = time.monotonic() + 900
     last_sample = 0.0
     while time.monotonic() < until:
         status = c.status()
         count = status["stats"].get("volume_recovered", 0)
+        if status["asOf"] < fault["current_received"] + 300000:
+            assert status["session"] == fault["session"], "WS dial during incident quarantine"
+            assert status["connection"] != "connected" and not status["valid"]
+            assert count <= baseline
+            quiet_samples += 1
         if count <= baseline:
             assert not status["valid"], "incident admitted without recovery"
             if s.summary()["ready"]:
@@ -198,12 +204,17 @@ try:
             and all(s.stats[k] > family_counts[k] for k in NAMES)
         ):
             assert now() >= fault["current_received"] + 300000
-            assert marker is not None and blocked > 0
+            assert marker is not None and blocked > 0 and quiet_samples > 0
             rows = c.db.read("SELECT body FROM collector WHERE name=?", "volume_fence_v1")
             assert rows == [dict(kind="volume_fence_v1", blocked=False, incidents=[])]
             assert not c.db.disputed_intervals()
             sample("recovered")
-            log("recovery_observed", blocked_samples=blocked, recovery_count=count)
+            log(
+                "recovery_observed",
+                blocked_samples=blocked,
+                quiet_samples=quiet_samples,
+                recovery_count=count,
+            )
             recovered = True
             break
         if time.monotonic() - last_sample >= 30:
@@ -222,7 +233,9 @@ try:
     assert all(c.stats[k] > past[k] for k in ("heartbeat", "trades", *STEPS))
     assert not s.stats["exceptions"] and files() == sha
     sample("recovered_60s")
-    log("complete", session=recovery_session, blocked_samples=blocked)
+    log(
+        "complete", session=recovery_session, blocked_samples=blocked, quiet_samples=quiet_samples
+    )
 except Exception as exc:
     log("failed", error=type(exc).__name__, last_disconnect=c.disconnect_evidence())
     raise

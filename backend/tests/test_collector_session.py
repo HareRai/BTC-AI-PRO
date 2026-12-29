@@ -3,6 +3,7 @@
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -297,9 +298,12 @@ def test_exact_volume_recovery_requires_fresh_pair_and_generation(monkeypatch, f
     c = Collector(MagicMock())
     c.generation = 2
     c.state = "connected"
-    c.record_volume_incident("1m", opening, prior)
-    c.pending.clear()
+    mono = [100.0]
+    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: mono[0]))
     monkeypatch.setattr(collector, "now", lambda: stamp)
+    c.record_volume_incident("1m", opening, prior)
+    mono[0] += 300
+    c.pending.clear()
     monkeypatch.setattr(c.db, "disputed_intervals", lambda: [])
     assert c.status()["state"] == "recovering"
     calls = []
@@ -371,3 +375,134 @@ def test_volume_fence_roundtrip_and_cooldown(monkeypatch):
     finally:
         c.close()
         other.close()
+
+@pytest.mark.parametrize(
+    "mode",
+    ["wall_forward", "wall_backward", "newer_incident", "restored", "long_period", "blocked"],
+)
+def test_volume_quiet_requires_wall_and_monotonic_proof(monkeypatch, mode):
+    opening = 1766649600000
+    prior = opening + 15000
+    clock = [prior]
+    mono = [100.0]
+    monkeypatch.setattr(collector, "now", lambda: clock[0])
+    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: mono[0]))
+    c = Collector(MagicMock())
+    try:
+        if mode == "restored":
+            clock[0] += 120000
+            c.restore_volume_fence(
+                dict(kind="volume_fence_v1", blocked=False, incidents=[["1m", opening, prior]])
+            )
+            assert c.volume_wait_seconds_locked() == 180
+            clock[0] += 180000
+            mono[0] += 180
+            assert c.volume_wait_seconds_locked() == 0
+        elif mode == "long_period":
+            period = "1w"
+            opening = boundary(period, prior)
+            c.record_volume_incident(period, opening, prior)
+            clock[0] += 300000
+            mono[0] += 300
+            assert c.volume_wait_seconds_locked() > 0
+            clock[0] = opening + STEPS[period]
+            assert c.volume_wait_seconds_locked() == 0
+        elif mode == "blocked":
+            c.volume_fence_blocked = True
+            assert c.volume_wait_seconds_locked() == 30
+            mono[0] += 1000000
+            clock[0] += 1000000000
+            assert c.volume_wait_seconds_locked() == 30
+        else:
+            c.record_volume_incident("1m", opening, prior)
+            assert c.volume_wait_seconds_locked() == 300
+            if mode == "wall_forward":
+                clock[0] += 600000
+                mono[0] += 299.5
+                assert c.volume_wait_seconds_locked() == 0.5
+                mono[0] += 0.5
+                assert c.volume_wait_seconds_locked() == 0
+            elif mode == "wall_backward":
+                mono[0] += 300
+                clock[0] += 299000
+                assert c.volume_wait_seconds_locked() == 1
+                clock[0] += 1000
+                assert c.volume_wait_seconds_locked() == 0
+            else:
+                clock[0] += 1000
+                mono[0] += 1
+                c.record_volume_incident("1m", opening, prior + 1000)
+                assert c.volume_wait_seconds_locked() == 300
+                c.record_volume_incident("1m", opening, prior)
+                assert c.volume_wait_seconds_locked() == 300
+                clock[0] += 300000
+                mono[0] += 300
+                assert c.volume_wait_seconds_locked() == 0
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_socket_dial_is_suppressed_during_persisted_quarantine(monkeypatch, blocked):
+    opening = 1766649600000
+    prior = opening + 15000
+    mono = [100.0]
+    clock = [prior]
+    monkeypatch.setattr(collector, "now", lambda: clock[0])
+    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: mono[0]))
+    c = Collector(MagicMock())
+    dial = MagicMock()
+    monkeypatch.setattr(collector, "connect", dial)
+    c.restore_volume_fence(
+        dict(kind="volume_fence_v1", blocked=blocked, incidents=[["1m", opening, prior]])
+    )
+    waits = []
+
+    def wait(seconds):
+        waits.append(seconds)
+        assert c.state == "reconnecting"
+        assert c.generation == 0
+        assert not dial.called
+        if blocked or len(waits) == 10:
+            c.stop.set()
+        clock[0] += round(seconds * 1000)
+        mono[0] += seconds
+
+    monkeypatch.setattr(c.stop, "wait", wait)
+    try:
+        c.socket_loop()
+        assert waits == [30.0] * (1 if blocked else 10)
+        assert not dial.called
+        assert c.volume_fence == {("1m", opening): prior}
+    finally:
+        c.close()
+
+
+def test_quarantine_can_dial_once_at_exact_deadline_without_clearing_fence(monkeypatch):
+    opening = 1766649600000
+    prior = opening + 15000
+    clock = [prior]
+    mono = [100.0]
+    monkeypatch.setattr(collector, "now", lambda: clock[0])
+    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: mono[0]))
+    c = Collector(MagicMock())
+    c.record_volume_incident("1m", opening, prior)
+    calls = []
+
+    def wait(seconds):
+        clock[0] += round(seconds * 1000)
+        mono[0] += seconds
+
+    def dial(*args, **kwargs):
+        calls.append((clock[0], mono[0]))
+        assert c.volume_fence == {("1m", opening): prior}
+        c.stop.set()
+        raise TimeoutError("synthetic dial")
+
+    monkeypatch.setattr(c.stop, "wait", wait)
+    monkeypatch.setattr(collector, "connect", dial)
+    try:
+        c.socket_loop()
+        assert calls == [(prior + 300000, 400.0)]
+    finally:
+        c.close()

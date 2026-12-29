@@ -108,6 +108,7 @@ class Collector:
         # This fence is separate from the socket generation and survives it.
         self.volume_fence: dict[tuple[str, int], int] = {}
         self.volume_fence_blocked = False
+        self.volume_quiet_until = 0.0
         self.error: dict[str, str] = {}
         self.limited = 0
         self.handle = None
@@ -255,7 +256,7 @@ class Collector:
                     self.forming[i] = row
                     self.stats[i] += 1
 
-    def record_volume_incident(self, period, opening, receipt):
+    def record_volume_incident(self, period, opening, receipt, *, restored=False):
         # Called under cache_lock (or during startup, before workers exist).
         if (
             type(period) is not str
@@ -273,7 +274,14 @@ class Collector:
         if key not in self.volume_fence and len(self.volume_fence) >= 16:
             self.volume_fence_blocked = True
             return
-        self.volume_fence[key] = max(receipt, self.volume_fence.get(key, 0))
+        if receipt > self.volume_fence.get(key, 0):
+            self.volume_fence[key] = receipt
+            # For a new fault use the local monotonic clock as well as wall
+            # time. A forward wall-clock adjustment must not shorten quiet.
+            remaining = max(0.0, min(300.0, (receipt + 300000 - now()) / 1000))
+            if not restored:
+                remaining = 300.0
+            self.volume_quiet_until = max(self.volume_quiet_until, time.monotonic() + remaining)
 
     def restore_volume_fence(self, row):
         if (
@@ -292,10 +300,39 @@ class Collector:
                 self.volume_fence_blocked = True
                 return
             before = len(self.volume_fence)
-            self.record_volume_incident(*incident)
+            self.record_volume_incident(*incident, restored=True)
             if len(self.volume_fence) != before + 1:
                 self.volume_fence_blocked = True
                 return
+
+    def volume_wait_seconds_locked(self):
+        # cache_lock is held by the caller. Do not dial while any affected
+        # bar is still forming or the existing incident cooldown is active.
+        # A malformed/unpersistable fence cannot authorize a new WS session.
+        if self.volume_fence_blocked:
+            return 30.0
+        if not self.volume_fence:
+            return 0.0
+        deadline = max(
+            max(receipt + 300000, opening + STEPS[period])
+            for (period, opening), receipt in self.volume_fence.items()
+        )
+        return max(0.0, (deadline - now()) / 1000, self.volume_quiet_until - time.monotonic())
+
+    def wait_for_volume_quiet(self):
+        while not self.stop.is_set():
+            with self.cache_lock:
+                remaining = self.volume_wait_seconds_locked()
+                if remaining <= 0:
+                    return True
+                if self.state != "reconnecting":
+                    self.state = "reconnecting"
+                    self.pending = set(STEPS)
+                    self.changed.set()
+            # No WS connect or HTTP I/O during this wait. The separate
+            # serial scheduler may still maintain independently dated history.
+            self.stop.wait(min(30.0, remaining))
+        return False
 
     def persist_volume_fence(self):
         # Rare fault/clear only; serialize database state with the generation
@@ -321,6 +358,9 @@ class Collector:
         # One bounded coordinate per scheduler turn; no extra application-level
         # retries beyond the existing paced Market client. No suspect OHLCV
         # or previous-generation evidence is reused.
+        with self.cache_lock:
+            if self.volume_wait_seconds_locked() > 0:
+                return False
         if now() < max(prior + 300000, opening + STEPS[i]):
             return False
         params = dict(startTime=opening, endTime=opening + STEPS[i] - 1, limit=1)
@@ -412,6 +452,11 @@ class Collector:
     def socket_loop(self):
         failures = 0
         while not self.stop.is_set():
+            # Close the rejected generation completely before waiting. The
+            # previous implementation immediately redialed, accumulating
+            # fresh bad coordinates throughout the five-minute quarantine.
+            if not self.wait_for_volume_quiet():
+                break
             stage = "dial"
             recorded = False
             try:
@@ -642,13 +687,16 @@ class Collector:
                 with self.cache_lock:
                     volume_fence = dict(self.volume_fence)
                     volume_fence_blocked = self.volume_fence_blocked
+                    volume_quiet = self.state != "connected" and bool(
+                        volume_fence or volume_fence_blocked
+                    )
                 needed = [
                     i
                     for i in STEPS
                     if self.retry.get(i, 0) <= at
                     and (
                         self.latest.get(i) != boundary(i, now())
-                        or self.age(i) > 25000
+                        or (not volume_quiet and self.age(i) > 25000)
                         or (
                             i in self.pending
                             and self.state == "connected"
