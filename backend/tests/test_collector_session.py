@@ -376,6 +376,7 @@ def test_volume_fence_roundtrip_and_cooldown(monkeypatch):
         c.close()
         other.close()
 
+
 @pytest.mark.parametrize(
     "mode",
     ["wall_forward", "wall_backward", "newer_incident", "restored", "long_period", "blocked"],

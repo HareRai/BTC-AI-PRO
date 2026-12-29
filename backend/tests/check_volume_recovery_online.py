@@ -233,9 +233,7 @@ try:
     assert all(c.stats[k] > past[k] for k in ("heartbeat", "trades", *STEPS))
     assert not s.stats["exceptions"] and files() == sha
     sample("recovered_60s")
-    log(
-        "complete", session=recovery_session, blocked_samples=blocked, quiet_samples=quiet_samples
-    )
+    log("complete", session=recovery_session, blocked_samples=blocked, quiet_samples=quiet_samples)
 except Exception as exc:
     log("failed", error=type(exc).__name__, last_disconnect=c.disconnect_evidence())
     raise
