@@ -557,3 +557,30 @@ test("explicit independent history entry is REST-only and fails closed without a
   assert.match(py,/found = \[\] if gate else detect\(view, STRATEGY, trace\)/);
 });
 
+
+test("rolling automatic recovery is foreground-only, bounded and starts from new public evidence",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"),socket=read(base+"PublicObservationSocket.java"),
+    policy=read(base+"RollingReconnectPolicy.java");
+  assert.match(socket,/if\(!closed&&rolling!=null&&rolling.active\(\)&&retryable&&timingFailure\(\)==null\)wireEnded=true/);
+  assert.match(socket,/!\(t instanceof javax.net.ssl.SSLException\)&&!\(t instanceof java.net.ProtocolException\)/);
+  assert.match(pane,/if\(rollingMode&&timing!=null\)rollingCause=RollingReconnectPolicy.Cause.TERMINAL/);
+  assert.match(pane,/rollingQuietUntil=now\+ClosedPairPolicy.LIVE_BUDGET_MS/);
+  assert.match(pane,/now < rollingQuietUntil/);
+  assert.match(policy,/MAX_RETRIES=3/);
+  assert.match(policy,/QUIET_MS=300000L/);
+  const start=pane.indexOf("private boolean armRollingRecovery("),end=pane.indexOf("private void armRecovery(",start);
+  assert.ok(start>=0&&end>start);
+  const retry=pane.slice(start,end);
+  assert.match(retry,/pendingRollingRecovery!=plan/);
+  assert.match(retry,/id==generation&&run==job&&ready&&web!=null&&getWindowVisibility\(\)==VISIBLE&&\s*isAttachedToWindow\(\)&&selectedRisk.equals\(riskDraft\)&&!riskDraft.isEmpty\(\)&&lastAcquisitionStart\(\)==expectedStart/);
+  assert.match(retry,/plan.take\(at,active,rateWait\(at\),Math.max\(rollingWait\(at\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(at\)\)\)/);
+  assert.match(retry,/cancelPendingRollingRecovery\(\);rollingRunning=false;enable\(ready\)/);
+  assert.match(retry,/if\(!retry\)\{[^\n]*return;\}/);
+  assert.match(retry,/rollingRetries=plan.attempt;[\s\S]*?poll\(true,null,false,true\)/);
+  assert.doesNotMatch(retry,/startRollingPane|continueRolling|\.readOne\(|\.readCandles\(|rehearseAfterIndependentValidation|new PublicObservationSocket/);
+  for(const prefix of ["onDetachedFromWindow()","onWindowVisibilityChanged(int visibility)","setRiskDraft(String value)"]){
+    const i=pane.indexOf(prefix);
+    assert.ok(i>=0);assert.match(pane.slice(i,i+800),/cancelPendingRollingRecovery\(\)/);
+  }
+});

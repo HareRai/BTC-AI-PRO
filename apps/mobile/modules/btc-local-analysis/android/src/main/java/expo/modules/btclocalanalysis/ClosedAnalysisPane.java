@@ -53,6 +53,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private static final AtomicBoolean OWNER = new AtomicBoolean(false);
     private static long lastStart = -60000;
     private static long rateLimitedUntil;
+    private static long rollingQuietUntil;
     private static boolean cooldownLoaded;
     private static int bootCount(Context context){
         try{return Settings.Global.getInt(context.getContentResolver(),Settings.Global.BOOT_COUNT,-1);}
@@ -88,16 +89,24 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
     private static synchronized long rateWait(long now) { return Math.max(0L,rateLimitedUntil-now); }
     private static synchronized boolean claim(long now) {
-        if (now < rateLimitedUntil || now - lastStart < 60000 || !OWNER.compareAndSet(false,true)) return false;
+        if (now < rateLimitedUntil || now < rollingQuietUntil || now - lastStart < 60000 || !OWNER.compareAndSet(false,true)) return false;
         lastStart=now;return true;
     }
     private static synchronized void markAcquisitionStart(long now) { lastStart=now; }
     private static synchronized long lastAcquisitionStart(){return lastStart;}
+    private static synchronized void markRollingEnd(long now){
+        // Stop/restart must not reset the rolling sliding 95s HTTP budget.
+        markAcquisitionStart(now);rollingQuietUntil=now+ClosedPairPolicy.LIVE_BUDGET_MS;
+    }
+    private static synchronized long rollingWait(long now){return Math.max(0L,rollingQuietUntil-now);}
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
     private final Button refresh, liveRefresh, storageCheck, bracketRefresh, rollingRefresh;
     private boolean rollingRunning; // UI-thread only
+    private int rollingRetries;
+    private RollingReconnectPolicy.Plan pendingRollingRecovery;
     private volatile PublicObservationSocket liveSocket;
     private String riskDraft="";
     // UI-thread only, never serialized or carried into a new acquisition.
@@ -138,9 +147,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
         rollingRefresh.setEnabled(false);
         rollingRefresh.setOnClickListener(v->{
             if(rollingRunning){
-                rollingRunning=false;generation++;closeLive();send("window.cancelClosedFeed?.()");
+                rollingRunning=false;cancelPendingRollingRecovery();generation++;closeLive();send("window.cancelClosedFeed?.()");
                 enable(ready);status.setText("持续会话已停止；所有实时结果失效，不发布策略。");
-            }else if(!riskDraft.isEmpty())poll(true,null,false,true);
+            }else if(!riskDraft.isEmpty()){rollingRetries=0;poll(true,null,false,true);}
         });
         bracketRefresh=new Button(context);
         bracketRefresh.setText("完整时钟证据核验（不发布）");
@@ -222,7 +231,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
-        rollingRunning=false;generation++;cancelPendingRecovery();cancelClockProbe();closeLive();riskDraft="";ready=false;enable(false);
+        rollingRunning=false;cancelPendingRollingRecovery();generation++;cancelPendingRecovery();cancelClockProbe();closeLive();riskDraft="";ready=false;enable(false);
         // shutdown (not shutdownNow): a claimed job which has not started yet
         // must still run its finally and release the process-wide owner.
         if(executor!=null){executor.shutdown();executor=null;}
@@ -234,7 +243,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if(visibility!=VISIBLE) {
-            rollingRunning=false;generation++;cancelPendingRecovery();cancelClockProbe();closeLive();riskDraft="";
+            rollingRunning=false;cancelPendingRollingRecovery();generation++;cancelPendingRecovery();cancelClockProbe();closeLive();riskDraft="";
             send("window.cancelClosedFeed?.()");
             if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(false);
             if(status!=null)status.setText("页面不可见，已清除分析结果。");
@@ -244,7 +253,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         // In-memory only. Empty string means no explicit reference profile.
         if(value==null||value.length()>4096)value="";
         if(!riskDraft.equals(value)){
-            riskDraft=value;rollingRunning=false;generation++;cancelPendingRecovery();cancelClockProbe();closeLive();
+            riskDraft=value;rollingRunning=false;cancelPendingRollingRecovery();generation++;cancelPendingRecovery();cancelClockProbe();closeLive();
             send("window.cancelClosedFeed?.()");
             if(refresh!=null&&liveRefresh!=null&&storageCheck!=null)enable(ready);
         }
@@ -620,6 +629,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             }
             Thread.sleep(30L);
         }
+        if(observer.networkEnded()&&id==generation)throw new RollingWireEnded();
         throw new IllegalStateException("rolling receipt expired");
     }
     private static String encodeRolling(RollingFrameBuffer.Batch b,JSONObject update)throws org.json.JSONException{
@@ -634,14 +644,21 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(bytes.length>12*1024*1024)throw new IllegalArgumentException("持续证据过大");
         return Base64.encodeToString(bytes,Base64.NO_WRAP);
     }
-    private String continueRolling(int id,int run,ClosedPairPolicy.Clock clock,long start,PublicObservationSocket observer,
+    private static final class RollingWireEnded extends Exception {}
+    private static final class RollingOutcome{
+        final String reason;
+        final RollingReconnectPolicy.Cause cause;
+        RollingOutcome(String reason,RollingReconnectPolicy.Cause cause){this.reason=reason;this.cause=cause;}
+        static RollingOutcome terminal(String reason){return new RollingOutcome(reason,RollingReconnectPolicy.Cause.TERMINAL);}
+    }
+    private RollingOutcome continueRolling(int id,int run,ClosedPairPolicy.Clock clock,long start,PublicObservationSocket observer,
             LiveFrameBuffer.Snapshot snapshot,String initialEncoded,java.util.List<RestClockLedger.Entry> initial)throws Exception{
         long until=Math.min(start+ClosedPairPolicy.LIVE_BUDGET_MS,snapshot.elapsed+15000L);
         JSONObject first=rollingRequest(id,run,1,"rolling_start",initialEncoded,until,observer);
         if(!Boolean.TRUE.equals(first.opt("accepted"))||!Boolean.FALSE.equals(first.opt("ready"))||
             receiptInteger(first,"next_frame")!=snapshot.frames.size()||
             !observer.continueAfterVerifiedInitial(snapshot,start+ClosedPairPolicy.LIVE_BUDGET_MS))
-            return "原95秒首次核验或原生前缀交接未通过";
+            return RollingOutcome.terminal("原95秒首次核验或原生前缀交接未通过");
         final long session=snapshot.session;
         java.util.function.BooleanSupplier active=()->id==generation&&observer.currentSession()==session&&observer.readyForReads();
         RollingPublicReader reader=new RollingPublicReader(clock,snapshot.startWall,snapshot.startElapsed,initial,active);
@@ -703,11 +720,17 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 }
             });
             controller.run();
-            return "连接中断或前台会话已停止";
+            return new RollingOutcome("连接中断或前台会话已停止",observer.networkEnded()
+                ?RollingReconnectPolicy.Cause.WIRE_ENDED:RollingReconnectPolicy.Cause.TERMINAL);
         }catch(java.util.concurrent.ExecutionException e){
-            if(e.getCause() instanceof ClosedPairPolicy.Failure failure)return failure.reason.label;
-            return "持续独立读取失败";
-        }catch(IllegalStateException e){return "当前回执或独立策略核验未通过";}
+            if(e.getCause() instanceof ClosedPairPolicy.Failure failure)return new RollingOutcome(failure.reason.label,
+                RollingReconnectPolicy.cause(failure.reason,observer.networkEnded()));
+            return RollingOutcome.terminal("持续独立读取失败");
+        }catch(RollingWireEnded e){
+            return new RollingOutcome("连接中断或前台会话已停止",RollingReconnectPolicy.Cause.WIRE_ENDED);
+        }catch(IllegalStateException e){
+            return RollingOutcome.terminal("当前回执或独立策略核验未通过");
+        }
         finally{
             // No other task may obtain the process owner while an old HTTP
             // request is still executing. Interrupt, then join the sole reader.
@@ -725,6 +748,34 @@ public final class ClosedAnalysisPane extends LinearLayout {
             }
             if(interrupted)Thread.currentThread().interrupt();
         }
+    }
+    private void cancelPendingRollingRecovery(){
+        if(pendingRollingRecovery!=null){pendingRollingRecovery.cancel();pendingRollingRecovery=null;}
+    }
+    private boolean armRollingRecovery(int id,int run,String selectedRisk,String reason,
+                                       RollingReconnectPolicy.Cause cause,long expectedStart){
+        long now=SystemClock.elapsedRealtime();
+        if(!rollingRunning||id!=generation||run!=job||!ready||web==null||getWindowVisibility()!=VISIBLE||
+            !isAttachedToWindow()||!selectedRisk.equals(riskDraft)||riskDraft.isEmpty()||lastAcquisitionStart()!=expectedStart)return false;
+        RollingReconnectPolicy.Plan plan=RollingReconnectPolicy.plan(cause,rollingRetries,now,rateWait(now),
+            Math.max(rollingWait(now),ClosedPairPolicy.PUBLIC_QUOTA.remaining(now)));
+        if(plan==null)return false;
+        pendingRollingRecovery=plan;enable(false);
+        status.setText("实时结果已失效；"+reason+"。等待安全冷却后重新独立核验（"+plan.attempt+"/3），可停止，不发布策略。");
+        ui.postDelayed(()->{
+            if(pendingRollingRecovery!=plan)return;
+            long at=SystemClock.elapsedRealtime();
+            boolean active=rollingRunning&&id==generation&&run==job&&ready&&web!=null&&getWindowVisibility()==VISIBLE&&
+                isAttachedToWindow()&&selectedRisk.equals(riskDraft)&&!riskDraft.isEmpty()&&lastAcquisitionStart()==expectedStart;
+            boolean retry=plan.take(at,active,rateWait(at),Math.max(rollingWait(at),ClosedPairPolicy.PUBLIC_QUOTA.remaining(at)));
+            cancelPendingRollingRecovery();rollingRunning=false;enable(ready);
+            if(!retry){if(active)status.setText("自动重新核验未启动；冷却、限额或等待状态不满足，不发布策略。");return;}
+            rollingRetries=plan.attempt;
+            // Normal initial flow: new socket/Worker/REST evidence; no carried
+            // market data, candidate, rollback result or receipt.
+            poll(true,null,false,true);
+        },Math.max(0L,plan.notBefore-now));
+        return true;
     }
     private void armRecovery(int id,int run,LiveRecoveryWindow plan,long expectedStart){
         pendingRecovery=plan;
@@ -760,8 +811,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
             status.setText("行情额度冷却中，至少再等待 "+(quotaWait/1000L+(quotaWait%1000L==0?0:1))+" 秒；未发请求。"+(previous!=null?" 上次："+previous.firstFailure+previous.firstDiagnostic():""));return;
         }
         if(!claim(clickedAt)){
-            long wait=rateWait(clickedAt);
-            status.setText((wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":"已有读取任务或尚未达到60秒间隔。")+(previous!=null?" 上次："+previous.firstFailure+previous.firstDiagnostic():""));
+            long wait=rateWait(clickedAt),rollingQuiet=rollingWait(clickedAt);
+            status.setText((wait>0?"行情接口限流冷却中，至少再等待 "+(wait/1000L+(wait%1000L==0?0:1))+" 秒；未发请求。":rollingQuiet>0?"持续读取结束后的安全额度冷却中；至少再等待 "+((rollingQuiet+999)/1000)+" 秒。":"已有读取任务或尚未达到60秒间隔。")+(previous!=null?" 上次："+previous.firstFailure+previous.firstDiagnostic():""));
             return;
         }
         final int id=generation, run=++job;
@@ -792,6 +843,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 long captureStartWall=-1,captureStartElapsed=-1;
                 java.util.ArrayList<RestClockLedger.Entry> restTimingEntries=new java.util.ArrayList<>();
                 String rehearsalState=null;
+                RollingReconnectPolicy.Cause rollingCause=RollingReconnectPolicy.Cause.TERMINAL;
                 String liveReason="实时连接或证据未就绪";
                 String stage="初始前检（未读 REST）";
                 ClosedPairPolicy sampler=null;
@@ -1020,7 +1072,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 if(sampler.attempts()!=RestClockLedger.COUNT||restTimingEntries.size()!=RestClockLedger.COUNT){
                                     liveReason="初次持续会话必须具有完整19次独立读取；已阻断";return;
                                 }
-                                liveReason=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries);
+                                RollingOutcome rolling=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries);
+                                liveReason=rolling.reason;rollingCause=rolling.cause;
                             }else if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
                             }
@@ -1033,11 +1086,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     if(observer!=null){
                         observer.close();
                         String timing=observer.timingFailure();
+                        if(rollingMode&&timing!=null)rollingCause=RollingReconnectPolicy.Cause.TERMINAL;
                         // Preserve more-specific REST rate limits, quotas and
                         // other actual failures rather than overwrite them.
                         if(timing!=null&&((rollingMode&&"连接中断或前台会话已停止".equals(liveReason))||LiveRecoveryWindow.shouldPreferTransportFailure(liveReason,
                             livePacket!=null,publicRiskFailure))){
-                            liveReason=timing;volumeCause=observer.volumeRegression();
+                            liveReason=timing;volumeCause=observer.volumeRegression();rollingCause=RollingReconnectPolicy.Cause.TERMINAL;
                         }
                     }
                     final FormingVolumeStop.Regression regression=observer==null?null:observer.volumeRegressionReceipt();
@@ -1050,11 +1104,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     }
                     // Preserve the 60-second acquisition spacing after the
                     // *last* continuous read, including cancellation/failure.
-                    if(rollingMode)markAcquisitionStart(SystemClock.elapsedRealtime());
+                    if(rollingMode)markRollingEnd(SystemClock.elapsedRealtime());
                     final long expectedStart=lastAcquisitionStart();
                     OWNER.set(false);
                     final boolean finished=complete;
                     final String captured=livePacket,reason=liveReason,held=rehearsalState;
+                    final RollingReconnectPolicy.Cause retryCause=rollingCause;
                     final long anchorWall=captureWall,anchorElapsed=captureElapsed;
                     final long at=bracketMode&&captureWall>0L?captureWall:System.currentTimeMillis();
                     final String finalStage=stage;final int attempts=sampler==null?0:sampler.attempts();
@@ -1072,8 +1127,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         if(id!=generation||run!=job||web==null)return;
                         if(bracketReader!=null&&bracketProbe==bracketReader)bracketProbe=null;
                         if(rollingMode){
-                            rollingRunning=false;
                             send("window.endRollingRun?.("+run+")");
+                            if(armRollingRecovery(id,run,selectedRisk,reason,retryCause,expectedStart))return;
+                            rollingRunning=false;
                             status.setText("持续会话已结束；"+reason+"。所有实时结果失效，不发布策略。");
                             enable(ready);return;
                         }

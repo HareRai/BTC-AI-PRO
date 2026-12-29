@@ -47,6 +47,7 @@ final class PublicObservationSocket implements AutoCloseable {
     private volatile long session;
     private long clockStartWall,clockStartElapsed;
     private volatile boolean opened,closed;
+    private boolean wireEnded; // only explicit remote transport failure after exact rolling activation
     private LiveReadGate preReadGate;
     private final FormingVolumeStop formingVolumeStop=new FormingVolumeStop();
     private int frameNumber;
@@ -78,15 +79,26 @@ final class PublicObservationSocket implements AutoCloseable {
             @Override public void onMessage(WebSocket ws,ByteString bytes){
                 try{record(ws,decode(bytes));}catch(IOException | RuntimeException e){close();}
             }
-            @Override public void onFailure(WebSocket ws,Throwable t,Response r){close();}
-            @Override public void onClosing(WebSocket ws,int code,String reason){close();}
-            @Override public void onClosed(WebSocket ws,int code,String reason){close();}
+            @Override public void onFailure(WebSocket ws,Throwable t,Response r){
+                transportEnded(r==null&&t instanceof IOException&&
+                    !(t instanceof javax.net.ssl.SSLException)&&!(t instanceof java.net.ProtocolException));
+            }
+            @Override public void onClosing(WebSocket ws,int code,String reason){transportEnded(retryableClose(code));}
+            @Override public void onClosed(WebSocket ws,int code,String reason){transportEnded(retryableClose(code));}
         });
         // Bound the entire attempt including connection setup, not just WS time.
         initialTimeout=timer.schedule(this::close,
             Math.max(0L,initialDeadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
         // Callers wait for currentSession() rather than inventing an opened session.
     }
+    private static boolean retryableClose(int code){return code==1000||code==1001||code==1012||code==1013;}
+    private synchronized void transportEnded(boolean retryable){
+        // Cancellation, watchdog, malformed data, clock/volume faults and
+        // TLS/protocol/HTTP rejection never turn into an automatic retry.
+        if(!closed&&rolling!=null&&rolling.active()&&retryable&&timingFailure()==null)wireEnded=true;
+        close();
+    }
+    synchronized boolean networkEnded(){return wireEnded;}
     long currentSession(){return opened&&!closed?session:0;}
     boolean isClosed(){return closed;}
     // The actual onOpen coordinates for this still-active session, never a
@@ -168,7 +180,7 @@ final class PublicObservationSocket implements AutoCloseable {
         if(value==null)close();
         return value;
     }
-    /** Future rolling-controller handoff, not invoked by the current preview.
+    /** Foreground rolling-controller handoff.
      * Caller must have independently completed the strict initial worker replay.
      * All subsequent frames are retained from the exact original prefix.
      */
