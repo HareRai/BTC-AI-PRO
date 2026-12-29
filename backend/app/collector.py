@@ -179,6 +179,17 @@ class Collector:
                     self.forming[i] = row
                     self.stats[i] += 1
 
+    def invalidate_socket(self):
+        with self.cache_lock:
+            self.state = "reconnecting"
+            self.pending = set(STEPS)
+            # Keep the timestamp waterline for late REST responses, but the
+            # last WS quote is no longer evidence from a connected session.
+            price = self.cache.get("price")
+            if price and price.get("source") == "BingX WS":
+                self.cache["price"] = {**price, "cached": True}
+            self.changed.set()
+
     def socket_loop(self):
         failures = 0
         while not self.stop.is_set():
@@ -216,19 +227,13 @@ class Collector:
                     finally:
                         # Invalidate before the transport context performs its
                         # potentially blocking close handshake.
-                        with self.cache_lock:
-                            self.state = "reconnecting"
-                            self.pending = set(STEPS)
-                            self.changed.set()
+                        self.invalidate_socket()
             except Exception as exc:
                 if self.stop.is_set():
                     break
                 self.stats["disconnects"] += 1
-                with self.cache_lock:
-                    self.pending = set(STEPS)
-                    self.state = "reconnecting"
-                    self.ws = None
-                    self.changed.set()
+                self.invalidate_socket()
+                self.ws = None
                 try:
                     self.db.event("disconnect", dict(reason=type(exc).__name__))
                 except Exception:

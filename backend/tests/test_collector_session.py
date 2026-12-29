@@ -64,7 +64,7 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         return bad[fault]
 
     def exit_transport(*_):
-        closing.append((c.status()["valid"], c.state, set(c.pending)))
+        closing.append((c.status()["valid"], c.state, set(c.pending), c.item("price")["state"]))
         return False
 
     ws.recv.side_effect = recv
@@ -73,10 +73,22 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         c.socket_loop()
         assert fault_delivered
         assert after_fault == []
-        assert closing == [(False, "reconnecting", set(STEPS))]
+        assert closing == [(False, "reconnecting", set(STEPS), "stale")]
         assert c.state == "reconnecting"
         assert c.stats["disconnects"] == 1
         assert c.stats["invalid"] == (0 if fault == "disconnect" else 1)
+        # Even a quick reconnection with new bar evidence cannot reuse the
+        # previous session's otherwise fresh trade as its live price.
+        c.generation += 1
+        c.state = "connected"
+        c.pending.clear()
+        c.last_ping = stamp
+        assert not c.status()["valid"]
+        c.publish("price", dict(symbol=SYMBOL, price="8", time=stamp - 1), stamp - 1, "REST")
+        assert c.item("price")["state"] == "stale"
+        assert c.item("price")["time"] == stamp
+        c.publish("price", dict(symbol=SYMBOL, price="10", time=stamp), stamp, "WS")
+        assert c.status()["valid"] is True
     finally:
         c.close()
 

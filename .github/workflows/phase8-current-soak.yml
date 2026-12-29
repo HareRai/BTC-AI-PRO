@@ -1,0 +1,57 @@
+name: Phase 8 exact candidate isolated public market soak
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths: ['.github/workflows/phase8-current-soak.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase8-current-public-soak
+  cancel-in-progress: false
+jobs:
+  soak:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 145
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AI_ENABLED: '0'
+      AI_PROVIDER: local
+      AI_DAILY_BUDGET: '0'
+      AI_MONTHLY_BUDGET: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt && python -m pip check
+      - name: Exact candidate, 120 minutes of continuous public data plus real disconnect drill
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          export BTC_DB="$RUNNER_TEMP/phase8-isolated.db"
+          test ! -e "$BTC_DB"
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          mkdir "$RUNNER_TEMP/phase8-evidence"
+          alembic upgrade head
+          PYTHONPATH=. python -u tests/check_phase4.py | tee "$RUNNER_TEMP/phase8-evidence/soak.jsonl"
+      - name: Independently verify unchanged 120 minute acceptance and recovery conditions
+        run: |
+          set -euo pipefail
+          python tests/verify_phase4.py "$RUNNER_TEMP/phase8-evidence/soak.jsonl" "$GITHUB_SHA" > "$RUNNER_TEMP/phase8-evidence/verified.json"
+          cd "$RUNNER_TEMP/phase8-evidence"
+          sha256sum soak.jsonl verified.json > SHA256SUMS
+      - name: Preserve only public telemetry even after a failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-public-soak-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/phase8-evidence/
+          if-no-files-found: warn
+          retention-days: 14
