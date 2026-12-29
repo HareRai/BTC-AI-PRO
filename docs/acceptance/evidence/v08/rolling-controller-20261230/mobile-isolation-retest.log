@@ -1,0 +1,28 @@
+✔ local candidate mounts only while open and foreground, without a second live ticker (1.92588ms)
+✔ native observer uses bounded public reader and has no publication or JavaScript bridge (2.320684ms)
+✔ local two-stage candidate is a single-use private rollback payload, never DOM strategy (5.235171ms)
+✔ native storage self-test uses a pinned synthetic fixture and isolated DB only (3.621082ms)
+✔ native report header is bound to the terminal live run, not generic closed-feed success (0.944882ms)
+✔ one-shot recovery is foreground-only and restarts the complete evidence flow (1.481941ms)
+✔ new diagnostic run clears old WebView evidence and rejects delayed old callbacks (2.511351ms)
+✔ volume failure receipt comes from bounded native fields, survives one-shot UI, never reaches the strategy bridge (1.269141ms)
+✔ quote hint and immutable evidence snapshot use the same socket record lock (0.695778ms)
+✔ 1m automatic recovery has a separate historical-only lane and original strategy remains blocked (1.588471ms)
+✔ history renderer cannot turn partial recovery or tampered output into live readiness (19.340578ms)
+✔ historical recovery waits for actual wall receipts without changing live sampler pacing (0.690339ms)
+✔ only independent historical 1m uses safe window, original live gate stays strict (0.904792ms)
+✔ future timestamp diagnosis is a separate bounded display-only activity with original snapshot continuity (1.076991ms)
+✔ REST clock ledger records both real clocks, displays only same-capture evidence and never alters the original gate (1.194498ms)
+✔ complete time bracket is opt-in, bound to real socket generation and read-only (1.867111ms)
+✔ frozen bracket capture reaches strict replay before independent post sampling; historical receipt survives delay (4.35707ms)
+✔ strictly denied prefix can finish only a separate bounded clock diagnostic (0.782448ms)
+✔ explicit reference mode preserves original admission and separate bounded historical receipt (0.698121ms)
+✔ explicit independent history entry is REST-only and fails closed without affecting realtime (0.571541ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 167.850063

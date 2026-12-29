@@ -1035,7 +1035,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         String timing=observer.timingFailure();
                         // Preserve more-specific REST rate limits, quotas and
                         // other actual failures rather than overwrite them.
-                        if(timing!=null&&(rollingMode||LiveRecoveryWindow.shouldPreferTransportFailure(liveReason,
+                        if(timing!=null&&((rollingMode&&"连接中断或前台会话已停止".equals(liveReason))||LiveRecoveryWindow.shouldPreferTransportFailure(liveReason,
                             livePacket!=null,publicRiskFailure))){
                             liveReason=timing;volumeCause=observer.volumeRegression();
                         }

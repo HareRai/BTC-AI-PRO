@@ -17,3 +17,14 @@
 - [页面桥接](pane-results.log) 10/10（Node VM + Worker stub，不是实际 Chromium/Android）：一次性回执、序号、名单、错误发布信号、并发、隐私、超时、切换和显式配置。
 - [原有原生及恢复回归全文](native-full-results.log) 脚本 exit 0，包含新增 14 检查及旧原生/原独立恢复/历史隔离（合成）。
 - Android SDK/adb、完整 Pyodide 资源不在本地执行器；新提交真实 Node/Pyodide、Android 编译仍由 CI 验证。尚无新真实安卓模拟器、手机在线、120 分钟长测通过、正式签名或真正可覆盖 v16 的 APK。用户无需重复 v16 真机历史与单次采集。仍不能宣称持续正式实时策略已恢复。
+
+### Mobile CI follow-up
+The first full mobile CI run 52578174477 had 102/105 tests pass. Two assertions
+still expected the original one-shot source expressions, and the reference-mode
+assertion included the entirety of the newly appended independent rolling bridge.
+The updated assertions check the explicit exclusion of rolling from one-shot
+recovery and the bounded historical reference handler (which cannot start a rolling
+worker), without modifying any admission threshold. In addition, rolling transport
+diagnostics can now replace only the generic disconnect reason, not a distinct
+REST/rate-limit/quota/worker failure. The entire local-closed-analysis test file
+then passed 20/20 on Node 24 (raw log). Full CI is required again.

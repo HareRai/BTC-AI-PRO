@@ -160,7 +160,9 @@ test("one-shot recovery is foreground-only and restarts the complete evidence fl
   assert.match(pane,/volumeCause=observer.volumeRegression\(\)/);
   assert.match(pane,/ClosedPairPolicy.Reason publicRiskFailure=null/);
   assert.match(pane,/if\(input.reason!=null\)\{\s*publicRiskFailure=input.reason;/);
-  assert.match(pane,/timing!=null&&LiveRecoveryWindow.shouldPreferTransportFailure\(liveReason,\s*livePacket!=null,publicRiskFailure\)/);
+  // Continuous transport may only replace its generic disconnect reason;
+  // explicit REST, quota or worker failures remain the original reason.
+  assert.match(pane,/timing!=null&&\(\(rollingMode&&"连接中断或前台会话已停止".equals\(liveReason\)\)\|\|LiveRecoveryWindow.shouldPreferTransportFailure\(liveReason,\s*livePacket!=null,publicRiskFailure\)/);
   assert.match(plan,/if\(publicRiskFailure!=null\)return publicRiskFailure==ClosedPairPolicy.Reason.CANCELLED/);
   assert.match(pane,/rateWait\(finishedElapsed\)==0L&&ClosedPairPolicy.PUBLIC_QUOTA.remaining\(finishedElapsed\)==0L/);
   assert.match(pane,/LiveRecoveryWindow.planForMode\(bracketMode,previous!=null,!selectedRisk.isEmpty\(\),\s*volumeCause,captured!=null/);
@@ -415,7 +417,7 @@ test("complete time bracket is opt-in, bound to real socket generation and read-
   assert.match(pane,/final String originalCapture=encode\(snapshot,riskInputs\)/);
   assert.match(pane,/BracketMarketClockNote.describe\(proof,snapshot,restTimingEntries\)/);
   assert.match(pane,/if\(bracketMode\)showLiveReceipt\(id,run,at,finalStage,attempts,recovery,previous,regression,anchorWall,anchorElapsed,restTiming,false\)/);
-  assert.match(pane,/final LiveRecoveryWindow recovery=live&&id==generation&&rateWait/);
+  assert.match(pane,/final LiveRecoveryWindow recovery=live&&!rollingMode&&id==generation&&rateWait/);
   assert.match(read(base+"LiveRecoveryWindow.java"),/return !bracketMode\|\|candidate.historicalOnly\(\)\?candidate:null/);
   assert.match(pane,/generation\+\+;cancelBracketProbe\(\);closeLive\(\)/);
   assert.match(pane,/private void closeLive\(\)\{cancelBracketProbe\(\);PublicObservationSocket q=liveSocket;if\(q!=null\)q.close\(\);\}/);
@@ -527,7 +529,12 @@ test("explicit reference mode preserves original admission and separate bounded 
   assert.match(js,/Date.now\(\)-packet.wall>15000/);
   assert.match(js,/Date.now\(\)-packet.wall>32000/);
   assert.match(js,/output\?\.conditional_historical===true&&output\?\.collection_allowed===false&&output\?\.ready===false&&output\?\.publish===false/);
-  const ref=js.slice(js.indexOf("window.beginClockReference="));
+  const start=js.indexOf("window.beginClockReference="),end=js.indexOf("const rollingStages=",start);
+  assert.ok(start>=0&&end>start);
+  const ref=js.slice(start,end);
+  // Reference diagnostic remains completely independent even though the
+  // separate foreground bridge now intentionally starts a Worker.
+  assert.doesNotMatch(ref,/rollingAction|startRollingPane|rollingRun|publishPlan/);
   assert.doesNotMatch(ref,/evaluateShadow\(|startHandshake\(|postMessage\(/);
 });
 
@@ -549,3 +556,4 @@ test("explicit independent history entry is REST-only and fails closed without a
   assert.match(py,/verify_independent_history\(payload\["history"\], pairs, records, at\)/);
   assert.match(py,/found = \[\] if gate else detect\(view, STRATEGY, trace\)/);
 });
+
