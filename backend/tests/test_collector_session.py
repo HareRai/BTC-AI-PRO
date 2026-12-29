@@ -139,7 +139,10 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         assert c.item("price")["state"] == "stale"
         assert c.item("price")["time"] == stamp
         c.publish("price", dict(symbol=SYMBOL, price="10", time=stamp), stamp, "WS")
-        assert c.status()["valid"] is True
+        # New trade and new subscriptions cannot remove a volume incident
+        # fence. Non-volume transport recovery keeps its original behavior.
+        c.forming_regression = None
+        assert c.status()["valid"] is (fault not in ("volume", "volume_close_error"))
         assert c.disconnect_evidence() == receipt
     finally:
         c.close()
@@ -281,3 +284,87 @@ def test_old_rest_response_cannot_satisfy_new_session(monkeypatch):
         assert c.latest["1m"] == boundary("1m", stamp)
     finally:
         c.close()
+
+
+@pytest.mark.parametrize("failure", [None, "mismatch", "early", "wrong_coordinate",
+                                    "new_generation", "new_incident", "storage"])
+def test_exact_volume_recovery_requires_fresh_pair_and_generation(monkeypatch, failure):
+    opening = 1766649600000
+    prior = opening + 15000
+    stamp = prior + 300000
+    c = Collector(MagicMock())
+    c.generation = 2
+    c.state = "connected"
+    c.record_volume_incident("1m", opening, prior)
+    c.pending.clear()
+    monkeypatch.setattr(collector, "now", lambda: stamp)
+    monkeypatch.setattr(c.db, "disputed_intervals", lambda: [])
+    assert c.status()["state"] == "recovering"
+    calls = []
+    raw = dict(time=opening, open="8", high="10", low="7", close="9", volume="20")
+
+    def fetch(*_, **params):
+        calls.append(params)
+        assert params == dict(startTime=opening, endTime=opening+59999, limit=1)
+        if len(calls) == 1:
+            return [raw], stamp - (1 if failure == "early" else 0), stamp + 100
+        second = raw.copy()
+        if failure == "mismatch":
+            second["volume"] = "19"
+        if failure == "wrong_coordinate":
+            second["time"] -= 60000
+        if failure == "new_generation":
+            c.generation += 1
+        if failure == "new_incident":
+            c.record_volume_incident("1m", opening, prior+1)
+        return [second], stamp+200, stamp+300
+
+    monkeypatch.setattr(c.db, "fetch", fetch)
+    ingest = MagicMock()
+    monkeypatch.setattr(c.db, "ingest", ingest)
+    save = MagicMock(side_effect=OSError("disk") if failure == "storage" else None)
+    monkeypatch.setattr(c.db, "save", save)
+    try:
+        if failure in ("mismatch", "early", "wrong_coordinate"):
+            with pytest.raises(collector.Invalid):
+                c.recover_volume_incident("1m", opening, prior, 2)
+            ingest.assert_not_called()
+        else:
+            assert c.recover_volume_incident("1m", opening, prior, 2) is (failure is None)
+        assert len(calls) == (1 if failure == "early" else 2)
+        if failure is None:
+            assert not c.volume_fence
+            assert c.pending == {"1m"}
+            assert c.stats["volume_recovered"] == 1
+            save.assert_called_once()
+        else:
+            assert c.volume_fence
+        assert not c.status()["valid"]
+    finally:
+        c.close()
+
+
+def test_volume_fence_roundtrip_and_cooldown(monkeypatch):
+    c = Collector(MagicMock())
+    other = Collector(MagicMock())
+    opening = 1766649600000
+    prior = opening+15000
+    monkeypatch.setattr(collector, "now", lambda: prior+299999)
+    c.record_volume_incident("1m", opening, prior)
+    c.record_volume_incident("1m", opening, prior+1)
+    save = MagicMock()
+    monkeypatch.setattr(c.db, "save", save)
+    fetch = MagicMock()
+    monkeypatch.setattr(c.db, "fetch", fetch)
+    try:
+        assert c.persist_volume_fence()
+        other.restore_volume_fence(save.call_args.args[2])
+        assert other.volume_fence == {("1m", opening): prior+1}
+        assert not c.recover_volume_incident("1m", opening, prior+1, 0)
+        fetch.assert_not_called()
+        other.restore_volume_fence(dict(kind="volume_fence_v1", blocked=False,
+                                       incidents=[["1m", opening+1, prior]]))
+        assert other.volume_fence_blocked
+    finally:
+        c.close()
+        other.close()

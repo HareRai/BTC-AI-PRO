@@ -84,6 +84,10 @@ class Observation(core.Core):
         self.acks = set()
         self.forming = {}
         self.forming_regression = None
+        # Extracted Collector.status shares the fail-closed checks. Native
+        # coordinate persistence and recovery are separate from this worker.
+        self.volume_fence = {}
+        self.volume_fence_blocked = False
         self.pending = set(STEPS)
         self.last_ping = 0
         self.limited = 0

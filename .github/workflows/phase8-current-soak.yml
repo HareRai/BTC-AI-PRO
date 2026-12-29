@@ -1,5 +1,5 @@
 name: Phase 8 exact candidate isolated public market soak
-# Same acceptance; capture bounded prior/next forming-source provenance on failure.
+# Same strict 120-minute acceptance; exact recovery fence does not excuse a failed session.
 on:
   push:
     branches: [feat/phase8-production-release]
