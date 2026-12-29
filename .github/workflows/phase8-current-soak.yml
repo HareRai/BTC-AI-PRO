@@ -47,6 +47,34 @@ jobs:
           python tests/verify_phase4.py "$RUNNER_TEMP/phase8-evidence/soak.jsonl" "$GITHUB_SHA" > "$RUNNER_TEMP/phase8-evidence/verified.json"
           cd "$RUNNER_TEMP/phase8-evidence"
           sha256sum soak.jsonl verified.json > SHA256SUMS
+      - name: Preserve bounded first-failure diagnosis without changing strict acceptance
+        if: failure()
+        run: |
+          python - "$RUNNER_TEMP/phase8-evidence" <<'PY2'
+          import json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          path = root / "soak.jsonl"
+          if not path.is_file():
+              raise SystemExit(0)
+          count, last = 0, None
+          for line in path.read_text().splitlines():
+              try:
+                  row = json.loads(line)
+              except ValueError:
+                  continue
+              count += 1
+              d = row.get("last_disconnect")
+              if isinstance(d, dict):
+                  last = {k: d[k] for k in ("session", "at", "subscriptions", "last_ping")
+                          if type(d.get(k)) is int}
+                  for k in ("stage", "category"):
+                      v = d.get(k)
+                      if isinstance(v, str) and 0 < len(v) <= 48 and all(x.islower() or x == "_" for x in v):
+                          last[k] = v
+          result = {"acceptance": "failed", "records": count, "last_disconnect": last}
+          (root / "failed-diagnostic.json").write_text(json.dumps(result, indent=2) + "\n")
+          PY2
       - name: Preserve only public telemetry even after a failure
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

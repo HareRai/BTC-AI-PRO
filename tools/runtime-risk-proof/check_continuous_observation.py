@@ -140,21 +140,27 @@ def check(check_strategy=False):
     s = make()
     step(s, "same session after first receipt", 90000, True)
     step(s, "continuous beyond original bounded capture", 110000, True)
-    step(s, "1m boundary blocks old confirmed history", 120000, False)
-    step(s, "independent 1m double read restores", 127000, True,
-         rest=[dict(kind="period", name="1m", pair=pair("1m", 122000))])
+    v = step(s, "1m boundary blocks old confirmed history", 120000, False)
+    assert v["needs"] == ["period:1m"]
+    v = step(s, "independent 1m double read restores", 127000, True,
+             rest=[dict(kind="period", name="1m", pair=pair("1m", 122000))])
+    assert v["needs"] == []
     if check_strategy:
         v = s.shadow(BASE+127000)
         record("original strategy shadow remains non-executable", v, False)
         assert v["evaluated_families"] == 6, v
     for t in (147000, 167000):
-        step(s, "ongoing heartbeat and fresh trade "+str(t), t, True)
-    step(s, "next minute awaits current pair", 180000, False)
+        v = step(s, "ongoing heartbeat and fresh trade "+str(t), t, True)
+        assert v["needs"] == ([] if t == 147000 else ["risk:premiumIndex"])
+    v = step(s, "next minute awaits current pair", 180000, False)
+    assert v["needs"] == ["risk:premiumIndex", "period:1m"]
     step(s, "new closed minute independently updated", 187000, True,
          rest=[dict(kind="period", name="1m", pair=pair("1m", 182000))])
     step(s, "fresh market but expired premium input", 208000, False)
-    step(s, "fresh independently requested premium restores", 213000, True,
-         rest=[dict(kind="risk", name="premiumIndex", value=raw_risk("premiumIndex", 211000))])
+    v = step(s, "fresh independently requested premium restores", 213000, True,
+             rest=[dict(kind="risk", name="premiumIndex", value=raw_risk("premiumIndex", 211000))])
+    assert v["needs"] == []
+    assert s.refresh_needs(BASE+300000) == ["period:5m", "period:1m"]
 
     # Wrong sequence, identity, clock, stale worker receipt and explicit close.
     for label, mutate, delay in [

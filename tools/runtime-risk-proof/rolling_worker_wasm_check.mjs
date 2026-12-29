@@ -59,7 +59,7 @@ assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-started",accepted:true,nex
 for(const [i,packet] of fixture.batches.entries()){
   now=packet.wall;
   await w.send({id,mode:"rolling_step",packet});
-  assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-batch",accepted:true,next_frame:packet.first+packet.frames.length,ready:i!==2,publish:false});
+  assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-batch",accepted:true,next_frame:packet.first+packet.frames.length,ready:i!==2,publish:false,needs:i===2?["period:1m"]:[]});
 }
 await w.send({id,mode:"rolling_shadow"});
 assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-shadow",evaluated_families:6,ready:false,publish:false});
@@ -88,19 +88,19 @@ json.dumps(dict(packet=p,periods=periods,profile=SETTINGS,first=first,second=sec
 `));
 const decision=worker();now=privateFixture.packet.wall;
 const id2=503;
-await decision.send({id:id2,mode:"rolling_start",packet:privateFixture.packet,periods:privateFixture.periods,profile:privateFixture.profile});
+await decision.send({id:id2,serial:1,mode:"rolling_start",packet:privateFixture.packet,periods:privateFixture.periods,profile:privateFixture.profile});
 now=privateFixture.first.wall;
-await decision.send({id:id2,mode:"rolling_step",packet:privateFixture.first});
-await decision.send({id:id2,mode:"rolling_prepare"});
-assert.deepEqual(decision.messages.at(-1),{id:id2,stage:"rolling-prepared",prepared:true,ready:false,publish:false});
+await decision.send({id:id2,serial:2,mode:"rolling_step",packet:privateFixture.first});
+await decision.send({id:id2,serial:3,mode:"rolling_prepare"});
+assert.deepEqual(decision.messages.at(-1),{id:id2,serial:3,stage:"rolling-prepared",prepared:true,ready:false,publish:false});
 now=privateFixture.second.wall;
-await decision.send({id:id2,mode:"rolling_step",packet:privateFixture.second});
-await decision.send({id:id2,mode:"rolling_finalize"});
-assert.deepEqual(decision.messages.at(-1),{id:id2,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
-await decision.send({id:id2,mode:"rolling_finalize"});
-assert.deepEqual(decision.messages.at(-1),{id:id2,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
+await decision.send({id:id2,serial:4,mode:"rolling_step",packet:privateFixture.second});
+await decision.send({id:id2,serial:5,mode:"rolling_finalize"});
+assert.deepEqual(decision.messages.at(-1),{id:id2,serial:5,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
+await decision.send({id:id2,serial:6,mode:"rolling_finalize"});
+assert.deepEqual(decision.messages.at(-1),{id:id2,serial:6,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
 now+=2001;
-await decision.send({id:id2,mode:"rolling_prepare"});
+await decision.send({id:id2,serial:7,mode:"rolling_prepare"});
 assert.equal(decision.closed(),true);
 assert.equal(decision.messages.at(-1).stage,"failed");
 

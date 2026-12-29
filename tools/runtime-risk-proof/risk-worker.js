@@ -1,7 +1,7 @@
 "use strict";
 import {loadPyodide} from "./pyodide.mjs";
 const TOP=new Set(["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py"]);
-let runtime,activeId,stage="idle",lastRollingWall;
+let runtime,activeId,stage="idle",lastRollingWall,lastRollingSerial=0,serialMode;
 const states=new Set(["未配置或配置无效","行情准入未通过","风险输入未通过","无合格候选或风控拒绝",
   "影子候选校验通过但未发布","影子计算异常","等待第二次实时核验","已确认行情分析无效","参考方案或计算条件无效",
   "未取得首次核验","会话、历史或风险证据变化","证据结构异常","第二次行情准入未通过","二次风险复核无效",
@@ -22,15 +22,19 @@ function fail(id){
   self.postMessage({id,stage:"failed",state:"影子计算异常",publish:false});
   self.close();
 }
-// Internal foreground continuation protocol. No native UI calls these modes
-// until its exact sequence receipt, current-session and rollback integration
-// are independently verified. This worker never publishes a strategy.
-async function rolling(id,mode,packet,periods,profile){
+// Foreground continuation protocol. The worker never publishes a strategy;
+// it returns only bounded state and fixed public refresh names.
+const needsAllowed=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w","risk:contracts","risk:premiumIndex","risk:fundingRate"]);
+async function rolling(id,mode,packet,periods,profile,serial){
   if(mode==="rolling_close"){
     self.close();return;
   }
   const start=mode==="rolling_start",step=mode==="rolling_step";
   if(start?!["idle","warming","warmed"].includes(stage):stage!=="rolling")throw Error();
+  if(start)serialMode=serial!==undefined;
+  if(serialMode!==(serial!==undefined)||(serialMode&&(!Number.isSafeInteger(serial)||serial!==lastRollingSerial+1)))throw Error();
+  if(serialMode)lastRollingSerial=serial;
+  const serialReceipt=serialMode?{serial}:{};
   if(start&&(!profile||typeof profile!=="object"||Array.isArray(profile)||JSON.stringify(profile).length>4096))throw Error();
   if((start||step)&&(!packet||!Number.isSafeInteger(packet.wall)||!Array.isArray(packet.frames)))throw Error();
   stage="rolling-working";
@@ -55,34 +59,38 @@ async function rolling(id,mode,packet,periods,profile){
     const next=start?packet.frames.length:packet.first+packet.frames.length;
     if(result.accepted!==true||!Number.isSafeInteger(next)||result.next_frame!==next||
       (start&&(result.ready!==false||!fresh(packet.wall,15000)))||(step&&!fresh(packet.wall,2000)))throw Error();
-    if(step)lastRollingWall=packet.wall;
-    self.postMessage({id,stage:start?"rolling-started":"rolling-batch",accepted:true,
-      next_frame:next,ready:result.ready,publish:false});
+    if(step){
+      if(!Array.isArray(result.needs)||result.needs.length>11||
+         new Set(result.needs).size!==result.needs.length||!result.needs.every(x=>needsAllowed.has(x)))throw Error();
+      lastRollingWall=packet.wall;
+    }
+    self.postMessage({id,...serialReceipt,stage:start?"rolling-started":"rolling-batch",accepted:true,
+      next_frame:next,ready:result.ready,publish:false,...(step?{needs:result.needs}:{})});
   }else{
     if(result.ready!==false||!fresh(lastRollingWall,2000))throw Error();
     if(mode==="rolling_shadow"){
       const count=result.evaluated_families;
       if(!(count===undefined||Number.isInteger(count)&&count>=0&&count<=6))throw Error();
-      self.postMessage({id,stage:"rolling-shadow",evaluated_families:count??0,ready:false,publish:false});
+      self.postMessage({id,...serialReceipt,stage:"rolling-shadow",evaluated_families:count??0,ready:false,publish:false});
     }else if(mode==="rolling_prepare"){
       if(typeof result.prepared!=="boolean")throw Error();
-      self.postMessage({id,stage:"rolling-prepared",prepared:result.prepared,ready:false,publish:false});
+      self.postMessage({id,...serialReceipt,stage:"rolling-prepared",prepared:result.prepared,ready:false,publish:false});
     }else{
       const passed=result.independent_candidate;
       if(passed!==undefined&&typeof passed!=="boolean")throw Error();
-      self.postMessage({id,stage:"rolling-finalized",independent_candidate:passed===true,ready:false,publish:false});
+      self.postMessage({id,...serialReceipt,stage:"rolling-finalized",independent_candidate:passed===true,ready:false,publish:false});
     }
   }
   stage="rolling";
 }
 self.onmessage=async e=>{
-  const {id,mode="shadow",packet,periods,profile}=e.data??{};
+  const {id,mode="shadow",packet,periods,profile,serial}=e.data??{};
   try{
     if(!Number.isSafeInteger(id)||!["warm","shadow","prepare","finalize","rolling_start","rolling_step","rolling_shadow","rolling_prepare","rolling_finalize","rolling_close"].includes(mode))throw Error();
     if(activeId===undefined)activeId=id;
     if(activeId!==id)throw Error();
     if(!runtime)runtime=boot();
-    if(mode.startsWith("rolling_")){await rolling(id,mode,packet,periods,profile);return;}
+    if(mode.startsWith("rolling_")){await rolling(id,mode,packet,periods,profile,serial);return;}
     if(mode==="warm"){
       if(stage!=="idle")throw Error();
       stage="warming";await runtime;if(stage==="warming")stage="warmed";return;

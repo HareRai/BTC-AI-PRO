@@ -1,0 +1,105 @@
+/** Real bridge source; synthetic Worker transport and clocks, not Android or public network. */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+const path=process.argv[2];
+const source=fs.readFileSync(path,"utf8");
+let passed=0;
+function test(name,fn){fn();passed++;console.log("PASS "+name);}
+function setup(){
+  let now=1766649602000;
+  let workers=[];
+  const panels=Object.fromEntries(["#live-diagnostic","#risk-shadow"].map(k=>[k,{textContent:""}]));
+  const ctx={document:{querySelector:k=>panels[k]},closed:{textContent:""},strategy:{textContent:""},
+    TextDecoder,Uint8Array,atob,Date:class extends Date{static now(){return now}},
+    clearTimeout(){},setTimeout(){return 1;},window:{},
+    Worker:class{
+      constructor(){this.messages=[];this.terminated=false;workers.push(this);}
+      postMessage(data){this.messages.push(structuredClone(data));}
+      terminate(){this.terminated=true;}
+      emit(data){this.onmessage?.({data});}
+    }};
+  ctx.window.beginClosedFeed=id=>{ctx.activeFeed={id,periods:{one:"frozen test input"}};};
+  ctx.window.cancelClosedFeed=()=>{ctx.activeFeed=undefined;};
+  vm.createContext(ctx);vm.runInContext(source,ctx);
+  const w=ctx.window;
+  function start(id=17){
+    w.beginClosedFeed(id);
+    w.beginLiveEvidence(id,'{"synthetic":true}',false,false,true);
+    assert.equal(workers.at(-1).messages[0].mode,"warm");
+    return workers.at(-1);
+  }
+  function send(id,serial,mode,packet={wall:now,frames:[]}){
+    const chunk=Buffer.from(JSON.stringify(packet)).toString("base64");
+    w.beginRollingInput(id,serial,mode);w.pushRollingInput(id,serial,0,1,chunk);w.finishRollingInput(id,serial);
+  }
+  function initial(id=17){
+    const worker=start(id);send(id,1,"rolling_start");
+    assert.equal(worker.messages.at(-1).mode,"rolling_start");
+    worker.emit({id,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0});
+    assert.equal(JSON.parse(w.takeRollingReceipt(id,1)).accepted,true);
+    return worker;
+  }
+  return {w,start,send,initial,workers,panels,ctx,advance:ms=>{now+=ms}};
+}
+test("current initial receipt one-use, frozen pages only sent once",()=>{
+  const h=setup(),worker=h.initial();
+  assert.deepEqual(worker.messages.at(-1).periods,{one:"frozen test input"});
+  assert.equal(h.ctx.activeFeed,undefined);
+  assert.equal(h.w.takeRollingReceipt(17,1),null);
+});
+test("incremental request returns only bounded fields, exact serial",()=>{
+  const h=setup(),worker=h.initial();
+  h.advance(500);h.send(17,2,"rolling_step");
+  worker.emit({id:17,serial:2,stage:"rolling-batch",ready:false,publish:false,accepted:true,next_frame:1,needs:["period:1m"],ticket:"must not leak"});
+  assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,2)),{id:17,serial:2,stage:"rolling-batch",ready:false,publish:false,accepted:true,next_frame:1,needs:["period:1m"]});
+  assert.equal(h.w.takeRollingReceipt(17,2),null);
+});
+test("wrong serial fails and terminates",()=>{
+  const h=setup(),worker=h.initial();h.send(17,2,"rolling_step");
+  worker.emit({id:17,serial:1,stage:"rolling-batch",ready:true,publish:false,accepted:true,next_frame:1,needs:[]});
+  assert.equal(worker.terminated,true);assert.equal(JSON.parse(h.w.takeRollingReceipt(17,2)).failed,true);
+});
+test("unknown or duplicate refresh name denied",()=>{
+  for(const needs of [["risk:unknown"],["period:1m","period:1m"]]){
+    const h=setup(),worker=h.initial();h.send(17,2,"rolling_step");
+    worker.emit({id:17,serial:2,stage:"rolling-batch",ready:false,publish:false,accepted:true,next_frame:1,needs});
+    assert.equal(worker.terminated,true);
+  }
+});
+test("strict in-flight sequencing, no action while batch pending",()=>{
+  const h=setup(),worker=h.initial();h.send(17,2,"rolling_step");h.w.rollingAction(17,3,"rolling_prepare");
+  assert.equal(worker.terminated,true);
+});
+test("explicit publication=true never passes",()=>{
+  const h=setup(),worker=h.initial();h.send(17,2,"rolling_step");
+  worker.emit({id:17,serial:2,stage:"rolling-batch",ready:true,publish:true,accepted:true,next_frame:1,needs:[]});
+  assert.equal(worker.terminated,true);
+});
+test("actual worker candidate fields not transmitted to native or rendered",()=>{
+  const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_prepare");
+  worker.emit({id:17,serial:2,stage:"rolling-prepared",ready:false,publish:false,prepared:true});
+  assert.equal(JSON.parse(h.w.takeRollingReceipt(17,2)).prepared,true);
+  h.w.rollingAction(17,3,"rolling_finalize");
+  worker.emit({id:17,serial:3,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:true,plan:{price:"secret"}});
+  const r=JSON.parse(h.w.takeRollingReceipt(17,3));
+  assert.equal(r.independent_candidate,true);assert.equal(Object.hasOwn(r,"plan"),false);
+  h.w.rollingDisplay(17,"candidate");assert.match(h.panels["#live-diagnostic"].textContent,/未开放/);
+  assert.equal(h.panels["#live-diagnostic"].textContent.includes("secret"),false);
+});
+test("expired incremental raw capture stops before worker sees it",()=>{
+  const h=setup(),worker=h.initial();h.advance(2001);
+  const before=worker.messages.length;h.send(17,2,"rolling_step",{wall:1766649602000,frames:[]});
+  assert.equal(worker.messages.length,before);assert.equal(worker.terminated,true);
+});
+test("generation cancel destroys exact worker; old receipt cannot resurrect",()=>{
+  const h=setup(),worker=h.initial();h.w.cancelClosedFeed();
+  assert.equal(worker.terminated,true);h.start(18);
+  worker.emit({id:17,serial:2,stage:"rolling-batch",ready:true,publish:false,accepted:true,next_frame:1,needs:[]});
+  assert.equal(JSON.parse(h.w.takeRollingReceipt(17,2)).failed,true);
+});
+test("missing initial profile cannot start",()=>{
+  const h=setup();h.w.beginClosedFeed(17);h.w.beginLiveEvidence(17,"",false,false,true);
+  assert.equal(h.workers.length,0);assert.equal(JSON.parse(h.w.takeRollingReceipt(17,1)).failed,true);
+});
+console.log("rolling pane checks: "+passed);

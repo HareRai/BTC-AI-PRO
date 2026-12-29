@@ -2,7 +2,7 @@
 // This script is bundled only into the integrated private app-assets page.
 // It consumes native-supplied, bounded captured evidence; cannot fetch network.
 const livePanel=document.querySelector("#live-diagnostic");
-let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt,prefixEvidence,prefixReceipt,referenceRun;
+let liveEvidence,riskWorker,riskTimer,handshake,liveReceipt,prefixEvidence,prefixReceipt,referenceRun,rollingRun;
 // Terminal UI receipt only: no prices, private rehearsal payloads, or new
 // authority. The native header can display this even on a short screen.
 function reportCapture(id,text){
@@ -122,13 +122,14 @@ window.finishNativeRehearsal=(id,state)=>{
     (allowed.has(state)?"\n"+state:"\n核验失败")+"。未发布真实策略。");
 };
 const previousBegin=window.beginClosedFeed;
-window.beginClosedFeed=id=>{previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;prefixEvidence=undefined;prefixReceipt=undefined;referenceRun=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
+window.beginClosedFeed=id=>{stopRollingPane();previousBegin(id);liveEvidence=undefined;liveReceipt=undefined;prefixEvidence=undefined;prefixReceipt=undefined;referenceRun=undefined;resetRisk();livePanel.textContent="未进行实时准入核验。";};
 window.markClosedRecovery=id=>{
   if(activeFeed?.id!==id)return;
   livePanel.textContent="实时准入未通过；仅进行独立收盘历史复核，不发布策略。";
 };
 const previousCancel=window.cancelClosedFeed;
 window.cancelClosedFeed=()=>{
+  stopRollingPane();
   previousCancel();
   liveEvidence=undefined;
   liveReceipt=undefined;
@@ -136,7 +137,7 @@ window.cancelClosedFeed=()=>{
   resetRisk();
   livePanel.textContent="未进行实时准入核验。";
 };
-window.beginLiveEvidence=(id,profileText="",hold=false,reference=false)=>{
+window.beginLiveEvidence=(id,profileText="",hold=false,reference=false,continuous=false)=>{
   let profile;
   if(typeof profileText==="string"&&profileText.length>0&&profileText.length<=4096){
     try{const p=JSON.parse(profileText);if(p&&typeof p==="object"&&!Array.isArray(p))profile=p;}catch{}
@@ -145,7 +146,10 @@ window.beginLiveEvidence=(id,profileText="",hold=false,reference=false)=>{
   prefixEvidence=undefined;prefixReceipt=undefined;
   liveEvidence={id,chunks:[],size:0,total:null,profile,hold:hold===true&&!!profile};
   referenceRun=reference===true&&!profile&&!hold?{id,used:false}:undefined;
-  if(liveEvidence.hold)startHandshake(id);
+  if(continuous===true){
+    liveEvidence.hold=false;
+    startRollingPane(id,profile);
+  }else if(liveEvidence.hold)startHandshake(id);
   livePanel.textContent="正在核验同一会话的逐笔成交、八周期订阅及收盘数据。";
 };
 // Advisory budget gate, separate from the full evidence and strategy worker.
@@ -312,4 +316,133 @@ window.finishClockReference=id=>{
       }else reportCapture(id,original+"\n条件校时历史核验未通过，原准入结果不变；不发布。");
     }
   }catch{reportCapture(id,original+"\n条件校时证据过期或不完整，原准入结果不变；不发布。")}
+};
+
+// Foreground continuous native-to-worker bridge. A serialized exact receipt
+// is consumed once by the native owner. No market price, plan, risk setting
+// or strategy ticket is returned to/rendered by this bridge.
+const rollingStages={rolling_start:"rolling-started",rolling_step:"rolling-batch",
+  rolling_prepare:"rolling-prepared",rolling_finalize:"rolling-finalized"};
+const rollingNeeds=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w",
+  "risk:contracts","risk:premiumIndex","risk:fundingRate"]);
+function stopRollingPane(){
+  if(rollingRun?.worker)rollingRun.worker.terminate();
+  rollingRun=undefined;
+}
+function failRollingPane(r){
+  if(rollingRun!==r)return;
+  r.failed=true;r.pending=null;r.receipt=null;
+  if(r.worker){r.worker.terminate();r.worker=null;}
+  livePanel.textContent="持续会话核验已停止；行情和风险结果不可用。";
+  riskPanel.textContent="本次持续核验未完成，不发布策略。";
+  strategy.textContent="观望：实时核验失效。";
+}
+function startRollingPane(id,profile){
+  stopRollingPane();stopRisk();
+  const r={id,profile,next:1,pending:null,receipt:null,failed:false,worker:null};
+  rollingRun=r;
+  if(!profile){failRollingPane(r);return;}
+  try{
+    const w=new Worker("risk-worker.js",{type:"module"});
+    r.worker=w;
+    w.onmessage=e=>{
+      if(rollingRun!==r||r.failed||r.worker!==w)return;
+      const v=e.data,p=r.pending;
+      if(!p||!p.sent||v?.id!==id||v.serial!==p.serial||v.stage!==rollingStages[p.mode]||
+          v.publish!==false||typeof v.ready!=="boolean"){failRollingPane(r);return;}
+      const safe={id,serial:p.serial,stage:v.stage,ready:v.ready,publish:false};
+      if(p.mode==="rolling_start"||p.mode==="rolling_step"){
+        if(v.accepted!==true||!Number.isSafeInteger(v.next_frame)||v.next_frame<0||
+           (p.mode==="rolling_start"&&v.ready!==false)){failRollingPane(r);return;}
+        safe.accepted=true;safe.next_frame=v.next_frame;
+        if(p.mode==="rolling_step"){
+          if(!Array.isArray(v.needs)||v.needs.length>11||new Set(v.needs).size!==v.needs.length||
+             !v.needs.every(x=>rollingNeeds.has(x))){failRollingPane(r);return;}
+          safe.needs=v.needs.slice();
+        }
+      }else if(v.ready!==false){failRollingPane(r);return;}
+      else if(p.mode==="rolling_prepare"&&typeof v.prepared==="boolean")safe.prepared=v.prepared;
+      else if(p.mode==="rolling_finalize"&&typeof v.independent_candidate==="boolean")safe.independent_candidate=v.independent_candidate;
+      else{failRollingPane(r);return;}
+      r.pending=null;r.receipt=safe;
+    };
+    w.onerror=()=>failRollingPane(r);
+    w.postMessage({id,mode:"warm"});
+    riskPanel.textContent="持续会话本地引擎预热中；不发布策略。";
+  }catch{failRollingPane(r);}
+}
+function reserveRolling(id,serial,mode){
+  const r=rollingRun;
+  if(!r||r.id!==id||r.failed)return null;
+  if(r.pending||r.receipt||!Number.isSafeInteger(serial)||serial!==r.next||
+      !Object.hasOwn(rollingStages,mode)||
+      (serial===1)!==(mode==="rolling_start")){failRollingPane(r);return null;}
+  r.next++;
+  r.pending={id,serial,mode,chunks:[],total:null,size:0,sent:false};
+  return r;
+}
+window.beginRollingInput=(id,serial,mode)=>{
+  if(mode!=="rolling_start"&&mode!=="rolling_step"){
+    if(rollingRun?.id===id)failRollingPane(rollingRun);return;
+  }
+  reserveRolling(id,serial,mode);
+};
+window.pushRollingInput=(id,serial,index,total,chunk)=>{
+  const r=rollingRun;
+  if(r?.id===id&&!r.failed&&(!r.pending||r.pending.serial!==serial||r.pending.sent||
+      !chunkInto(r.pending,id,index,total,chunk)))failRollingPane(r);
+};
+window.finishRollingInput=(id,serial)=>{
+  const r=rollingRun,p=r?.pending;
+  if(r?.id!==id||r.failed)return;
+  try{
+    if(!p||p.serial!==serial||p.sent||!r.worker)throw Error();
+    const packet=readChunks(p);
+    const initial=p.mode==="rolling_start",now=Date.now();
+    if(!Number.isSafeInteger(packet.wall)||packet.wall>now||now-packet.wall>(initial?15000:2000))throw Error();
+    if(initial&&activeFeed?.id!==id)throw Error();
+    p.chunks=[];p.sent=true;
+    r.worker.postMessage({id,serial,mode:p.mode,packet,
+      ...(initial?{periods:activeFeed.periods,profile:r.profile}:{})});
+    if(initial){activeFeed=undefined;liveEvidence=undefined;prefixEvidence=undefined;prefixReceipt=undefined;}
+  }catch{failRollingPane(r);}
+};
+window.rollingAction=(id,serial,mode)=>{
+  if(mode!=="rolling_prepare"&&mode!=="rolling_finalize"){
+    if(rollingRun?.id===id)failRollingPane(rollingRun);return;
+  }
+  const r=reserveRolling(id,serial,mode);
+  if(!r)return;
+  try{r.pending.sent=true;r.worker.postMessage({id,serial,mode});}
+  catch{failRollingPane(r);}
+};
+window.takeRollingReceipt=(id,serial)=>{
+  const r=rollingRun;
+  if(r?.id!==id||r.failed)return JSON.stringify({failed:true});
+  if(r.receipt?.serial!==serial)return null;
+  const v=r.receipt;r.receipt=null;return JSON.stringify(v);
+};
+// These are non-executable labels from the trusted native owner only.
+// The current decision watermark is checked natively for every operation.
+window.rollingDisplay=(id,state)=>{
+  const r=rollingRun;
+  if(r?.id!==id||r.failed)return;
+  const labels={
+    waiting:"持续连接中，等待当前八周期及风险证据。",
+    admitted:"最近一次当前行情核验通过，持续采集；未发布策略。",
+    checking:"正在核对新行情或收盘双读，旧策略结果不可用。",
+    observed:"本次同会话独立决策已完成；观望或无候选，不发布。",
+    candidate:"本次候选仅通过内部独立校验；发布及持久事务未开放。"
+  };
+  if(!Object.hasOwn(labels,state)){failRollingPane(r);return;}
+  livePanel.textContent=labels[state];
+  closed.textContent="持续模式：已收盘证据由独立 Worker 核对，历史冻结结果不作为实时依据。";
+  riskPanel.textContent="明确选择的参考方案，仅持续内部核验。";
+  strategy.textContent="未开放真实策略单。";
+};
+window.endRollingRun=(id)=>{
+  if(rollingRun?.id!==id)return;
+  stopRollingPane();previousCancel();
+  livePanel.textContent="持续会话已结束，所有实时核验结果失效。";
+  riskPanel.textContent="未发布策略。";
 };

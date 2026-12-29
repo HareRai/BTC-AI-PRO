@@ -169,6 +169,26 @@ class ContinuousObservation:
                 raise ValueError("REST attempt cap")
         clock[0] = self.wall
 
+    def refresh_needs(self, at):
+        """Public input names only. The caller may not substitute its own values.
+        Proactive refresh is an acquisition schedule, not a readiness exception.
+        """
+        o = self.observation
+        if o is None or self.risk is None:
+            return []
+        due = ["period:" + k for k in reversed(tuple(STEPS))
+               if k != "1m" and o.latest.get(k) != boundary(k, at)]
+        for name in ("contracts", "premiumIndex", "fundingRate"):
+            value = self.risk.observed.get(name)
+            lead = 50000 if name == "premiumIndex" else READ_BUDGET
+            if (value is None or value[0] != o.generation or
+                    at - value[1] >= FIELDS[name] - lead or
+                    (name == "premiumIndex" and value[2]["nextFundingTime"] <= at)):
+                due.append("risk:" + name)
+        if o.latest.get("1m") != boundary("1m", at):
+            due.append("period:1m")
+        return due
+
     def step(self, packet, observed_wall):
         """Advance only with the next native sequence and a current receipt.
 
@@ -227,13 +247,14 @@ class ContinuousObservation:
                 clock[0] = observed_wall
                 current = o.capture(sid)
                 risk = self.risk.view(o, sid)
+                needs = self.refresh_needs(observed_wall)
                 if not current["ready"] or not risk["ready"]:
                     self.prepared = None
                     return self.receipt("current market/risk not verified",
-                                        frame_count=self.next_frame)
+                                        frame_count=self.next_frame, needs=needs)
                 self.checkpoint_ready = True
                 return self.receipt("same-session rolling observation", True,
-                                    frame_count=self.next_frame, periods=len(o.records))
+                                    frame_count=self.next_frame, periods=len(o.records), needs=needs)
         except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
             return self.fail("invalid incremental evidence")
 

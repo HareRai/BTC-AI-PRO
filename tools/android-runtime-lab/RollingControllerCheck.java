@@ -1,0 +1,137 @@
+package expo.modules.btclocalanalysis;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
+
+public final class RollingControllerCheck {
+    static final long WALL=1766649602000L,ELAPSED=100000L;
+    static int passed;
+    static void check(boolean ok,String label){
+        if(!ok)throw new AssertionError(label);
+        passed++;System.out.println("PASS "+label);
+    }
+    static final class Clock implements ClosedPairPolicy.Clock{
+        long t;
+        Clock(long t){this.t=t;}
+        public long wall(){return WALL+t;}
+        public long elapsed(){return ELAPSED+t;}
+        public void sleep(long ms){t+=ms;}
+    }
+    static RestClockLedger.Entry entry(String name,long at,long response){
+        return new RestClockLedger.Entry(name,WALL+at,WALL+at+response,ELAPSED+at,ELAPSED+at+response);
+    }
+    static List<RestClockLedger.Entry> initial(){
+        List<RestClockLedger.Entry> v=new ArrayList<>();
+        for(int i=0;i<19;i++)v.add(entry("initial",5000L+i*3500L,100L));
+        return v;
+    }
+    static void budgets()throws Exception{
+        Clock c=new Clock(73000);
+        RollingRestBudget b=new RollingRestBudget(c,WALL,ELAPSED,initial());
+        long end=b.before(c.elapsed()+95000L,()->true,60000L,0L,true);
+        check(c.t>=103500L,"initial 19 reads count against rolling 95s quota");
+        check(c.wall()-end>=2000L&&end+60000L-c.wall()>24000L,"pair starts away from close boundary");
+        long first=c.t;c.t+=100;
+        b.received(entry("1m",first,100),ELAPSED+168000L,()->true);
+        long end2=b.before(ELAPSED+168000L,()->true,60000L,0L,false);
+        check(c.t-first>=3500L&&end==end2,"second request respects original gap and same close");
+        long second=c.t;c.t+=100;
+        b.received(entry("1m",second,100),ELAPSED+168000L,()->true);
+        // A series of refreshes never exceeds 19 in an actual 95-second window.
+        List<Long> requests=new ArrayList<>();
+        for(int i=0;i<19;i++)requests.add(5000L+i*3500L);
+        requests.add(first);requests.add(second);
+        for(int i=0;i<80;i++){
+            long deadline=c.elapsed()+95000;
+            b.before(deadline,()->true,0,0,false);
+            long at=c.t;requests.add(at);c.t+=100;
+            b.received(entry("risk",at,100),deadline,()->true);
+        }
+        for(int i=0;i<requests.size();i++){
+            long at=requests.get(i);int count=0;
+            for(long x:requests)if(x<=at&&at-x<95000)count++;
+            if(count>19)throw new AssertionError("quota exceeded at "+at);
+            if(i>0&&at-requests.get(i-1)<3500)throw new AssertionError("pace");
+        }
+        check(true,"80 rolling requests preserve global sliding cap and original spacing");
+        Clock d=new Clock(73000);
+        b=new RollingRestBudget(d,WALL,ELAPSED,initial());
+        try{b.before(d.elapsed()+20000,()->true,0,0,false);throw new AssertionError();}
+        catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.DEADLINE,"quota wait cannot extend deadline");}
+        try{b.before(d.elapsed()+95000,()->false,0,0,false);throw new AssertionError();}
+        catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.CANCELLED,"visibility cancellation sends no request");}
+        List<RestClockLedger.Entry> bad=initial();
+        bad.set(8,entry("initial",10000,100));
+        try{new RollingRestBudget(d,WALL,ELAPSED,bad);throw new AssertionError();}
+        catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.RESPONSE,"initial raw request order independently rejected");}
+        b=new RollingRestBudget(d,WALL,ELAPSED,initial());
+        b.before(d.elapsed()+95000,()->true,0,0,false);
+        long req=d.t;d.t+=100;
+        try{
+            b.received(new RestClockLedger.Entry("risk",WALL+req,WALL+req+100,ELAPSED+req+501,ELAPSED+req+100),d.elapsed()+95000,()->true);
+            throw new AssertionError();
+        }catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.RESPONSE,"invalid response dual-clock fails closed");}
+    }
+    static final class TestPort implements RollingForegroundController.Port<String>{
+        final Clock clock=new Clock(73000);
+        final RollingFrameBuffer roll=new RollingFrameBuffer();
+        final CompletableFuture<String> read=new CompletableFuture<>();
+        final List<String> displays=new ArrayList<>();
+        int tick,refreshes,applied,prepares,finalizes;
+        boolean wrong,failRead,cancelWithPending,wrongCurrent,stopped;
+        TestPort(){
+            LiveFrameBuffer orig=new LiveFrameBuffer();
+            long id=orig.begin(WALL,ELAPSED);
+            orig.append(id,WALL+1000,ELAPSED+1000,"initial");
+            var snapshot=orig.snapshot(id,WALL+70000,ELAPSED+70000);
+            if(!roll.activate(snapshot,orig.snapshot(id,WALL+72000,ELAPSED+72000),ELAPSED+95000))throw new AssertionError();
+        }
+        public boolean active(){return roll.active()&&!stopped;}
+        public long wall(){return clock.wall();}
+        public long elapsed(){return clock.elapsed();}
+        public void sleep(long ms){clock.sleep(ms);if(tick>=(cancelWithPending?2:11))stopped=true;}
+        public RollingFrameBuffer.Batch checkpoint(){
+            tick++;
+            if(!roll.append(1,wall(),elapsed(),"frame:"+tick))throw new AssertionError();
+            return roll.checkpoint(1,wall(),elapsed());
+        }
+        public RollingFrameBuffer.Receipt acknowledge(RollingFrameBuffer.Batch b,long next){return roll.acknowledge(b,next,wall(),elapsed());}
+        public boolean current(RollingFrameBuffer.Receipt r){return roll.currentAcknowledgement(r,1,wall(),elapsed());}
+        public RollingForegroundController.Step step(RollingFrameBuffer.Batch b,String completed,long deadline){
+            if(completed!=null){if(!"pair".equals(completed))throw new AssertionError();applied++;}
+            if(tick==3&&!cancelWithPending){
+                if(failRead)read.completeExceptionally(new IllegalStateException("simulated HTTP error"));
+                else read.complete("pair");
+            }
+            return new RollingForegroundController.Step(b.next()+(wrong?1:0),applied==1,applied==0?List.of("period:1m"):List.of());
+        }
+        public boolean prepare(long deadline){if(applied!=1)throw new AssertionError("stale prepare");prepares++;return true;}
+        public boolean finalizeDecision(long deadline){
+            finalizes++;
+            if(wrongCurrent&&finalizes==1)roll.append(1,wall(),elapsed(),"racing raw frame");
+            return true;
+        }
+        public Future<String> refresh(String name){if(!"period:1m".equals(name))throw new AssertionError();refreshes++;return read;}
+        public void display(String state){displays.add(state);}
+    }
+    public static void main(String[] args)throws Exception{
+        budgets();
+        TestPort p=new TestPort();new RollingForegroundController<>(p).run();
+        check(p.refreshes==1&&p.applied==1&&p.tick>=10,"one async double read while checkpoints continue");
+        check(p.prepares==1&&p.finalizes==1&&p.displays.contains("candidate"),"one nonpublishing two-stage evaluation per minute");
+        p=new TestPort();p.wrongCurrent=true;new RollingForegroundController<>(p).run();
+        check(p.finalizes==2&&p.displays.contains("candidate"),"racing raw frame requires new first/second decision before candidate state");
+        p=new TestPort();p.wrong=true;
+        try{new RollingForegroundController<>(p).run();throw new AssertionError();}
+        catch(IllegalStateException e){check(p.prepares==0&&p.refreshes==0,"wrong worker sequence rejects before refresh or strategy");}
+        p=new TestPort();p.failRead=true;
+        try{new RollingForegroundController<>(p).run();throw new AssertionError();}
+        catch(java.util.concurrent.ExecutionException e){check(p.prepares==0&&p.applied==0,"REST error aborts, no partial result or decision");}
+        p=new TestPort();p.cancelWithPending=true;
+        try{new RollingForegroundController<>(p).run();}catch(IllegalStateException ignored){}
+        check(p.read.isCancelled()&&p.prepares==0,"cancel pending public refresh on foreground loss");
+        System.out.println("rolling controller/budget checks: "+passed);
+    }
+}
