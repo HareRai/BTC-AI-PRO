@@ -8,18 +8,21 @@ from unittest.mock import MagicMock
 import pytest
 
 from app import collector
-from app.archive import boundary, candle, now
+from app.archive import boundary, candle
 from app.collector import TOPICS, Collector
 from app.market import STEPS, SYMBOL
 
 
-@pytest.mark.parametrize("fault", ["volume", "future", "shape", "disconnect"])
+@pytest.mark.parametrize(
+    "fault",
+    ["volume", "future", "early_boundary", "shape", "disconnect", "volume_close_error", "unknown_frame"],
+)
 def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fault):
     c = Collector(MagicMock())
     ws = MagicMock()
     dial = MagicMock()
     dial.return_value.__enter__.return_value = ws
-    stamp = now()
+    stamp = 1766649600000 - (1000 if fault == "early_boundary" else 30000)
     monkeypatch.setattr(collector, "now", lambda: stamp)
     monkeypatch.setattr(c.db, "disputed_intervals", lambda: [])
     monkeypatch.setattr(collector, "connect", dial)
@@ -38,10 +41,14 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         "future": bar("1m", T=boundary("1m", stamp) + STEPS["1m"]),
         "shape": json.dumps(dict(code=0, dataType=SYMBOL + "@kline_1m", s=SYMBOL, data=[])),
     }
+    bad["early_boundary"] = bad["future"]
+    bad["volume_close_error"] = bad["volume"]
+    bad["unknown_frame"] = "{invalid; raw text must never appear}"
     frames = iter(prefix)
     fault_delivered = False
     after_fault = []
     closing = []
+    evidence_at_close = []
 
     def recv(*, timeout):
         nonlocal fault_delivered
@@ -65,6 +72,9 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
 
     def exit_transport(*_):
         closing.append((c.status()["valid"], c.state, set(c.pending), c.item("price")["state"]))
+        evidence_at_close.append(c.disconnect_evidence())
+        if fault == "volume_close_error":
+            raise OSError("synthetic close handshake masks original exception")
         return False
 
     ws.recv.side_effect = recv
@@ -77,6 +87,29 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         assert c.state == "reconnecting"
         assert c.stats["disconnects"] == 1
         assert c.stats["invalid"] == (0 if fault == "disconnect" else 1)
+        category = {
+            "volume": "forming_volume_regression",
+            "volume_close_error": "forming_volume_regression",
+            "future": "market_timestamp",
+            "early_boundary": "candle_boundary",
+            "shape": "candle_identity_or_shape",
+            "disconnect": "transport_timeout",
+            "unknown_frame": "frame_json",
+        }[fault]
+        receipt = dict(
+            session=1,
+            at=stamp,
+            stage="receive" if fault == "disconnect" else "parse",
+            category=category,
+            subscriptions=9,
+            last_ping=stamp,
+        )
+        assert evidence_at_close == [receipt]
+        assert c.disconnect_evidence() == receipt
+        # External reads cannot change retained diagnostic evidence.
+        other = c.disconnect_evidence()
+        other["category"] = "tampered"
+        assert c.disconnect_evidence() == receipt
         # Even a quick reconnection with new bar evidence cannot reuse the
         # previous session's otherwise fresh trade as its live price.
         c.generation += 1
@@ -89,8 +122,17 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         assert c.item("price")["time"] == stamp
         c.publish("price", dict(symbol=SYMBOL, price="10", time=stamp), stamp, "WS")
         assert c.status()["valid"] is True
+        assert c.disconnect_evidence() == receipt
     finally:
         c.close()
+
+
+def test_disconnect_category_never_echoes_untrusted_text():
+    for error in (ValueError("arbitrary payload"), collector.Invalid("custom untrusted reason")):
+        assert collector.disconnect_category(error, "parse") == "invalid_frame"
+    assert collector.disconnect_category(TimeoutError("raw detail"), "receive") == "transport_timeout"
+    assert collector.disconnect_category(TimeoutError("raw detail"), "watchdog") == "heartbeat_or_ack_timeout"
+    assert collector.disconnect_category(OSError("raw detail"), "dial") == "transport_failure"
 
 
 def reconcile_setup(c, monkeypatch, stamp):

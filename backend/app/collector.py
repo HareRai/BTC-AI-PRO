@@ -37,6 +37,47 @@ PERIOD = {
 }
 
 
+def disconnect_category(exc, stage):
+    """Only fixed public diagnostic categories; never log raw frames/messages."""
+    if stage == "parse":
+        known = {
+            "regression": "forming_volume_regression",
+            "boundary": "candle_boundary",
+            "timestamp": "market_timestamp",
+            "trade timestamp": "trade_timestamp",
+            "ack": "subscription_ack",
+            "unsubscribed": "unsubscribed_channel",
+            "numeric": "market_numeric",
+            "range": "market_range",
+            "OHLC": "candle_ohlc",
+            "abnormal range": "candle_range",
+            "response": "business_response",
+            "subscription error": "business_response",
+            "symbol": "candle_identity_or_shape",
+            "candle identity": "candle_identity_or_shape",
+            "empty": "market_shape",
+            "unexpected topic or empty data": "trade_shape",
+            "invalid trade type": "trade_shape",
+            "invalid trade": "trade_fields",
+            "id": "trade_id",
+            "oversize": "frame_size",
+        }
+        if type(exc) in (Invalid, ValueError) and len(exc.args) == 1 and type(exc.args[0]) is str:
+            return known.get(exc.args[0], "invalid_frame")
+        if isinstance(exc, json.JSONDecodeError):
+            return "frame_json"
+        if isinstance(exc, UnicodeError):
+            return "frame_encoding"
+        if isinstance(exc, (KeyError, TypeError, IndexError, OverflowError)):
+            return "frame_shape"
+        return "frame_processing"
+    if stage == "watchdog":
+        return "heartbeat_or_ack_timeout"
+    if isinstance(exc, TimeoutError):
+        return "transport_timeout"
+    return "transport_failure"
+
+
 def quality(age, ttl):
     if age < -5000 or age > ttl:
         return "stale"
@@ -61,6 +102,7 @@ class Collector:
         self.acks: set[str] = set()
         self.last_ping = 0
         self.generation = 0
+        self.last_disconnect = None
         self.error: dict[str, str] = {}
         self.limited = 0
         self.handle = None
@@ -179,8 +221,21 @@ class Collector:
                     self.forming[i] = row
                     self.stats[i] += 1
 
-    def invalidate_socket(self):
+    def disconnect_evidence(self):
         with self.cache_lock:
+            return None if self.last_disconnect is None else self.last_disconnect.copy()
+
+    def invalidate_socket(self, exc=None, stage=None):
+        with self.cache_lock:
+            if exc is not None:
+                self.last_disconnect = dict(
+                    session=self.generation,
+                    at=now(),
+                    stage=stage,
+                    category=disconnect_category(exc, stage),
+                    subscriptions=len(self.acks),
+                    last_ping=self.last_ping,
+                )
             self.state = "reconnecting"
             self.pending = set(STEPS)
             # Keep the timestamp waterline for late REST responses, but the
@@ -193,6 +248,8 @@ class Collector:
     def socket_loop(self):
         failures = 0
         while not self.stop.is_set():
+            stage = "dial"
+            recorded = False
             try:
                 with connect(URL, open_timeout=12, close_timeout=2) as ws:
                     with self.cache_lock:
@@ -205,16 +262,20 @@ class Collector:
                         started = now()
                         self.state = "connecting"
                     try:
+                        stage = "subscribe"
                         for key in TOPICS:
                             ws.send(json.dumps(dict(id=key, dataType=key, reqType="sub")))
                         while not self.stop.is_set():
+                            stage = "receive"
                             raw = ws.recv(timeout=20)
+                            stage = "parse"
                             try:
                                 self.accept(raw)
                             except (ValueError, KeyError, TypeError, IndexError):
                                 self.stats["invalid"] += 1
                                 # Never carry a rejected frame into a live session.
                                 raise
+                            stage = "watchdog"
                             if now() - (self.last_ping or started) > 25000 or (
                                 len(self.acks) != len(TOPICS) and now() - started > 20000
                             ):
@@ -224,6 +285,13 @@ class Collector:
                                     self.state = "connected"
                                 if now() - started > 30000:
                                     failures = 0
+                    except Exception as exc:
+                        # Preserve the first failure before close-handshake code
+                        # can replace it with a second transport exception.
+                        if not self.stop.is_set():
+                            self.invalidate_socket(exc, stage)
+                            recorded = True
+                        raise
                     finally:
                         # Invalidate before the transport context performs its
                         # potentially blocking close handshake.
@@ -232,10 +300,14 @@ class Collector:
                 if self.stop.is_set():
                     break
                 self.stats["disconnects"] += 1
-                self.invalidate_socket()
+                if not recorded:
+                    self.invalidate_socket(exc, stage)
                 self.ws = None
                 try:
-                    self.db.event("disconnect", dict(reason=type(exc).__name__))
+                    self.db.event(
+                        "disconnect",
+                        dict(reason=type(exc).__name__, evidence=self.disconnect_evidence()),
+                    )
                 except Exception:
                     self.stats["storage_errors"] += 1
                 failures += 1
