@@ -1,0 +1,13 @@
+# Second strict soak: real failure retained (2026-12-30 JST)
+
+- Exact evidence-only candidate: e3669d99cc221fe25811b053a75c71422041e6e0, runtime from bac1139540c0d9d6dd8265e10bec3dc77afb0c41.
+- [Run 52633078229](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52633078229), job 162876050019. [Original workflow artifact](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52633078229/artifacts/18193100372), digest a973fd4b66f3de606fc46e5d874d8ddc32bece5d56266af785aa21f9da88950c.
+- Extracted all eight original application JSONL records with no filtering of failures; SHA256 in SHA256SUMS. The workflow log remains the source of traceback and job timings.
+- First admitted session at epoch ms 1798585470456; eight periods rechecked and all nine subscribed. Natural same-session 1m WS cumulative volume went from 0.8931 to 0.8929 in 315 ms, with fault receipt at 1798585532444 (about 62 seconds after initial admission). A prior source of WS, not REST, was retained.
+- At the next minute sample, connection was reconnecting, all eight periods pending, one invalid frame and disconnect. Publication ready was false, published count zero. The original counter-progression assertion failed; the strict 120-minute result is FAIL, not a recovery pass. The test deliberately stopped without waiting for the existing five-minute quarantine.
+
+## Next diagnostic, not a proposed relaxation
+
+The [official BingX swap public WebSocket reference](https://github.com/BingX-API/api-ai-skills/blob/main/skills/swap-ws-market/api-reference.md#subscribe-k-line-data) describes cumulative base volume and a candle OPEN timestamp, not an authoritative update sequence. The local order of arrival does not establish which server view is newer. We cannot declare a decrease harmless, treat a trade ID as a sequence, clamp the value, or approve the existing stream merely after receiving an additional message.
+
+A bounded separate read-only diagnostic (`backend/tools/phase8_trade_witness.py`) uses nine public channels, preserves up to eight initial rollback pairs including normalized OHLCV and time-field presence, aggregates actual deduplicated trade timestamps and quantities across two fully bracketed 1m windows, and compares to two exact successive post-close REST reads. Equal-time ambiguous endpoints remain unknown. There is no database, strategy generation, live admission, publication, or automatic retry of the socket. A retrospective matching OHLCV is only a diagnostic observation, not proof of the completeness of interim trades or future candle data. A mismatch is retained as data, not a claimed functional pass. No timeout or gate of the original runtime or strict acceptance changed.

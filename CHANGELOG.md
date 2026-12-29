@@ -180,3 +180,5 @@
 - 迁移 0007、独立工作进程和私有 API 支持排队、取消、恢复、分页、对比与导出。安卓回测页支持配置、进度、图表、交易和本地文件保存。
 - 修复可立即成交限价的价格保护和压力滑点一致性。历史缺失结算单独记录。修正安卓设备判空，统一旧图表测试的 SQLite 与读取时钟。原断言和覆盖门槛保留。
 - [验收记录与限制](docs/acceptance/PHASE_05.md)区分真实历史、人工测试、构建验证和真机状态。
+
+- Phase 8: the repeat strict soak (52633078229) again failed on a natural same-socket 1m cumulative volume decrease (0.8931 to 0.8929, 315 ms) after approximately 62 seconds of admission. Preserve all eight application records with digest. Added a separate public trade witness diagnosis comparing deduplicated trade-derived closed 1m OHLCV against two exact REST reads; no strategy or admission, no runtime changes, no relaxation of strict acceptance. Diagnostic match does not prove live readiness.
