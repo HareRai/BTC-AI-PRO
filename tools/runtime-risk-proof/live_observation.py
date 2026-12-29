@@ -76,6 +76,7 @@ class Observation(core.Core):
         self.state = "disconnected"
         self.db = SimpleNamespace(disputed_intervals=lambda: sorted(self.disputed))
         self.changed = threading.Event()
+        self.cache_lock = threading.Lock()
         self.ws = None
         self.reset()
 

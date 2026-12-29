@@ -49,6 +49,7 @@ class Collector:
         self.stop = threading.Event()
         self.changed = threading.Event()
         self.lock = threading.Lock()
+        self.cache_lock = threading.Lock()
         self.threads: list[threading.Thread] = []
         self.ws = None
         self.cache: dict[str, dict] = {}
@@ -219,13 +220,17 @@ class Collector:
                 self.stop.wait(min(60, 2 ** min(failures, 6)) + random.random())
 
     def publish(self, name, data, t, source):
-        if self.cache.get(name, {}).get("time", 0) > t:
-            return
-        self.cache[name] = dict(
-            name=name, time=t, received=now(), source="BingX " + source, data=data, cached=False
-        )
-        self.error.pop(name, None)
-        self.changed.set()
+        # WS and REST have independent worker threads. Check and replace in
+        # one critical section; an older in-flight update must not rewind price.
+        # No network or database operations under this lock.
+        with self.cache_lock:
+            if self.cache.get(name, {}).get("time", 0) > t:
+                return
+            self.cache[name] = dict(
+                name=name, time=t, received=now(), source="BingX " + source, data=data, cached=False
+            )
+            self.error.pop(name, None)
+            self.changed.set()
 
     def item(self, name):
         x = self.cache.get(name)
