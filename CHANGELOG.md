@@ -182,3 +182,5 @@
 - [验收记录与限制](docs/acceptance/PHASE_05.md)区分真实历史、人工测试、构建验证和真机状态。
 
 - Phase 8: the repeat strict soak (52633078229) again failed on a natural same-socket 1m cumulative volume decrease (0.8931 to 0.8929, 315 ms) after approximately 62 seconds of admission. Preserve all eight application records with digest. Added a separate public trade witness diagnosis comparing deduplicated trade-derived closed 1m OHLCV against two exact REST reads; no strategy or admission, no runtime changes, no relaxation of strict acceptance. Diagnostic match does not prove live readiness.
+
+- Phase 8: actual trade witness obtained 642 distinct trades across two closed minutes. Both official REST pairs agreed; trade-only aggregation matched all fields in only one of two (other open differed), so never use it as authoritative OHLCV. Added isolated rolling closed-authority research with exact paired confirmed closed REST, overlap continuity, original historical analysis and six detectors, separately timestamped trade freshness. Original strict live admission, risk gates, and publication unchanged and still not accepted; no APK or strategy ticket released.
