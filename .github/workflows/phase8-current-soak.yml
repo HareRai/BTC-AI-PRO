@@ -1,5 +1,5 @@
 name: Phase 8 exact candidate isolated public market soak
-# Same strict 120-minute acceptance; exact recovery fence does not excuse a failed session.
+# Unchanged strict 120-minute acceptance after one actual guarded recovery passed; no exception for disconnects.
 on:
   push:
     branches: [feat/phase8-production-release]
