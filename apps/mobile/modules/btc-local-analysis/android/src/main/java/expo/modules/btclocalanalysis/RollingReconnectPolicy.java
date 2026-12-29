@@ -1,13 +1,15 @@
 package expo.modules.btclocalanalysis;
 
-/** Foreground retry opportunity for an already established rolling session.
+/** Foreground retry opportunity for an established rolling session or an exactly
+ * observed 1m volume incident. The separate incident fence still requires a
+ * fresh closed-bar proof before any rolling admission.
  * No retry restores an old socket, worker, page, quote, or decision. The
  * original 95s acquisition is started anew only after the normal owner claim.
  */
 final class RollingReconnectPolicy {
     static final long QUIET_MS=300000L, MAX_WAIT_MS=1800000L, WAKE_WINDOW_MS=10000L;
     static final int MAX_RETRIES=3;
-    enum Cause { WIRE_ENDED, NETWORK, RATE_LIMIT, QUOTA_WAIT, TERMINAL }
+    enum Cause { WIRE_ENDED, NETWORK, RATE_LIMIT, QUOTA_WAIT, VOLUME_1M, TERMINAL }
     static Cause cause(ClosedPairPolicy.Reason reason,boolean wireEnded){
         if(reason==ClosedPairPolicy.Reason.NETWORK)return Cause.NETWORK;
         if(reason==ClosedPairPolicy.Reason.RATE_LIMIT)return Cause.RATE_LIMIT;

@@ -23,6 +23,45 @@ HANDOFF = 2000
 IDENTITY = ("session", "startWall", "startElapsed")
 
 
+def verify_volume_recovery(incidents, start, records):
+    """New-session working inputs only; the prior suspect OHLCV is never used.
+
+    The caller has already passed original exact two-page comparison for all
+    eight periods and the complete strict recording. A coordinate in the
+    working 1m history must appear as an actually closed, freshly verified
+    row; strictly earlier coordinates are outside every input to this run,
+    not claimed as repaired history.
+    """
+    if (not isinstance(incidents, list) or not 1 <= len(incidents) <= 16
+            or type(start) is not int or start < 1500000000000):
+        raise ValueError("volume recovery coordinates")
+    rows = [json.loads(row[1]) for row in records["1m"]]
+    if not rows:
+        raise ValueError("volume recovery history")
+    by_open = {row["time"]: row for row in rows}
+    earliest = min(by_open)
+    confirmed, outside, seen = [], [], set()
+    for incident in incidents:
+        if not isinstance(incident, dict) or set(incident) != {"open", "priorReceipt"}:
+            raise ValueError("volume recovery shape")
+        opening, prior = incident["open"], incident["priorReceipt"]
+        if (type(opening) is not int or type(prior) is not int
+                or not 1500000000000 <= opening <= 9999999999999
+                or opening % STEPS["1m"] or not opening <= prior < opening + STEPS["1m"]
+                or opening in seen or start < prior + 300000):
+            raise ValueError("volume recovery timing")
+        seen.add(opening)
+        if opening < earliest:
+            outside.append(opening)
+            continue
+        found = by_open.get(opening)
+        if (found is None or found["closed"] is not True
+                or found["end"] != opening + STEPS["1m"] or found["requested"] < start):
+            raise ValueError("affected 1m was not independently confirmed")
+        confirmed.append(opening)
+    return {"confirmed": confirmed, "outside": outside}
+
+
 class ContinuousObservation:
     def __init__(self):
         self.close()
@@ -97,7 +136,13 @@ class ContinuousObservation:
                 for page in periods[period]:
                     self._read(page, self.wall, self.elapsed)
 
+            recovery = None
+
             def inspect(observation, sid, raw, clock):
+                nonlocal recovery
+                if "volumeRecovery" in packet:
+                    recovery = verify_volume_recovery(
+                        packet["volumeRecovery"], self.identity[1], observation.records)
                 risk = RiskInputs()
                 risk.configure(profile)
                 end = clock[0]
@@ -120,7 +165,8 @@ class ContinuousObservation:
             if not result.get("ready") or result.get("inspection") is not True:
                 return self.fail("initial strict admission failed")
             # Never 'promote' an initial frozen capture to a current strategy.
-            return self.receipt("awaiting current same-session checkpoint")
+            return self.receipt("awaiting current same-session checkpoint",
+                                **({"volume_recovery": recovery} if recovery is not None else {}))
         except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
             return self.fail("initial protocol")
 

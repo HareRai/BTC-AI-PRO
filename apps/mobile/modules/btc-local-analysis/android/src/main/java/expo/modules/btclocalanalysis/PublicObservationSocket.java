@@ -48,6 +48,11 @@ final class PublicObservationSocket implements AutoCloseable {
     private long clockStartWall,clockStartElapsed;
     private volatile boolean opened,closed;
     private boolean wireEnded; // only explicit remote transport failure after exact rolling activation
+    private java.util.function.Consumer<FormingVolumeStop.Regression> volumeStopListener;
+    synchronized void setVolumeStopListener(java.util.function.Consumer<FormingVolumeStop.Regression> listener){
+        if(socket!=null||session!=0||closed)throw new IllegalStateException("volume listener must precede start");
+        volumeStopListener=listener;
+    }
     private LiveReadGate preReadGate;
     private final FormingVolumeStop formingVolumeStop=new FormingVolumeStop();
     private int frameNumber;
@@ -167,7 +172,13 @@ final class PublicObservationSocket implements AutoCloseable {
                             formingVolumeStop.observe(period,((Number)t).longValue(),(String)v,wall,frameNumber);
                             // Fail-only early stop. Subsequent REST reads are
                             // cancelled; nothing from this session is reused.
-                            if(formingVolumeStop.failure()!=null){close();return;}
+                            if(formingVolumeStop.failure()!=null){
+                                // Revoke native current evidence before notifying the
+                                // coordinate-only persistent incident fence.
+                                close();
+                                if(volumeStopListener!=null)volumeStopListener.accept(formingVolumeStop.regression());
+                                return;
+                            }
                         }
                     }
                 }

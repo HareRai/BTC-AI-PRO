@@ -65,8 +65,18 @@ async function rolling(id,mode,packet,periods,profile,serial){
          new Set(result.needs).size!==result.needs.length||!result.needs.every(x=>needsAllowed.has(x)))throw Error();
       lastRollingWall=packet.wall;
     }
+    let volume_recovery;
+    if(start&&Object.hasOwn(packet,"volumeRecovery")){
+      const proof=result.volume_recovery, openings=packet.volumeRecovery.map(x=>x.open);
+      if(!serialMode||!proof||Object.keys(proof).length!==2||!Array.isArray(proof.confirmed)||!Array.isArray(proof.outside))throw Error();
+      const values=[...proof.confirmed,...proof.outside];
+      if(values.length!==openings.length||new Set(values).size!==values.length||
+         !values.every(n=>Number.isSafeInteger(n)&&openings.includes(n)))throw Error();
+      volume_recovery={confirmed:proof.confirmed,outside:proof.outside};
+    }else if(Object.hasOwn(result,"volume_recovery"))throw Error();
     self.postMessage({id,...serialReceipt,stage:start?"rolling-started":"rolling-batch",accepted:true,
-      next_frame:next,ready:result.ready,publish:false,...(step?{needs:result.needs}:{})});
+      next_frame:next,ready:result.ready,publish:false,...(step?{needs:result.needs}:{}),
+      ...(volume_recovery?{volume_recovery}:{})});
   }else{
     if(result.ready!==false||!fresh(lastRollingWall,2000))throw Error();
     if(mode==="rolling_shadow"){

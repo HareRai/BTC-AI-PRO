@@ -54,6 +54,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private static long lastStart = -60000;
     private static long rateLimitedUntil;
     private static long rollingQuietUntil;
+    private static RollingVolumeFence volumeFence;
+    private static long volumeQuietUntil;
     private static boolean cooldownLoaded;
     private static int bootCount(Context context){
         try{return Settings.Global.getInt(context.getContentResolver(),Settings.Global.BOOT_COUNT,-1);}
@@ -100,6 +102,56 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
     private static synchronized long rollingWait(long now){return Math.max(0L,rollingQuietUntil-now);}
 
+
+    private static android.content.SharedPreferences volumePrefs(Context context){
+        return context.getApplicationContext().getSharedPreferences("rolling_volume_incident_v1",Context.MODE_PRIVATE);
+    }
+    private static synchronized void restoreVolumeFence(Context context){
+        if(volumeFence!=null)return;
+        try{volumeFence=RollingVolumeFence.restore(volumePrefs(context).getString("coordinates",""));}
+        catch(RuntimeException e){volumeFence=new RollingVolumeFence();volumeFence.block();}
+        // On process restoration, a recent incident must still satisfy a
+        // monotonic quiet window. Wall time alone cannot accelerate recovery.
+        if(!volumeFence.snapshot().isEmpty()&&!volumeFence.ready(System.currentTimeMillis()))
+            volumeQuietUntil=SystemClock.elapsedRealtime()+RollingVolumeFence.QUIET_MS;
+    }
+    private static synchronized boolean persistVolumeFence(Context context){
+        try{
+            if(volumePrefs(context).edit().putString("coordinates",volumeFence.serialize()).commit())return true;
+        }catch(RuntimeException ignored){}
+        volumeFence.block();return false;
+    }
+    private static synchronized void rememberVolumeIncident(Context context,FormingVolumeStop.Regression regression){
+        if(regression==null||regression.affectedMinuteOpen()<=0L)return;
+        restoreVolumeFence(context);
+        String prior=volumeFence.serialize();
+        volumeFence.add(regression.affectedMinuteOpen(),regression.receivedWall());
+        if(!prior.equals(volumeFence.serialize()))
+            volumeQuietUntil=SystemClock.elapsedRealtime()+RollingVolumeFence.QUIET_MS;
+        persistVolumeFence(context);
+    }
+    private static synchronized boolean volumeReady(long wall){return volumeFence!=null&&SystemClock.elapsedRealtime()>=volumeQuietUntil&&volumeFence.ready(wall);}
+    private static synchronized java.util.List<RollingVolumeFence.Incident> volumeSnapshot(){
+        return volumeFence.snapshot();
+    }
+    private static java.util.List<Long> recoveryCoordinates(JSONArray a)throws org.json.JSONException{
+        if(a.length()>RollingVolumeFence.MAX)throw new IllegalArgumentException("volume proof size");
+        java.util.ArrayList<Long> out=new java.util.ArrayList<>();
+        for(int i=0;i<a.length();i++){
+            Object value=a.get(i);
+            if(!(value instanceof Long||value instanceof Integer))throw new IllegalArgumentException("volume proof coordinate");
+            out.add(((Number)value).longValue());
+        }
+        return out;
+    }
+    private static synchronized boolean completeVolumeRecovery(Context context,java.util.List<RollingVolumeFence.Incident> incidents,
+            JSONObject first)throws org.json.JSONException{
+        if(incidents.isEmpty())return !first.has("volume_recovery")&&volumeFence.snapshot().isEmpty()&&!volumeFence.blocked();
+        JSONObject proof=first.getJSONObject("volume_recovery");
+        if(proof.length()!=2||!volumeFence.clear(incidents,recoveryCoordinates(proof.getJSONArray("confirmed")),
+                recoveryCoordinates(proof.getJSONArray("outside"))))return false;
+        return persistVolumeFence(context);
+    }
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
@@ -121,7 +173,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
 
     public ClosedAnalysisPane(Context context) {
         super(context);
-        restoreRateLimit(context);
+        restoreRateLimit(context);restoreVolumeFence(context);
         setOrientation(VERTICAL);
         status = new TextView(context);
         status.setText("正在加载本地分析引擎。");
@@ -330,12 +382,22 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
     private void closeLive(){cancelBracketProbe();PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
     private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs) throws org.json.JSONException {
+        return encode(snapshot,riskInputs,java.util.Collections.emptyList());
+    }
+    private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs,
+            java.util.List<RollingVolumeFence.Incident> incidents) throws org.json.JSONException {
         JSONArray frames=new JSONArray();
         for(LiveFrameBuffer.Frame f:snapshot.frames)
             frames.put(new JSONObject().put("wall",f.wall).put("elapsed",f.elapsed).put("raw",f.raw));
         JSONObject packet=new JSONObject().put("session",snapshot.session).put("startWall",snapshot.startWall)
             .put("startElapsed",snapshot.startElapsed).put("wall",snapshot.wall).put("elapsed",snapshot.elapsed)
             .put("frames",frames).put("riskInputs",riskInputs);
+        if(!incidents.isEmpty()){
+            JSONArray coordinates=new JSONArray();
+            for(RollingVolumeFence.Incident incident:incidents)
+                coordinates.put(new JSONObject().put("open",incident.open).put("priorReceipt",incident.received));
+            packet.put("volumeRecovery",coordinates);
+        }
         byte[] bytes=packet.toString().getBytes(StandardCharsets.UTF_8);
         if(bytes.length>12*1024*1024)throw new IllegalArgumentException("采集证据过大");
         return Base64.encodeToString(bytes,Base64.NO_WRAP);
@@ -684,13 +746,20 @@ public final class ClosedAnalysisPane extends LinearLayout {
         }finally{journal.close();}
     }
     private RollingOutcome continueRolling(int id,int run,ClosedPairPolicy.Clock clock,long start,PublicObservationSocket observer,
-            LiveFrameBuffer.Snapshot snapshot,String initialEncoded,java.util.List<RestClockLedger.Entry> initial,String selectedRisk)throws Exception{
+            LiveFrameBuffer.Snapshot snapshot,String initialEncoded,java.util.List<RestClockLedger.Entry> initial,String selectedRisk,
+            java.util.List<RollingVolumeFence.Incident> incidents)throws Exception{
         long until=Math.min(start+ClosedPairPolicy.LIVE_BUDGET_MS,snapshot.elapsed+15000L);
         JSONObject first=rollingRequest(id,run,1,"rolling_start",initialEncoded,until,observer);
         if(!Boolean.TRUE.equals(first.opt("accepted"))||!Boolean.FALSE.equals(first.opt("ready"))||
             receiptInteger(first,"next_frame")!=snapshot.frames.size()||
             !observer.continueAfterVerifiedInitial(snapshot,start+ClosedPairPolicy.LIVE_BUDGET_MS))
             return RollingOutcome.terminal("原95秒首次核验或原生前缀交接未通过");
+        if(id!=generation||!observer.readyForReads()||!completeVolumeRecovery(getContext(),incidents,first))
+            return RollingOutcome.terminal("异常1m独立收盘复核未完成；实时仍阻断");
+        if(!incidents.isEmpty())ui.post(()->{
+            if(id==generation&&run==job&&rollingRunning)
+                status.setText("异常会话已隔离；新会话八周期双读、受影响历史纳入或排除核验完成，等待当前实时检查。");
+        });
         final long session=snapshot.session;
         java.util.function.BooleanSupplier active=()->id==generation&&observer.currentSession()==session&&observer.readyForReads();
         RollingPublicReader reader=new RollingPublicReader(clock,snapshot.startWall,snapshot.startElapsed,initial,active);
@@ -803,7 +872,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             long at=SystemClock.elapsedRealtime();
             boolean active=rollingRunning&&id==generation&&run==job&&ready&&web!=null&&getWindowVisibility()==VISIBLE&&
                 isAttachedToWindow()&&selectedRisk.equals(riskDraft)&&!riskDraft.isEmpty()&&lastAcquisitionStart()==expectedStart;
-            boolean retry=plan.take(at,active,rateWait(at),Math.max(rollingWait(at),ClosedPairPolicy.PUBLIC_QUOTA.remaining(at)));
+            boolean retry=plan.take(at,active&&volumeReady(System.currentTimeMillis()),rateWait(at),Math.max(rollingWait(at),ClosedPairPolicy.PUBLIC_QUOTA.remaining(at)));
             cancelPendingRollingRecovery();rollingRunning=false;enable(ready);
             if(!retry){if(active)status.setText("自动重新核验未启动；冷却、限额或等待状态不满足，不发布策略。");return;}
             rollingRetries=plan.attempt;
@@ -840,6 +909,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
         final ExecutorService pool=executor;
         if(bracketMode&&(!live||previous!=null||!riskDraft.isEmpty()))return;
         if(rollingMode&&(!live||previous!=null||bracketMode||riskDraft.isEmpty()||rollingRunning))return;
+        if(rollingMode&&!volumeReady(System.currentTimeMillis())){
+            status.setText("已隔离成交量异常；须等待完整冷却和新会话独立收盘复核，不发布策略。");return;
+        }
         final long clickedAt=SystemClock.elapsedRealtime();
         if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||bracketProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
         long quotaWait=ClosedPairPolicy.PUBLIC_QUOTA.remaining(clickedAt);
@@ -852,6 +924,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             return;
         }
         final int id=generation, run=++job;
+        final java.util.List<RollingVolumeFence.Incident> rollingIncidents=rollingMode?volumeSnapshot():java.util.Collections.emptyList();
         final String selectedRisk=riskDraft;
         final boolean independentHistory=!live;
         final boolean historicalRecovery=previous!=null&&previous.historicalOnly()&&independentHistory;
@@ -924,6 +997,9 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         liveReason="等待收盘边界时任务取消或时钟异常";return;
                     }
                     final long start=clock.elapsed();
+                    if(rollingMode&&!volumeReady(clock.wall())){
+                        liveReason="异常1m安全冷却尚未完成";return;
+                    }
                     if(independentHistory){
                         recoveryStartWall=clock.wall();
                         if(historicalRecovery&&(!selectedRisk.isEmpty()||!previous.historyWallAllowed(recoveryStartWall)))return;
@@ -933,6 +1009,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         markAcquisitionStart(start);
                         ui.post(()->{if(id==generation)status.setText("正在连接策略行情九频道，随后核对八周期。");});
                         observer=new PublicObservationSocket();
+                        observer.setVolumeStopListener(regression->rememberVolumeIncident(getContext(),regression));
                         liveSocket=observer;
                         if(id!=generation)return;
                         observer.start();
@@ -1060,7 +1137,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         LiveFrameBuffer.Snapshot snapshot=observer.awaitFreshCapture(observer.currentSession(),minuteEnd,
                             start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
                         if(snapshot!=null){
-                            if(!bracketMode)livePacket=encode(snapshot,riskInputs);
+                            if(!bracketMode)livePacket=rollingMode?encode(snapshot,riskInputs,rollingIncidents):encode(snapshot,riskInputs);
                             captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;
                             captureStartWall=snapshot.startWall;captureStartElapsed=snapshot.startElapsed;
                             stage=hold?"同连接影子核验":"完整采集复核";
@@ -1108,7 +1185,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 if(sampler.attempts()!=RestClockLedger.COUNT||restTimingEntries.size()!=RestClockLedger.COUNT){
                                     liveReason="初次持续会话必须具有完整19次独立读取；已阻断";return;
                                 }
-                                RollingOutcome rolling=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries,selectedRisk);
+                                RollingOutcome rolling=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries,selectedRisk,rollingIncidents);
                                 liveReason=rolling.reason;rollingCause=rolling.cause;
                             }else if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);
@@ -1119,6 +1196,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 } catch(InterruptedException e){Thread.currentThread().interrupt();}
                 catch(Exception e){liveReason="实时证据读取异常";}
                 finally {
+                    final RollingReconnectPolicy.Cause priorRollingCause=rollingCause;
+                    final String priorLiveReason=liveReason;
                     if(observer!=null){
                         observer.close();
                         String timing=observer.timingFailure();
@@ -1131,6 +1210,20 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         }
                     }
                     final FormingVolumeStop.Regression regression=observer==null?null:observer.volumeRegressionReceipt();
+                    if(regression!=null&&regression.affectedMinuteOpen()>0L){
+                        // The listener persists the incident immediately after socket
+                        // close. Repeat idempotently before releasing the process owner.
+                        rememberVolumeIncident(getContext(),regression);
+                        boolean specificRestFailure=false;
+                        for(ClosedPairPolicy.Reason failure:ClosedPairPolicy.Reason.values())
+                            if(failure!=ClosedPairPolicy.Reason.CANCELLED&&failure.label.equals(priorLiveReason))specificRestFailure=true;
+                        if(rollingMode&&!specificRestFailure&&priorRollingCause!=RollingReconnectPolicy.Cause.NETWORK&&
+                            priorRollingCause!=RollingReconnectPolicy.Cause.RATE_LIMIT&&priorRollingCause!=RollingReconnectPolicy.Cause.QUOTA_WAIT&&
+                            (publicRiskFailure==null||publicRiskFailure==ClosedPairPolicy.Reason.CANCELLED)){
+                            rollingCause=RollingReconnectPolicy.Cause.VOLUME_1M;
+                            liveReason="已隔离同根1m累计成交量回退；必须全新会话核对受影响已收盘K线";
+                        }
+                    }
                     liveSocket=null;
                     if(bracketReader!=null){
                         try{bracketReader.close();}catch(RuntimeException ignored){}

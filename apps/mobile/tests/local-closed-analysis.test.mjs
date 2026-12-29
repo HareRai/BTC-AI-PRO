@@ -47,7 +47,7 @@ test("native observer uses bounded public reader and has no publication or JavaS
   assert.match(transport,/SystemClock.elapsedRealtime\(\)\+3000L/);
   assert.match(transport,/result.elapsed<deadline/);
   assert.match(transport,/formingVolumeStop.observe\(period,/);
-  assert.match(transport,/if\(formingVolumeStop.failure\(\)!=null\)\{close\(\);return;\}/);
+  assert.match(transport,/if\(formingVolumeStop.failure\(\)!=null\)\{[\s\S]*?close\(\);\s*if\(volumeStopListener!=null\)volumeStopListener.accept\(formingVolumeStop.regression\(\)\);\s*return;/);
   assert.match(transport,/acknowledgements.contains\(\(String\)obj.opt\("dataType"\)\)/);
   assert.match(transport,/String early=formingVolumeStop.failure\(\)/);
   assert.match(read(base+"FormingVolumeStop.java"),/v.compareTo\(old.volume\)<0/);
@@ -574,7 +574,7 @@ test("rolling automatic recovery is foreground-only, bounded and starts from new
   const retry=pane.slice(start,end);
   assert.match(retry,/pendingRollingRecovery!=plan/);
   assert.match(retry,/id==generation&&run==job&&ready&&web!=null&&getWindowVisibility\(\)==VISIBLE&&\s*isAttachedToWindow\(\)&&selectedRisk.equals\(riskDraft\)&&!riskDraft.isEmpty\(\)&&lastAcquisitionStart\(\)==expectedStart/);
-  assert.match(retry,/plan.take\(at,active,rateWait\(at\),Math.max\(rollingWait\(at\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(at\)\)\)/);
+  assert.match(retry,/plan.take\(at,active&&volumeReady\(System.currentTimeMillis\(\)\),rateWait\(at\),Math.max\(rollingWait\(at\),ClosedPairPolicy.PUBLIC_QUOTA.remaining\(at\)\)\)/);
   assert.match(retry,/cancelPendingRollingRecovery\(\);rollingRunning=false;enable\(ready\)/);
   assert.match(retry,/if\(!retry\)\{[^\n]*return;\}/);
   assert.match(retry,/rollingRetries=plan.attempt;[\s\S]*?poll\(true,null,false,true\)/);
@@ -604,4 +604,28 @@ test("rolling positive candidate can only rehearse a private transaction on curr
   assert.match(controller,/if\(port.elapsed\(\)<=decisionDeadline&&port.current\(ack\)\)/);
   assert.match(journal,/String rehearseAfterIndependentValidation[\s\S]*?return write\(source,limits,at,false\)/);
   assert.match(journal,/if\(commit\)db.setTransactionSuccessful\(\)/);
+});
+
+
+test("known 1m rollback requires persisted incident coordinates and strict fresh-session proof",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"),socket=read(base+"PublicObservationSocket.java"),
+    fence=read(base+"RollingVolumeFence.java"),worker=read("../../../tools/runtime-risk-proof/risk-worker.js"),
+    py=read("../../../tools/runtime-risk-proof/continuous_observation.py");
+  assert.match(socket,/close\(\);\s*if\(volumeStopListener!=null\)volumeStopListener.accept\(formingVolumeStop.regression\(\)\)/);
+  assert.match(pane,/observer.setVolumeStopListener\(regression->rememberVolumeIncident\(getContext\(\),regression\)\)/);
+  assert.match(pane,/volumeFence.add\(regression.affectedMinuteOpen\(\),regression.receivedWall\(\)\);[\s\S]*?volumeQuietUntil=SystemClock.elapsedRealtime\(\)\+RollingVolumeFence.QUIET_MS;\s*persistVolumeFence/);
+  assert.match(pane,/SystemClock.elapsedRealtime\(\)>=volumeQuietUntil&&volumeFence.ready\(wall\)/);
+  assert.match(pane,/if\(rollingMode&&!volumeReady\(clock.wall\(\)\)\)/);
+  assert.match(pane,/packet.put\("volumeRecovery",coordinates\)/);
+  assert.match(pane,/observer.continueAfterVerifiedInitial\(snapshot,start\+ClosedPairPolicy.LIVE_BUDGET_MS\)/);
+  assert.match(pane,/!observer.readyForReads\(\)\|\|!completeVolumeRecovery\(getContext\(\),incidents,first\)/);
+  assert.match(pane,/volumeFence.clear\(incidents,recoveryCoordinates\(proof.getJSONArray\("confirmed"\)\)/);
+  assert.match(pane,/rollingCause=RollingReconnectPolicy.Cause.VOLUME_1M/);
+  assert.match(fence,/incidents.get\(i\)!=supplied.get\(i\)/);
+  assert.match(fence,/startWall-i.received<QUIET_MS/);
+  assert.match(worker,/if\(start&&Object.hasOwn\(packet,"volumeRecovery"\)\)/);
+  assert.match(py,/recovery = verify_volume_recovery\(/);
+  assert.match(py,/found\["closed"\] is not True/);
+  assert.match(py,/result = check_live_recording\(packet, periods, inspection=inspect\)/);
 });

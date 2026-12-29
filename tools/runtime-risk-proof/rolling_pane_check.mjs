@@ -116,4 +116,26 @@ test("missing initial profile cannot start",()=>{
   const h=setup();h.w.beginClosedFeed(17);h.w.beginLiveEvidence(17,"",false,false,true);
   assert.equal(h.workers.length,0);assert.equal(JSON.parse(h.w.takeRollingReceipt(17,1)).failed,true);
 });
+test("volume-recovery receipt accounts for exact one-use incident coordinate",()=>{
+  const h=setup(),worker=h.start();
+  const open=1766649240000, packet={wall:1766649602000,frames:[],volumeRecovery:[{open,priorReceipt:open+1000}]};
+  h.send(17,1,"rolling_start",packet);
+  assert.deepEqual(worker.messages.at(-1).packet.volumeRecovery,packet.volumeRecovery);
+  worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,
+    volume_recovery:{confirmed:[open],outside:[]}});
+  assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)).volume_recovery,{confirmed:[open],outside:[]});
+  assert.equal(h.w.takeRollingReceipt(17,1),null);
+});
+test("absent, wrong, duplicate, or unauthorized volume proof terminates",()=>{
+  const open=1766649240000;
+  for(const proof of [undefined,{confirmed:[open+60000],outside:[]},{confirmed:[open],outside:[open]}]){
+    const h=setup(),worker=h.start();
+    h.send(17,1,"rolling_start",{wall:1766649602000,frames:[],volumeRecovery:[{open,priorReceipt:open+1000}]});
+    worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,volume_recovery:proof});
+    assert.equal(worker.terminated,true);
+  }
+  const h=setup(),worker=h.start();h.send(17,1,"rolling_start");
+  worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,volume_recovery:{confirmed:[open],outside:[]}});
+  assert.equal(worker.terminated,true);
+});
 console.log("rolling pane checks: "+passed);

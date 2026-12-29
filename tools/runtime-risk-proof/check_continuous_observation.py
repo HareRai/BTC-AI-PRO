@@ -139,6 +139,51 @@ def check(check_strategy=False):
         p = checkpoint(s, t, **kw)
         return record(label, s.step(p, p["wall"]), expected)
 
+    # Fresh-session protocol after confirmed same-1m regression.
+    opening = boundary("1m", BASE) - 360000
+    prior = opening + 12000
+    for label, incidents, expected in [
+        ("affected 1m independently closed in new session", [{"open": opening, "priorReceipt": prior}], True),
+        ("old affected 1m strictly outside complete working window",
+         [{"open": opening-300*60000, "priorReceipt": prior-300*60000}], True),
+        ("two known incidents require both coordinates", [{"open": opening, "priorReceipt": prior},
+         {"open": opening-60000, "priorReceipt": prior-60000}], True),
+        ("duplicate incident", [{"open": opening, "priorReceipt": prior}]*2, False),
+        ("cooldown not elapsed", [{"open": opening+120000, "priorReceipt": prior+120000}], False),
+        ("future/unaligned affected open", [{"open": opening+1, "priorReceipt": prior}], False),
+        ("malformed incident with rejected market data", [{"open": opening, "priorReceipt": prior, "volume": "9"}], False),
+        ("empty explicit incident list", [], False),
+    ]:
+        s = ContinuousObservation()
+        p, pages = initial()
+        p["volumeRecovery"] = incidents
+        out = record(label, s.start(p, pages, SETTINGS), False)
+        assert (s.observation is not None) is expected
+        if expected:
+            proof = out["volume_recovery"]
+            assert set(proof["confirmed"] + proof["outside"]) == {v["open"] for v in incidents}
+            assert all(v < opening for v in proof["outside"])
+        else:
+            assert "volume_recovery" not in out
+    s = ContinuousObservation()
+    p, pages = initial()
+    p["volumeRecovery"] = [{"open": opening, "priorReceipt": prior}]
+    for row in pages["1m"][1]["rows"]:
+        if row["time"] == opening:
+            row["volume"] = "11"
+    out = record("affected closed candle disagreement is terminal", s.start(p, pages, SETTINGS), False)
+    assert s.observation is None and "volume_recovery" not in out
+    from continuous_observation import verify_volume_recovery
+    s = ContinuousObservation()
+    p, pages = initial()
+    assert s.start(p, pages, SETTINGS)["publish"] is False
+    records = copy.deepcopy(s.observation.records)
+    records["1m"] = [r for r in records["1m"] if json.loads(r[1])["time"] != opening]
+    try:
+        verify_volume_recovery([{"open": opening, "priorReceipt": prior}], BASE, records)
+        raise AssertionError("missing affected coordinate")
+    except ValueError:
+        results.append(dict(case="missing affected coordinate in working history rejected", ready=False, reason="volume recovery"))
     s = make()
     step(s, "same session after first receipt", 90000, True)
     step(s, "continuous beyond original bounded capture", 110000, True)

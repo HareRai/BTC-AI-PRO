@@ -355,6 +355,14 @@ function startRollingPane(id,profile){
         if(v.accepted!==true||!Number.isSafeInteger(v.next_frame)||v.next_frame<0||
            (p.mode==="rolling_start"&&v.ready!==false)){failRollingPane(r);return;}
         safe.accepted=true;safe.next_frame=v.next_frame;
+        if(p.mode==="rolling_start"&&p.recovery){
+          const proof=v.volume_recovery;
+          if(!proof||Object.keys(proof).length!==2||!Array.isArray(proof.confirmed)||!Array.isArray(proof.outside)){failRollingPane(r);return;}
+          const values=[...proof.confirmed,...proof.outside];
+          if(values.length!==p.recovery.length||new Set(values).size!==values.length||
+             !values.every(n=>Number.isSafeInteger(n)&&p.recovery.includes(n))){failRollingPane(r);return;}
+          safe.volume_recovery={confirmed:proof.confirmed.slice(),outside:proof.outside.slice()};
+        }else if(Object.hasOwn(v,"volume_recovery")){failRollingPane(r);return;}
         if(p.mode==="rolling_step"){
           if(!Array.isArray(v.needs)||v.needs.length>11||new Set(v.needs).size!==v.needs.length||
              !v.needs.every(x=>rollingNeeds.has(x))){failRollingPane(r);return;}
@@ -409,6 +417,12 @@ window.finishRollingInput=(id,serial)=>{
     const initial=p.mode==="rolling_start",now=Date.now();
     if(!Number.isSafeInteger(packet.wall)||packet.wall>now||now-packet.wall>(initial?15000:2000))throw Error();
     if(initial&&activeFeed?.id!==id)throw Error();
+    if(Object.hasOwn(packet,"volumeRecovery")){
+      if(!initial||!Array.isArray(packet.volumeRecovery)||packet.volumeRecovery.length<1||packet.volumeRecovery.length>16||
+         !packet.volumeRecovery.every(x=>x&&Object.keys(x).length===2&&Number.isSafeInteger(x.open)&&Number.isSafeInteger(x.priorReceipt)))throw Error();
+      p.recovery=packet.volumeRecovery.map(x=>x.open);
+      if(new Set(p.recovery).size!==p.recovery.length)throw Error();
+    }
     p.chunks=[];p.sent=true;
     r.worker.postMessage({id,serial,mode:p.mode,packet,
       ...(initial?{periods:activeFeed.periods,profile:r.profile}:{})});
