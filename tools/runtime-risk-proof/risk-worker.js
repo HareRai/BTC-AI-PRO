@@ -1,7 +1,7 @@
 "use strict";
 import {loadPyodide} from "./pyodide.mjs";
 const TOP=new Set(["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py"]);
-let runtime,activeId,stage="idle";
+let runtime,activeId,stage="idle",lastRollingWall;
 const states=new Set(["未配置或配置无效","行情准入未通过","风险输入未通过","无合格候选或风控拒绝",
   "影子候选校验通过但未发布","影子计算异常","等待第二次实时核验","已确认行情分析无效","参考方案或计算条件无效",
   "未取得首次核验","会话、历史或风险证据变化","证据结构异常","第二次行情准入未通过","二次风险复核无效",
@@ -36,12 +36,16 @@ async function rolling(id,mode,packet,periods,profile){
   stage="rolling-working";
   const py=await runtime;
   const at=Date.now();
-  const fresh=limit=>Number.isSafeInteger(packet.wall)&&Date.now()>=packet.wall&&Date.now()-packet.wall<=limit;
-  if((start&&!fresh(15000))||(step&&!fresh(2000)))throw Error();
+  const fresh=(wall,limit)=>Number.isSafeInteger(wall)&&Date.now()>=wall&&Date.now()-wall<=limit;
+  if(start?!fresh(packet.wall,15000):step?!fresh(packet.wall,2000):!fresh(lastRollingWall,2000))throw Error();
   let code;
   if(start)code="import json\nfrom continuous_observation import ContinuousObservation\n_roll=ContinuousObservation()\n_d=json.loads(_rolling_input)\n_r=_roll.start(_d['packet'],_d['periods'],_d['profile'])\njson.dumps(dict(_r,accepted=_roll.observation is not None,next_frame=_roll.next_frame),ensure_ascii=False,allow_nan=False)";
   else if(step)code="import json\n_d=json.loads(_rolling_input)\n_r=_roll.step(_d['packet'],_d['at'])\njson.dumps(dict(_r,accepted=_roll.observation is not None,next_frame=_roll.next_frame),ensure_ascii=False,allow_nan=False)";
-  else code="import json\n_d=json.loads(_rolling_input)\njson.dumps(_roll.shadow(_d['at']),ensure_ascii=False,allow_nan=False)";
+  else {
+    const method={rolling_shadow:"shadow",rolling_prepare:"prepare_private",rolling_finalize:"finalize_private"}[mode];
+    if(!method)throw Error();
+    code="import json\n_d=json.loads(_rolling_input)\njson.dumps(_roll."+method+"(_d['at']),ensure_ascii=False,allow_nan=False)";
+  }
   py.globals.set("_rolling_input",JSON.stringify({packet,periods,profile,at}));
   let result;
   try{result=JSON.parse(py.runPython(code));}
@@ -50,20 +54,31 @@ async function rolling(id,mode,packet,periods,profile){
   if(start||step){
     const next=start?packet.frames.length:packet.first+packet.frames.length;
     if(result.accepted!==true||!Number.isSafeInteger(next)||result.next_frame!==next||
-      (start&&(result.ready!==false||!fresh(15000)))||(step&&!fresh(2000)))throw Error();
+      (start&&(result.ready!==false||!fresh(packet.wall,15000)))||(step&&!fresh(packet.wall,2000)))throw Error();
+    if(step)lastRollingWall=packet.wall;
     self.postMessage({id,stage:start?"rolling-started":"rolling-batch",accepted:true,
       next_frame:next,ready:result.ready,publish:false});
   }else{
-    const count=result.evaluated_families;
-    if(result.ready!==false||!(count===undefined||Number.isInteger(count)&&count>=0&&count<=6))throw Error();
-    self.postMessage({id,stage:"rolling-shadow",evaluated_families:count??0,ready:false,publish:false});
+    if(result.ready!==false||!fresh(lastRollingWall,2000))throw Error();
+    if(mode==="rolling_shadow"){
+      const count=result.evaluated_families;
+      if(!(count===undefined||Number.isInteger(count)&&count>=0&&count<=6))throw Error();
+      self.postMessage({id,stage:"rolling-shadow",evaluated_families:count??0,ready:false,publish:false});
+    }else if(mode==="rolling_prepare"){
+      if(typeof result.prepared!=="boolean")throw Error();
+      self.postMessage({id,stage:"rolling-prepared",prepared:result.prepared,ready:false,publish:false});
+    }else{
+      const passed=result.independent_candidate;
+      if(passed!==undefined&&typeof passed!=="boolean")throw Error();
+      self.postMessage({id,stage:"rolling-finalized",independent_candidate:passed===true,ready:false,publish:false});
+    }
   }
   stage="rolling";
 }
 self.onmessage=async e=>{
   const {id,mode="shadow",packet,periods,profile}=e.data??{};
   try{
-    if(!Number.isSafeInteger(id)||!["warm","shadow","prepare","finalize","rolling_start","rolling_step","rolling_shadow","rolling_close"].includes(mode))throw Error();
+    if(!Number.isSafeInteger(id)||!["warm","shadow","prepare","finalize","rolling_start","rolling_step","rolling_shadow","rolling_prepare","rolling_finalize","rolling_close"].includes(mode))throw Error();
     if(activeId===undefined)activeId=id;
     if(activeId!==id)throw Error();
     if(!runtime)runtime=boot();

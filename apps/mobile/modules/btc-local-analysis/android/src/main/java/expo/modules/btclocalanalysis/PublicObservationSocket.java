@@ -212,6 +212,14 @@ final class PublicObservationSocket implements AutoCloseable {
         if(!value.accepted)close();
         return value;
     }
+    /** Transport freshness only. Call again immediately before any future
+     * transaction or display, under the trusted native session controller. */
+    synchronized boolean currentRollingAcknowledgement(RollingFrameBuffer.Receipt receipt,long expected){
+        if(rolling==null||expected!=currentSession()||!readyForReads())return false;
+        boolean value=rolling.currentAcknowledgement(receipt,expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
+        if(!rolling.active())close();
+        return value;
+    }
     // Diagnostic-only terminal freeze of an already denied exact prefix.
     // No later market frames are added to the original immutable prefix and
     // no fresh-trade fallback is used. This cannot return a market snapshot.

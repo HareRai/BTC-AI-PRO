@@ -102,7 +102,7 @@ class Collector:
         self.acks: set[str] = set()
         self.last_ping = 0
         self.generation = 0
-        self.last_disconnect = None
+        self.last_disconnect: dict[str, int | str] | None = None
         self.error: dict[str, str] = {}
         self.limited = 0
         self.handle = None
@@ -225,7 +225,7 @@ class Collector:
         with self.cache_lock:
             return None if self.last_disconnect is None else self.last_disconnect.copy()
 
-    def invalidate_socket(self, exc=None, stage=None):
+    def invalidate_socket(self, exc=None, stage="unknown"):
         with self.cache_lock:
             if exc is not None:
                 self.last_disconnect = dict(

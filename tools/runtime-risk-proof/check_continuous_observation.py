@@ -1,6 +1,7 @@
 """Synthetic native checkpoint protocol and rolling evidence regressions."""
 import copy
 import json
+import math
 import sys
 
 from app.archive import boundary
@@ -37,8 +38,25 @@ def bars(period, offset):
                 for i in range(200, 0, -1)])
 
 
-def pair(period, offset):
-    return [native_read(t, **bars(period, t)) for t in (offset, offset+3500)]
+def varying_bars(period, offset):
+    # Explicit synthetic nonconstant history with enough indicator warmup.
+    # Used only for same-boundary decision-protocol tests; not a signal
+    # optimization, actual history, or a rolling overlap fixture.
+    w, _ = point(offset)
+    end = boundary(period, w)
+    rows = []
+    for i in range(300, 0, -1):
+        t = end-i*STEPS[period]
+        j = (t//STEPS[period]) % 10000
+        c = 49500+2*(300-i)+int(55*math.sin((300-i)/9))
+        o = c+(3 if i%2==0 else -5)
+        rows.append(dict(time=t, open=str(o), high=str(max(c,o)+12),
+                         low=str(min(c,o)-12), close=str(c), volume=str(20+j%13)))
+    return dict(end=end, rows=rows)
+
+
+def pair(period, offset, row_reader=bars):
+    return [native_read(t, **row_reader(period, t)) for t in (offset, offset+3500)]
 
 
 def raw_risk(name, offset):
@@ -73,7 +91,7 @@ def updates(offset, *, trade=True, ping=True, volume="10"):
     return result
 
 
-def initial():
+def initial(row_reader=bars):
     frames = [frame(0, dict(code=0, id=t)) for t in core.TOPICS]
     frames.append(frame(0, "Ping"))
     for t in (1000, 20000, 40000, 60000, 72000):
@@ -85,7 +103,7 @@ def initial():
             for name in ("contracts", "premiumIndex", "fundingRate"):
                 risk[name] = raw_risk(name, offset)
                 offset += 3500
-        pairs[period] = pair(period, offset)
+        pairs[period] = pair(period, offset, row_reader)
         offset += 7000
     w, e = point(73000)
     return dict(session=SESSION, startWall=BASE, startElapsed=MONO, wall=w,
@@ -207,6 +225,69 @@ def check(check_strategy=False):
     p, pairs = initial()
     record("no implicit risk profile", s.start(p, pairs, None), False)
     assert s.observation is None
+    if check_strategy:
+        def private_start():
+            p, pairs = initial(varying_bars)
+            s = ContinuousObservation()
+            record("nonconstant initial still not current", s.start(p, pairs, SETTINGS), False)
+            assert s.observation is not None
+            v = record("frozen initial cannot run shadow", s.shadow(p["wall"]), False)
+            assert "evaluated_families" not in v
+            v = record("frozen initial cannot prepare", s.prepare_private(p["wall"]), False)
+            assert not v["prepared"]
+            step(s, "current checkpoint with warmed indicators", 90000, True)
+            v = record("original analysis prepares privately", s.prepare_private(BASE+90000), False)
+            assert v["prepared"] is True
+            return s
+
+        s = private_start()
+        v = record("no second checkpoint blocks and consumes", s.finalize_private(BASE+90000), False)
+        assert "independent_candidate" not in v
+        step(s, "a later checkpoint cannot resurrect consumed plan", 91000, True)
+        v = record("finalize is one use", s.finalize_private(BASE+91000), False)
+        assert "independent_candidate" not in v
+
+        s = private_start()
+        step(s, "new observed frames for second decision", 91000, True)
+        v = record("original second decision no candidate", s.finalize_private(BASE+91000), False)
+        assert v["independent_candidate"] is False and "无合格候选或风控拒绝" in v["reason"]
+        v = record("second success receipt cannot replay", s.finalize_private(BASE+91000), False)
+        assert "independent_candidate" not in v
+
+        s = private_start()
+        step(s, "empty checkpoint still within original quote age", 91000, True, frames=[])
+        v = record("second needs actual new frame evidence", s.finalize_private(BASE+91000), False)
+        assert "independent_candidate" not in v
+
+        s = private_start()
+        step(s, "risk refresh same session", 91000, True,
+             rest=[dict(kind="risk", name="premiumIndex", value=raw_risk("premiumIndex", 90500))])
+        v = record("fresh REST evidence invalidates prior prepare", s.finalize_private(BASE+91000), False)
+        assert "independent_candidate" not in v
+
+        s = private_start()
+        step(s, "second checkpoint after originally bounded decision", 99000, True)
+        v = record("second decision deadline cannot be extended", s.finalize_private(BASE+99000), False)
+        assert "independent_candidate" not in v
+
+        s = private_start()
+        step(s, "later checkpoint current", 91000, True)
+        v = record("second worker handoff stale", s.finalize_private(BASE+93001), False)
+        assert "independent_candidate" not in v
+
+        s = private_start()
+        step(s, "last minute before boundary", 115000, True)
+        v = record("reprepare only from current evidence", s.prepare_private(BASE+115000), False)
+        assert v["prepared"]
+        step(s, "rollover makes old history noncurrent", 120000, False)
+        v = record("rollover invalidates prepared decision", s.finalize_private(BASE+120000), False)
+        assert "independent_candidate" not in v
+
+        s = private_start()
+        step(s, "wrong generation invalidates prepared", 91000, False, active=False)
+        v = record("closed session cannot finalize", s.finalize_private(BASE+91000), False)
+        assert "independent_candidate" not in v
+
     print(json.dumps(dict(synthetic_only=True, cases=len(results), passed=len(results),
                           results=results), ensure_ascii=False, indent=2))
 

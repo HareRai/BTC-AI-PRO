@@ -35,6 +35,8 @@ class ContinuousObservation:
         self.observation = self.risk = self.identity = None
         self.wall = self.elapsed = self.next_frame = 0
         self.last_request = self.last_received = None
+        self.checkpoint_ready = False
+        self.prepared = None
 
     @staticmethod
     def receipt(reason, ready=False, **extra):
@@ -174,6 +176,7 @@ class ContinuousObservation:
         fault destroys the whole state. Ordinary boundary/expiry gaps withhold
         analysis until fresh independent inputs are obtained in the same session.
         """
+        self.checkpoint_ready = False
         if self.observation is None:
             return self.receipt("no continuous session")
         try:
@@ -214,6 +217,10 @@ class ContinuousObservation:
                 clock[0] = wall
                 if not o.last_ping or not 0 <= wall - o.last_ping <= HEARTBEAT:
                     return self.fail("heartbeat expired")
+                if packet["updates"]:
+                    # Even identical public values are newly sampled evidence;
+                    # never finalize a prior decision across a REST refresh.
+                    self.prepared = None
                 self._refresh(packet["updates"], clock)
                 self.next_frame += len(frames)
                 # Check at actual worker handoff, not the older last frame.
@@ -221,18 +228,24 @@ class ContinuousObservation:
                 current = o.capture(sid)
                 risk = self.risk.view(o, sid)
                 if not current["ready"] or not risk["ready"]:
+                    self.prepared = None
                     return self.receipt("current market/risk not verified",
                                         frame_count=self.next_frame)
+                self.checkpoint_ready = True
                 return self.receipt("same-session rolling observation", True,
                                     frame_count=self.next_frame, periods=len(o.records))
         except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
             return self.fail("invalid incremental evidence")
 
+    def _current(self, observed_wall):
+        return (self.observation is not None and self.checkpoint_ready and
+                type(observed_wall) is int and 0 <= observed_wall - self.wall <= HANDOFF)
+
     def shadow(self, observed_wall):
         # Internal only; native current-watermark check and publication/lifecycle
         # are not wired to this prototype. Never display or persist a ticket.
-        if self.observation is None or type(observed_wall) is not int or not 0 <= observed_wall - self.wall <= HANDOFF:
-            return self.receipt("shadow receipt expired")
+        if not self._current(observed_wall):
+            return self.receipt("shadow receipt missing or expired")
         from shadow_eval import evaluate
         try:
             with self._clock(observed_wall):
@@ -243,3 +256,73 @@ class ContinuousObservation:
                                     evaluated_families=v.get("family_count", 0))
         except (ValueError, TypeError, KeyError, ArithmeticError):
             return self.receipt("shadow unavailable")
+
+
+    def prepare_private(self, observed_wall):
+        """First stage using the original live engine. Never expose a candidate.
+
+        This is private-only groundwork: a native controller must also
+        validate an exact current-session watermark before using the later
+        private result for the independent storage transaction.
+        """
+        self.prepared = None
+        if not self._current(observed_wall):
+            return self.receipt("first current checkpoint required", prepared=False)
+        from copy import deepcopy
+        from app.strategy.config import DEFAULT
+        from app.strategy.signals import admit, detect
+        from two_phase_eval import original_analysis
+        try:
+            o, sid = self.observation, self.observation.generation
+            with self._clock(observed_wall):
+                risk = self.risk.view(o, sid)
+                if not risk["ready"]:
+                    return self.receipt("first risk expired", prepared=False)
+                analysis, captured = original_analysis(o, sid)
+                if admit(analysis, captured["at"], DEFAULT, quality_only=True):
+                    return self.receipt("first analysis invalid", prepared=False)
+                self.prepared = dict(
+                    identity=self.identity, wall=self.wall, elapsed=self.elapsed,
+                    next_frame=self.next_frame, observed=observed_wall,
+                    records=deepcopy(captured["records"]), risk=deepcopy(risk),
+                    analysis=analysis, signals=detect(analysis, DEFAULT),
+                )
+                return self.receipt("awaiting second current checkpoint", prepared=True)
+        except (ValueError, TypeError, KeyError, ArithmeticError, AttributeError):
+            return self.receipt("first analysis failed", prepared=False)
+
+    def finalize_private(self, observed_wall):
+        """Rebuild/validate the original decision on fresh ordered raw evidence.
+
+        Not a publisher. Return only a bounded rehearsal status, deliberately
+        discard any ticket until the trusted native transaction is connected.
+        No intermediate or final candidate fields reach JS or the user.
+        """
+        prior, self.prepared = self.prepared, None
+        if (prior is None or not self._current(observed_wall) or
+                self.identity != prior["identity"] or self.wall < prior["wall"] or
+                self.elapsed <= prior["elapsed"] or self.next_frame <= prior["next_frame"] or
+                observed_wall < prior["observed"] or observed_wall-prior["observed"] > 8000):
+            return self.receipt("second current checkpoint required")
+        from two_phase_eval import decision_on_fresh_observation
+        try:
+            o, sid = self.observation, self.observation.generation
+            with self._clock(observed_wall):
+                final = o.capture(sid)
+                risk = self.risk.view(o, sid)
+                if (not final["ready"] or not risk["ready"] or
+                        final["records"] != prior["records"] or risk != prior["risk"]):
+                    return self.receipt("second history or risk changed")
+                result = decision_on_fresh_observation(
+                    prior["analysis"], prior["signals"], final, risk, observed_wall)
+                if result.get("publish") is not False:
+                    return self.fail("publication forbidden")
+                labels = {"候选通过二次独立校验", "行情或结构变化",
+                          "无合格候选或风控拒绝", "独立风控验证未通过"}
+                state = result.get("state")
+                if state not in labels:
+                    return self.receipt("second analysis invalid")
+                return self.receipt("private second decision: " + state,
+                                    independent_candidate=state == "候选通过二次独立校验")
+        except (ValueError, TypeError, KeyError, ArithmeticError, AttributeError):
+            return self.receipt("second analysis failed")

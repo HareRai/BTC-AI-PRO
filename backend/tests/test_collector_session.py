@@ -15,7 +15,15 @@ from app.market import STEPS, SYMBOL
 
 @pytest.mark.parametrize(
     "fault",
-    ["volume", "future", "early_boundary", "shape", "disconnect", "volume_close_error", "unknown_frame"],
+    [
+        "volume",
+        "future",
+        "early_boundary",
+        "shape",
+        "disconnect",
+        "volume_close_error",
+        "unknown_frame",
+    ],
 )
 def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fault):
     c = Collector(MagicMock())
@@ -130,8 +138,13 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
 def test_disconnect_category_never_echoes_untrusted_text():
     for error in (ValueError("arbitrary payload"), collector.Invalid("custom untrusted reason")):
         assert collector.disconnect_category(error, "parse") == "invalid_frame"
-    assert collector.disconnect_category(TimeoutError("raw detail"), "receive") == "transport_timeout"
-    assert collector.disconnect_category(TimeoutError("raw detail"), "watchdog") == "heartbeat_or_ack_timeout"
+    assert (
+        collector.disconnect_category(TimeoutError("raw detail"), "receive") == "transport_timeout"
+    )
+    assert (
+        collector.disconnect_category(TimeoutError("raw detail"), "watchdog")
+        == "heartbeat_or_ack_timeout"
+    )
     assert collector.disconnect_category(OSError("raw detail"), "dial") == "transport_failure"
 
 

@@ -56,7 +56,15 @@ def sample(label):
             quote_time=c.item("price").get("time"),
             market={
                 k: stats[k]
-                for k in ("heartbeat", "trades", "disconnects", "invalid", "rechecked", "limits", *STEPS)
+                for k in (
+                    "heartbeat",
+                    "trades",
+                    "disconnects",
+                    "invalid",
+                    "rechecked",
+                    "limits",
+                    *STEPS,
+                )
             },
             ends=s.analysis.get("timeframe_alignment"),
             assessed=s.observed,
@@ -191,4 +199,3 @@ except Exception as exc:
 finally:
     s.close()
     c.close()
-

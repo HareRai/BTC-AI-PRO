@@ -38,9 +38,10 @@ public final class RollingFrameBuffer {
     private long session,startWall,startElapsed,ackWall,ackElapsed,lastWall,lastElapsed,first;
     private int bytes;
     private Batch inFlight;
+    private Receipt latestReceipt;
     private final ArrayList<LiveFrameBuffer.Frame> pending=new ArrayList<>();
 
-    private void stop(){active=false;bytes=0;pending.clear();inFlight=null;}
+    private void stop(){active=false;bytes=0;pending.clear();inFlight=null;latestReceipt=null;}
     public synchronized void invalidate(){stop();}
     public synchronized boolean active(){return active;}
 
@@ -132,6 +133,22 @@ public final class RollingFrameBuffer {
         pending.subList(0,n).clear();
         first=next;ackWall=issued.wall;ackElapsed=issued.elapsed;
         lastWall=wall;lastElapsed=elapsed;inFlight=null;
-        return new Receipt(true,pending.isEmpty());
+        latestReceipt=new Receipt(true,pending.isEmpty());
+        return latestReceipt;
+    }
+
+    /**
+     * A one-session current transport-watermark check. A receipt valid when
+     * issued is no longer current if a later raw frame or batch arrived.
+     * This does NOT replace independent market/strategy/risk validation.
+     */
+    public synchronized boolean currentAcknowledgement(Receipt receipt,long expected,long wall,long elapsed){
+        if(!active||expected!=session)return false;
+        if(!bounded(wall,elapsed)){stop();return false;}
+        lastWall=wall;lastElapsed=elapsed;
+        return receipt!=null&&receipt==latestReceipt&&receipt.accepted&&receipt.caughtUp&&
+            inFlight==null&&pending.isEmpty()&&
+            wall-ackWall<=HANDOFF_MS&&elapsed-ackElapsed<=HANDOFF_MS&&
+            Math.floorDiv(wall,60000L)==Math.floorDiv(ackWall,60000L);
     }
 }

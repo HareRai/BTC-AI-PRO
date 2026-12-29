@@ -75,4 +75,38 @@ const cancelled=worker();now=fixture.packet.wall;
 await cancelled.send({id:502,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
 await cancelled.send({id:502,mode:"rolling_close"});
 assert.equal(cancelled.closed(),true);
-console.log("ACTUAL_WASM_ROLLING_PASS: strict initial receipt, >95s incremental same session, closed boundary block/refresh, six-family original shadow, wrong sequence, expired start, and cancellation; no strategy output.");
+const privateFixture=JSON.parse(py.runPython(`
+import json
+from types import SimpleNamespace
+from check_continuous_observation import initial, checkpoint, varying_bars, SETTINGS
+p, periods=initial(varying_bars)
+seq=SimpleNamespace(next_frame=len(p["frames"]))
+first=checkpoint(seq,90000)
+seq.next_frame+=len(first["frames"])
+second=checkpoint(seq,91000)
+json.dumps(dict(packet=p,periods=periods,profile=SETTINGS,first=first,second=second),ensure_ascii=False)
+`));
+const decision=worker();now=privateFixture.packet.wall;
+const id2=503;
+await decision.send({id:id2,mode:"rolling_start",packet:privateFixture.packet,periods:privateFixture.periods,profile:privateFixture.profile});
+now=privateFixture.first.wall;
+await decision.send({id:id2,mode:"rolling_step",packet:privateFixture.first});
+await decision.send({id:id2,mode:"rolling_prepare"});
+assert.deepEqual(decision.messages.at(-1),{id:id2,stage:"rolling-prepared",prepared:true,ready:false,publish:false});
+now=privateFixture.second.wall;
+await decision.send({id:id2,mode:"rolling_step",packet:privateFixture.second});
+await decision.send({id:id2,mode:"rolling_finalize"});
+assert.deepEqual(decision.messages.at(-1),{id:id2,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
+await decision.send({id:id2,mode:"rolling_finalize"});
+assert.deepEqual(decision.messages.at(-1),{id:id2,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
+now+=2001;
+await decision.send({id:id2,mode:"rolling_prepare"});
+assert.equal(decision.closed(),true);
+assert.equal(decision.messages.at(-1).stage,"failed");
+
+const frozen=worker();now=privateFixture.packet.wall;
+await frozen.send({id:504,mode:"rolling_start",packet:privateFixture.packet,periods:privateFixture.periods,profile:privateFixture.profile});
+await frozen.send({id:504,mode:"rolling_shadow"});
+assert.equal(frozen.closed(),true);
+assert.equal(frozen.messages.at(-1).stage,"failed");
+console.log("ACTUAL_WASM_ROLLING_PASS: strict initial receipt, >95s incremental same session, closed boundary block/refresh, six-family original shadow, wrong sequence, expired start, cancellation, second original private decision and blocked frozen/stale worker action; no strategy output.");
