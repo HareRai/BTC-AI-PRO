@@ -1,0 +1,169 @@
+"""Synthetic transport faults; no exchange, network or database access."""
+
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import MagicMock
+
+import pytest
+
+from app import collector
+from app.archive import boundary, candle, now
+from app.collector import TOPICS, Collector
+from app.market import STEPS, SYMBOL
+
+
+@pytest.mark.parametrize("fault", ["volume", "future", "shape", "disconnect"])
+def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fault):
+    c = Collector(MagicMock())
+    ws = MagicMock()
+    dial = MagicMock()
+    dial.return_value.__enter__.return_value = ws
+    stamp = now()
+    monkeypatch.setattr(collector, "now", lambda: stamp)
+    monkeypatch.setattr(c.db, "disputed_intervals", lambda: [])
+    monkeypatch.setattr(collector, "connect", dial)
+    monkeypatch.setattr(c.stop, "wait", lambda _: c.stop.set())
+
+    def bar(period, **changes):
+        row = dict(T=boundary(period, stamp), o="8", h="10", l="7", c="9", v="20")
+        return json.dumps(
+            dict(code=0, dataType=SYMBOL + "@kline_" + period, s=SYMBOL, data=[row | changes])
+        )
+
+    prefix = [json.dumps(dict(code=0, id=topic)) for topic in TOPICS]
+    prefix += ["Ping", *[bar(i) for i in STEPS]]
+    bad = {
+        "volume": bar("1m", v="19"),
+        "future": bar("1m", T=boundary("1m", stamp) + STEPS["1m"]),
+        "shape": json.dumps(dict(code=0, dataType=SYMBOL + "@kline_1m", s=SYMBOL, data=[])),
+    }
+    frames = iter(prefix)
+    fault_delivered = False
+    after_fault = []
+    closing = []
+
+    def recv(*, timeout):
+        nonlocal fault_delivered
+        try:
+            return next(frames)
+        except StopIteration:
+            pass
+        if fault_delivered:
+            after_fault.append(c.status()["valid"])
+            raise TimeoutError("synthetic cleanup")
+        fault_delivered = True
+        # Model the already independently reconciled same-session status.
+        # The real parser has processed every subscription and forming frame.
+        c.pending.clear()
+        c.latest = {i: boundary(i, stamp) for i in STEPS}
+        c.publish("price", dict(symbol=SYMBOL, price="9", time=stamp), stamp, "WS")
+        assert c.status()["valid"] is True
+        if fault == "disconnect":
+            raise TimeoutError("synthetic transport timeout")
+        return bad[fault]
+
+    def exit_transport(*_):
+        closing.append((c.status()["valid"], c.state, set(c.pending)))
+        return False
+
+    ws.recv.side_effect = recv
+    dial.return_value.__exit__.side_effect = exit_transport
+    try:
+        c.socket_loop()
+        assert fault_delivered
+        assert after_fault == []
+        assert closing == [(False, "reconnecting", set(STEPS))]
+        assert c.state == "reconnecting"
+        assert c.stats["disconnects"] == 1
+        assert c.stats["invalid"] == (0 if fault == "disconnect" else 1)
+    finally:
+        c.close()
+
+
+def reconcile_setup(c, monkeypatch, stamp):
+    opening = boundary("1m", stamp)
+    row = dict(time=opening, open="8", high="10", low="7", close="9", volume="20")
+    monkeypatch.setattr(collector, "now", lambda: stamp)
+    monkeypatch.setattr(c.db, "recent", lambda *_: [])
+    monkeypatch.setattr(c.db, "fetch", lambda *_, **kw: ([row], stamp, stamp))
+    monkeypatch.setattr(c.db, "ingest", MagicMock())
+    c.generation = 1
+    c.state = "connected"
+    c.acks.add(SYMBOL + "@kline_1m")
+    return row
+
+
+def test_rest_forming_cannot_overwrite_newer_websocket_frame(monkeypatch):
+    stamp = 1766649645000
+    c = Collector(MagicMock())
+    row = reconcile_setup(c, monkeypatch, stamp)
+    c.forming["1m"] = candle("1m", row, stamp - 30000, "BingX WS")
+    original_age = c.age
+    paused, release, attempted, done = (threading.Event() for _ in range(4))
+
+    def paused_age(period):
+        value = original_age(period)
+        paused.set()
+        assert release.wait(10)
+        return value
+
+    monkeypatch.setattr(c, "age", paused_age)
+    ws = json.dumps(
+        dict(
+            code=0,
+            dataType=SYMBOL + "@kline_1m",
+            s=SYMBOL,
+            data=[dict(T=row["time"], o="8", h="10", l="7", c="9", v="21")],
+        )
+    )
+
+    def update_ws():
+        attempted.set()
+        try:
+            c.accept(ws)
+        finally:
+            done.set()
+
+    try:
+        with (
+            ThreadPoolExecutor(max_workers=1) as rest_pool,
+            ThreadPoolExecutor(max_workers=1) as ws_pool,
+        ):
+            rest = rest_pool.submit(c.reconcile, "1m")
+            try:
+                assert paused.wait(5)
+                newer = ws_pool.submit(update_ws)
+                assert attempted.wait(5)
+                done.wait(1)
+            finally:
+                release.set()
+            rest.result(timeout=5)
+            newer.result(timeout=5)
+        assert c.forming["1m"]["source"] == "BingX WS"
+        assert c.forming["1m"]["volume"] == "21"
+    finally:
+        c.close()
+
+
+def test_old_rest_response_cannot_satisfy_new_session(monkeypatch):
+    stamp = 1766649645000
+    c = Collector(MagicMock())
+    row = reconcile_setup(c, monkeypatch, stamp)
+
+    def fetch(*_, **kw):
+        # The new connection opens while the earlier HTTP call is in flight.
+        with c.cache_lock:
+            c.generation += 1
+            c.forming = {}
+            c.pending = set(STEPS)
+        return [row], stamp, stamp
+
+    monkeypatch.setattr(c.db, "fetch", fetch)
+    try:
+        c.reconcile("1m")
+        assert "1m" not in c.forming
+        assert c.pending == set(STEPS)
+        assert c.latest["1m"] == boundary("1m", stamp)
+    finally:
+        c.close()

@@ -167,51 +167,68 @@ class Collector:
                 )
                 if row["closed"]:
                     continue
-                old = self.forming.get(i)
-                if old and old["time"] == row["time"]:
-                    if number(row["volume"], zero=True) < number(old["volume"], zero=True):
-                        raise Invalid("regression")
-                    if all(old[x] == row[x] for x in ("open", "high", "low", "close", "volume")):
-                        self.stats["duplicates"] += 1
-                self.forming[i] = row
-                self.stats[i] += 1
+                with self.cache_lock:
+                    old = self.forming.get(i)
+                    if old and old["time"] == row["time"]:
+                        if number(row["volume"], zero=True) < number(old["volume"], zero=True):
+                            raise Invalid("regression")
+                        if all(
+                            old[x] == row[x] for x in ("open", "high", "low", "close", "volume")
+                        ):
+                            self.stats["duplicates"] += 1
+                    self.forming[i] = row
+                    self.stats[i] += 1
 
     def socket_loop(self):
         failures = 0
         while not self.stop.is_set():
             try:
                 with connect(URL, open_timeout=12, close_timeout=2) as ws:
-                    self.ws = ws
-                    self.generation += 1
-                    self.acks = set()
-                    self.forming = {}
-                    self.pending = set(STEPS)
-                    self.last_ping = 0
-                    started = now()
-                    self.state = "connecting"
-                    for key in TOPICS:
-                        ws.send(json.dumps(dict(id=key, dataType=key, reqType="sub")))
-                    while not self.stop.is_set():
-                        raw = ws.recv(timeout=20)
-                        try:
-                            self.accept(raw)
-                        except (ValueError, KeyError, TypeError, IndexError):
-                            self.stats["invalid"] += 1
-                        if now() - (self.last_ping or started) > 25000 or (
-                            len(self.acks) != len(TOPICS) and now() - started > 20000
-                        ):
-                            raise TimeoutError("heartbeat/ack")
-                        if len(self.acks) == len(TOPICS):
-                            self.state = "connected"
-                            if now() - started > 30000:
-                                failures = 0
+                    with self.cache_lock:
+                        self.ws = ws
+                        self.generation += 1
+                        self.acks = set()
+                        self.forming = {}
+                        self.pending = set(STEPS)
+                        self.last_ping = 0
+                        started = now()
+                        self.state = "connecting"
+                    try:
+                        for key in TOPICS:
+                            ws.send(json.dumps(dict(id=key, dataType=key, reqType="sub")))
+                        while not self.stop.is_set():
+                            raw = ws.recv(timeout=20)
+                            try:
+                                self.accept(raw)
+                            except (ValueError, KeyError, TypeError, IndexError):
+                                self.stats["invalid"] += 1
+                                # Never carry a rejected frame into a live session.
+                                raise
+                            if now() - (self.last_ping or started) > 25000 or (
+                                len(self.acks) != len(TOPICS) and now() - started > 20000
+                            ):
+                                raise TimeoutError("heartbeat/ack")
+                            if len(self.acks) == len(TOPICS):
+                                with self.cache_lock:
+                                    self.state = "connected"
+                                if now() - started > 30000:
+                                    failures = 0
+                    finally:
+                        # Invalidate before the transport context performs its
+                        # potentially blocking close handshake.
+                        with self.cache_lock:
+                            self.state = "reconnecting"
+                            self.pending = set(STEPS)
+                            self.changed.set()
             except Exception as exc:
                 if self.stop.is_set():
                     break
                 self.stats["disconnects"] += 1
-                self.pending = set(STEPS)
-                self.state = "reconnecting"
-                self.ws = None
+                with self.cache_lock:
+                    self.pending = set(STEPS)
+                    self.state = "reconnecting"
+                    self.ws = None
+                    self.changed.set()
                 try:
                     self.db.event("disconnect", dict(reason=type(exc).__name__))
                 except Exception:
@@ -295,54 +312,60 @@ class Collector:
             overlap=old[0]["time"] if old else None,
         )
         current = candle(i, max(rows, key=lambda x: x["time"]), at, "BingX REST")
-        if not current["closed"] and self.age(i) > 20000:
-            self.forming[i] = current
-        self.retry[i] = time.monotonic() + 2
-        self.latest[i] = before
-        self.changed.set()
-        self.error.pop(i, None)
-        if gen == self.generation and self.state == "connected" and i in self.pending:
-            self.pending.discard(i)
-            self.stats["rechecked"] += 1
+        with self.cache_lock:
+            # REST closed history can be stored independently. A response from
+            # an old session cannot replace the new session's forming evidence.
+            if gen == self.generation and not current["closed"] and self.age(i) > 20000:
+                self.forming[i] = current
+            self.retry[i] = time.monotonic() + 2
+            self.latest[i] = before
+            self.changed.set()
+            self.error.pop(i, None)
+            if gen == self.generation and self.state == "connected" and i in self.pending:
+                self.pending.discard(i)
+                self.stats["rechecked"] += 1
 
     def age(self, i):
         return now() - self.forming.get(i, {}).get("updated", 0)
 
     def status(self):
         disputed = self.db.disputed_intervals()
-        price = self.item("price")
-        state = self.state
-        if now() < self.limited:
-            state = "limited"
-        elif state == "connected":
-            if self.pending:
-                state = "recovering"
-            elif disputed or any(
-                self.latest.get(i) != boundary(i, now()) or i in self.error for i in STEPS
-            ):
-                state = "gap"
-            elif any(self.age(i) > 30000 for i in STEPS) or now() - self.last_ping > 25000:
-                state = "stale"
-            elif (
-                any(self.forming.get(i, {}).get("source") != "BingX WS" for i in STEPS)
-                or price.get("source") != "BingX WS"
-            ):
-                state = "delayed"
-            else:
-                state = price["state"]
-        return dict(
-            state=state,
-            valid=state == "live",
-            disputedIntervals=disputed,
-            connection=self.state,
-            asOf=now(),
-            lastPing=self.last_ping,
-            session=self.generation,
-            subscriptions=len(self.acks),
-            pending=sorted(self.pending),
-            errors=self.error.copy(),
-            stats=dict(self.stats),
-        )
+        # Keep session generation, forming data and recovery state coherent.
+        # The archive query above is deliberately outside this memory lock.
+        with self.cache_lock:
+            price = self.item("price")
+            state = self.state
+            if now() < self.limited:
+                state = "limited"
+            elif state == "connected":
+                if self.pending:
+                    state = "recovering"
+                elif disputed or any(
+                    self.latest.get(i) != boundary(i, now()) or i in self.error for i in STEPS
+                ):
+                    state = "gap"
+                elif any(self.age(i) > 30000 for i in STEPS) or now() - self.last_ping > 25000:
+                    state = "stale"
+                elif (
+                    any(self.forming.get(i, {}).get("source") != "BingX WS" for i in STEPS)
+                    or price.get("source") != "BingX WS"
+                ):
+                    state = "delayed"
+                else:
+                    state = price["state"]
+            return dict(
+                state=state,
+                valid=state == "live",
+                disputedIntervals=disputed,
+                connection=self.state,
+                asOf=now(),
+                lastPing=self.last_ping,
+                session=self.generation,
+                subscriptions=len(self.acks),
+                pending=sorted(self.pending),
+                errors=self.error.copy(),
+                stats=dict(self.stats),
+            )
 
     def schedule(self):
         while not self.stop.is_set():
