@@ -122,8 +122,6 @@ def test_stream_and_api(db, monkeypatch):
         t = boundary(i, now())
         k = dict(T=t, o="8", h="10", l="7", c="9", v="20")
         send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k])
-        with pytest.raises(Invalid):
-            send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k | dict(v="1")])
         m.side_effect = timed([bar(t - step), bar(t)])
         c.reconcile(i)
     assert c.status()["valid"]
@@ -139,6 +137,16 @@ def test_stream_and_api(db, monkeypatch):
         assert client.get("klines?interval=1m&limit=501").status_code == 422
     c.last_ping -= 30000
     assert not c.status()["valid"]
+    c.last_ping += 30000
+    # Exercise the original eight parser denials after the valid API checks.
+    # A rejected frame must now revoke admission immediately; do not pretend
+    # this same faulted session can be live merely by reconciling its REST page.
+    for i in STEPS:
+        k = dict(T=boundary(i, now()), o="8", h="10", l="7", c="9", v="20")
+        send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k])
+        with pytest.raises(Invalid):
+            send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k | dict(v="1")])
+        assert not c.status()["valid"]
     c.observe("", {}, 429, None, 0)
     assert c.status()["state"] == "limited"
     c.close()
