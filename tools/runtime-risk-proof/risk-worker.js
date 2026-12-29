@@ -97,7 +97,7 @@ async function rolling(id,mode,packet,periods,profile,serial){
           !Number.isSafeInteger(v.at)||v.at!==at||JSON.stringify(v).length>120000)throw Error();
         rehearsal={ticket:v.ticket,limits:v.limits,quote:v.quote,at:v.at};
       }
-      self.postMessage({id,...serialReceipt,stage:"rolling-finalized",independent_candidate:passed===true,ready:false,publish:false,
+      self.postMessage({id,...serialReceipt,stage:"rolling-finalized",decision_completed:typeof passed==="boolean",independent_candidate:passed===true,ready:false,publish:false,
         ...(rehearsal?{rehearsal}:{})});
     }
   }

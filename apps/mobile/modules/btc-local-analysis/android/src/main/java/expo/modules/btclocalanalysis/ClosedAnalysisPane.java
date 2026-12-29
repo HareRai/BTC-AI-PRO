@@ -793,14 +793,18 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     if(!Boolean.FALSE.equals(r.opt("ready"))||!(r.opt("prepared") instanceof Boolean))throw new IllegalStateException("rolling prepare");
                     return Boolean.TRUE.equals(r.opt("prepared"));
                 }
-                public boolean finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt ack,long deadline)throws Exception{
+                public RollingForegroundController.Decision finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt ack,long deadline)throws Exception{
                     JSONObject r=rollingRequest(id,run,++serial,"rolling_finalize",null,deadline,observer);
-                    if(!Boolean.FALSE.equals(r.opt("ready"))||!(r.opt("independent_candidate") instanceof Boolean))throw new IllegalStateException("rolling finalize");
+                    if(!Boolean.FALSE.equals(r.opt("ready"))||!(r.opt("independent_candidate") instanceof Boolean)||
+                        !(r.opt("decision_completed") instanceof Boolean))throw new IllegalStateException("rolling finalize");
+                    boolean complete=Boolean.TRUE.equals(r.opt("decision_completed"));
                     if(!Boolean.TRUE.equals(r.opt("independent_candidate"))){
                         if(r.has("rehearsal"))throw new IllegalStateException("unexpected private payload");
-                        return false;
+                        return complete?RollingForegroundController.Decision.WITHHELD:RollingForegroundController.Decision.INCOMPLETE;
                     }
-                    return rehearseRolling(id,r.getJSONObject("rehearsal"),selectedRisk,observer,batch,ack,deadline,clock);
+                    if(!complete)throw new IllegalStateException("incomplete candidate");
+                    return rehearseRolling(id,r.getJSONObject("rehearsal"),selectedRisk,observer,batch,ack,deadline,clock)
+                        ?RollingForegroundController.Decision.CANDIDATE:RollingForegroundController.Decision.WITHHELD;
                 }
                 public java.util.concurrent.Future<JSONObject> refresh(String key){
                     return restPool.submit(()->{
@@ -818,6 +822,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         status.setText("持续实时内部核验中（不发布） · "+switch(state){
                             case "admitted"->"最近一次行情核验通过";
                             case "observed"->"最近一次独立决策核验结束";
+                            case "incomplete"->"两阶段证据不足或核验未完成";
                             case "candidate"->"候选已完成独立校验与本地事务回滚";
                             default->"等待当前行情/风险证据";
                         });

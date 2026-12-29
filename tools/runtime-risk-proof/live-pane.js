@@ -370,7 +370,9 @@ function startRollingPane(id,profile){
         }
       }else if(v.ready!==false){failRollingPane(r);return;}
       else if(p.mode==="rolling_prepare"&&typeof v.prepared==="boolean")safe.prepared=v.prepared;
-      else if(p.mode==="rolling_finalize"&&typeof v.independent_candidate==="boolean"){
+      else if(p.mode==="rolling_finalize"&&typeof v.independent_candidate==="boolean"&&
+          typeof v.decision_completed==="boolean"&&(!v.independent_candidate||v.decision_completed)){
+        safe.decision_completed=v.decision_completed;
         safe.independent_candidate=v.independent_candidate;
         if(v.independent_candidate){
           const x=v.rehearsal, object=o=>o&&typeof o==="object"&&!Array.isArray(o);
@@ -453,7 +455,8 @@ window.rollingDisplay=(id,state)=>{
     waiting:"持续连接中，等待当前八周期及风险证据。",
     admitted:"最近一次当前行情核验通过，持续采集；未发布策略。",
     checking:"正在核对新行情或收盘双读，旧策略结果不可用。",
-    observed:"本次同会话独立决策已完成；观望、无合格候选或风控拒绝，不发布。",
+    incomplete:"本次两阶段分析证据不足或未完成；不能视为观望结论，不发布。",
+    observed:"最近一次同会话独立决策已完成；观望、无合格候选或风控拒绝，不发布。",
     candidate:"本次候选通过独立校验与本地事务回滚演练；未开放策略发布。"
   };
   if(!Object.hasOwn(labels,state)){failRollingPane(r);return;}

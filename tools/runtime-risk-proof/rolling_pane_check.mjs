@@ -82,7 +82,7 @@ test("positive private rollback payload is one-use and never rendered",()=>{
   assert.equal(JSON.parse(h.w.takeRollingReceipt(17,2)).prepared,true);
   h.w.rollingAction(17,3,"rolling_finalize");
   const rehearsal={ticket:{price:"secret"},quote:{symbol:"BTC-USDT"},limits:{max_active:2},at:1766649602000};
-  worker.emit({id:17,serial:3,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:true,rehearsal,plan:{price:"secret"}});
+  worker.emit({id:17,serial:3,stage:"rolling-finalized",ready:false,publish:false,decision_completed:true,independent_candidate:true,rehearsal,plan:{price:"secret"}});
   const r=JSON.parse(h.w.takeRollingReceipt(17,3));
   assert.equal(r.independent_candidate,true);assert.equal(Object.hasOwn(r,"plan"),false);
   assert.deepEqual(r.rehearsal,rehearsal);assert.equal(h.w.takeRollingReceipt(17,3),null);
@@ -92,14 +92,27 @@ test("positive private rollback payload is one-use and never rendered",()=>{
 test("positive candidate requires bounded private payload",()=>{
   for(const rehearsal of [undefined,{ticket:{},limits:{},quote:{},at:"bad"},{ticket:{text:"x".repeat(120001)},limits:{},quote:{},at:1766649602000}]){
     const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_finalize");
-    worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:true,rehearsal});
+    worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,decision_completed:true,independent_candidate:true,rehearsal});
     assert.equal(worker.terminated,true);assert.equal(JSON.parse(h.w.takeRollingReceipt(17,2)).failed,true);
   }
 });
 test("negative finalization strips untrusted private fields",()=>{
   const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_finalize");
-  worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,independent_candidate:false,rehearsal:{ticket:{price:"secret"}}});
+  worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,decision_completed:true,independent_candidate:false,rehearsal:{ticket:{price:"secret"}}});
   assert.equal(Object.hasOwn(JSON.parse(h.w.takeRollingReceipt(17,2)),"rehearsal"),false);
+});
+test("incomplete decision cannot become a completed observation or positive candidate",()=>{
+  const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_finalize");
+  worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,decision_completed:false,independent_candidate:false});
+  const r=JSON.parse(h.w.takeRollingReceipt(17,2));
+  assert.equal(r.decision_completed,false);assert.equal(r.independent_candidate,false);
+  h.w.rollingDisplay(17,"incomplete");
+  assert.match(h.panels["#live-diagnostic"].textContent,/不能视为观望结论/);
+  for(const v of [{independent_candidate:false},{decision_completed:false,independent_candidate:true}]){
+    const x=setup(),w=x.initial();x.w.rollingAction(17,2,"rolling_finalize");
+    w.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,...v});
+    assert.equal(w.terminated,true);
+  }
 });
 test("expired incremental raw capture stops before worker sees it",()=>{
   const h=setup(),worker=h.initial();h.advance(2001);

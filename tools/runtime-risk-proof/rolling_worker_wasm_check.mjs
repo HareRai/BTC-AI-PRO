@@ -96,9 +96,9 @@ assert.deepEqual(decision.messages.at(-1),{id:id2,serial:3,stage:"rolling-prepar
 now=privateFixture.second.wall;
 await decision.send({id:id2,serial:4,mode:"rolling_step",packet:privateFixture.second});
 await decision.send({id:id2,serial:5,mode:"rolling_finalize"});
-assert.deepEqual(decision.messages.at(-1),{id:id2,serial:5,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
+assert.deepEqual(decision.messages.at(-1),{id:id2,serial:5,stage:"rolling-finalized",decision_completed:true,independent_candidate:false,ready:false,publish:false});
 await decision.send({id:id2,serial:6,mode:"rolling_finalize"});
-assert.deepEqual(decision.messages.at(-1),{id:id2,serial:6,stage:"rolling-finalized",independent_candidate:false,ready:false,publish:false});
+assert.deepEqual(decision.messages.at(-1),{id:id2,serial:6,stage:"rolling-finalized",decision_completed:false,independent_candidate:false,ready:false,publish:false});
 now+=2001;
 await decision.send({id:id2,serial:7,mode:"rolling_prepare"});
 assert.equal(decision.closed(),true);
@@ -117,11 +117,12 @@ await positive.send({id:505,serial:4,mode:"rolling_step",packet:privateFixture.s
 py.runPython("import two_phase_eval\n_original_rolling_decision=two_phase_eval.decision_on_fresh_observation\ntwo_phase_eval.decision_on_fresh_observation=lambda a,s,f,r,at:dict(state='候选通过二次独立校验',publish=False,ticket={'fixture':'synthetic'},limits={'max_active':2},quote={'symbol':'BTC-USDT'},at=at)");
 try{
   await positive.send({id:505,serial:5,mode:"rolling_finalize"});
-  assert.deepEqual(positive.messages.at(-1),{id:505,serial:5,stage:"rolling-finalized",independent_candidate:true,ready:false,publish:false,
+  assert.deepEqual(positive.messages.at(-1),{id:505,serial:5,stage:"rolling-finalized",decision_completed:true,independent_candidate:true,ready:false,publish:false,
     rehearsal:{ticket:{fixture:"synthetic"},limits:{max_active:2},quote:{symbol:"BTC-USDT"},at:now}});
 }finally{py.runPython("two_phase_eval.decision_on_fresh_observation=_original_rolling_decision\ndel _original_rolling_decision");}
 await positive.send({id:505,serial:6,mode:"rolling_finalize"});
 assert.equal(Object.hasOwn(positive.messages.at(-1),"rehearsal"),false);
+assert.equal(positive.messages.at(-1).decision_completed,false);
 
 // Actual Python/WASM volume fence proof is sent only with exact native serial.
 const recovery=worker();now=fixture.packet.wall;

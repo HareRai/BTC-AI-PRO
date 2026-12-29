@@ -8,6 +8,7 @@ import java.util.concurrent.Future;
  * checkpoints. Positive finalization may trigger only a private rollback; no publication. */
 final class RollingForegroundController<T> {
     static final long TICK_MS=500L;
+    enum Decision { INCOMPLETE, WITHHELD, CANDIDATE }
     interface Port<T>{
         boolean active();
         long wall();
@@ -18,7 +19,7 @@ final class RollingForegroundController<T> {
         boolean current(RollingFrameBuffer.Receipt receipt);
         Step step(RollingFrameBuffer.Batch batch,T completed,long deadline)throws Exception;
         boolean prepare(long deadline)throws Exception;
-        boolean finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt receipt,long deadline)throws Exception;
+        Decision finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt receipt,long deadline)throws Exception;
         Future<T> refresh(String name);
         void display(String state);
     }
@@ -67,13 +68,18 @@ final class RollingForegroundController<T> {
                     if(prepared&&port.elapsed()>preparedUntil)prepared=false;
                     if(prepared&&step.next>beforeFrame){
                         long decisionDeadline=Math.min(until,preparedUntil);
-                        boolean candidate=port.finalizeDecision(batch,ack,decisionDeadline);
+                        Decision decision=port.finalizeDecision(batch,ack,decisionDeadline);
+                        if(decision==null)throw new IllegalStateException("rolling decision receipt");
                         prepared=false;
                         // A native raw frame racing the final computation
                         // revokes the result even if the independent check passed.
                         if(port.elapsed()<=decisionDeadline&&port.current(ack)){
                             evaluatedMinute=minute;
-                            state=candidate?"candidate":"observed";
+                            state=switch(decision){
+                                case INCOMPLETE->"incomplete";
+                                case WITHHELD->"observed";
+                                case CANDIDATE->"candidate";
+                            };
                         }else state="checking";
                     }else if(!prepared&&minute!=evaluatedMinute){
                         long start=port.elapsed();
@@ -81,7 +87,7 @@ final class RollingForegroundController<T> {
                             prepared=true;beforeFrame=step.next;preparedUntil=start+8000L;
                         }else if(port.current(ack)){
                             evaluatedMinute=minute;
-                            state="observed";
+                            state="incomplete";
                         }else state="checking";
                     }
                 }else if(!current||pending!=null)state="checking";

@@ -629,3 +629,16 @@ test("known 1m rollback requires persisted incident coordinates and strict fresh
   assert.match(py,/found\["closed"\] is not True/);
   assert.match(py,/result = check_live_recording\(packet, periods, inspection=inspect\)/);
 });
+
+
+test("rolling incomplete analysis cannot masquerade as a completed decision",()=>{
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const controller=read(base+"RollingForegroundController.java"),pane=read(base+"ClosedAnalysisPane.java"),
+    worker=read("../../../tools/runtime-risk-proof/risk-worker.js"),bridge=read("../../../tools/runtime-risk-proof/live-pane.js");
+  assert.match(worker,/decision_completed:typeof passed==="boolean"/);
+  assert.match(bridge,/typeof v\.decision_completed==="boolean"&&\(!v\.independent_candidate\|\|v\.decision_completed\)/);
+  assert.match(pane,/complete\?RollingForegroundController\.Decision\.WITHHELD:RollingForegroundController\.Decision\.INCOMPLETE/);
+  assert.match(controller,/case INCOMPLETE->"incomplete"/);
+  assert.match(controller,/case WITHHELD->"observed"/);
+  assert.match(bridge,/不能视为观望结论/);
+});
