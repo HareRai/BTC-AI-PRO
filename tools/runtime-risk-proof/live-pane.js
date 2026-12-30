@@ -321,6 +321,8 @@ window.finishClockReference=id=>{
 // Foreground continuous native-to-worker bridge. A serialized exact receipt
 // is consumed once by the native owner. Only positive finalization can
 // carry the bounded private rollback payload, never rendered or published.
+const rollingStages={rolling_start:"rolling-started",rolling_step:"rolling-batch",
+  rolling_prepare:"rolling-prepared",rolling_finalize:"rolling-finalized"};
 const rollingAnalysisReasons=new Set(["关键周期冲突","行情或结构变化","无合格候选或风控拒绝","独立风控验证未通过","候选通过独立校验，尚未发布",
   ...["1m","5m","15m","30m","1h","4h","1d","1w"].map(k=>k+" 极端波动")]);
 const analysisPeriods=["1m","5m","15m","30m","1h","4h","1d","1w"];
@@ -355,8 +357,6 @@ window.rollingAnalysis=(id,v)=>{
   renderRollingAnalysis(r);
   r.analysisTimer=setTimeout(()=>{if(rollingRun===r)clearRollingAnalysis(r);},60000-Date.now()%60000);
 };
-const rollingStages={rolling_start:"rolling-started",rolling_step:"rolling-batch",
-  rolling_prepare:"rolling-prepared",rolling_finalize:"rolling-finalized"};
 const rollingNeeds=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w",
   "risk:contracts","risk:premiumIndex","risk:fundingRate"]);
 function stopRollingPane(){

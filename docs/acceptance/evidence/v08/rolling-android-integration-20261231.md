@@ -43,3 +43,14 @@ non-signature ZIP contents under a new disposable CI key only proves update mech
 not compatibility with the user's v16 installation. Candidate CI APK is NOT a user
 delivery. Never instruct uninstall or claim user upgrade until actual certificate and
 upgrade retention are verified. No release, main merge, trading or added service fees.
+
+### First candidate CI and targeted correction
+
+Run [52813960655](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52813960655)
+at e48266b: actual bundled WASM rolling proof and 19 bridge checks passed;
+full mobile test stopped at explicit reference diagnostic isolation contract because
+the new rolling declaration was placed before its existing source boundary.
+This is an actual failed build gate, not APK success. Moved the new helpers
+after the existing rolling marker (no behavioral or test expectation change).
+Local 26/26 mobile contracts and 19/19 bridge checks pass after correction.
+New workflow will repeat all build gates before actual emulator tests.

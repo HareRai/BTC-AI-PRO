@@ -2,7 +2,7 @@ name: Phase 8 rolling Android preview and offline upgrade
 on:
   push:
     branches: [feat/phase8-production-release]
-    paths: ['.github/workflows/phase8-rolling-preview.yml']
+    paths: ['.github/workflows/phase8-rolling-preview.yml', 'tools/runtime-risk-proof/live-pane.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -188,7 +188,8 @@ jobs:
           "$sdk" verify --print-certs "$testdir/rollinglab.apk"
           cd "$RUNNER_TEMP/preview"
           echo "$GITHUB_SHA" > commit.txt
-          sha256sum *.apk | tee SHA256SUMS
+          sha256sum disposable-preview-17.apk | tee SHA256SUMS
+          sha256sum disposable-preview-16.apk > old-rehearsal-SHA256.txt
           for v in 16 17; do
             sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "apk-info-$v.txt" | sort -u > "cert-$v.txt"
             test "$(wc -l < "cert-$v.txt")" = 1
