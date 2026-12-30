@@ -21,14 +21,21 @@ from app.market import Invalid, STEPS, SYMBOL
 from closed_authority import BUDGET, ClosedAuthority
 from closed_settlement_policy import MEASURED_SETTLE_MS, MEASURED_SETTLEMENT_PERIODS, settlement_wait, verify_pair_settlement
 from cross_period_coherence import require_nested
-from phase8_authority_soak import EvidenceReader, rolling_order
+from phase8_authority_soak import DURATION, MIN_OBSERVATIONS, EvidenceReader, rolling_order
 from phase8_period_quarantine import PeriodQuarantine
 from phase8_quote_frame_recovery import (ACK, CLOCK_SKEW, FRAME_MAX, HEARTBEAT, TOPICS,
                                         WS, Evidence, Gate, decode, mono, raw_record, wall)
 
 OBSERVATIONS=8  # initial + seven successive 1m boundaries, not a long acceptance
 MAX_RUN=600000
+# The long isolated experiment is 120 minutes after first valid observation.
+# These are evidence/experiment bounds, not longer data/decision timeouts.
+LONG_MAX_RUN=DURATION+BUDGET+60000
+LONG_FILE_MAX=512*1024*1024
 DECISION_BUDGET=8000
+SAMPLE_INTERVAL=1000
+SAMPLE_GAP=2000
+MIN_SAMPLES=7199
 SHADOW_TOPICS={SYMBOL+'@kline_'+p:p for p in STEPS}
 ALL_TOPICS=(*TOPICS,*SHADOW_TOPICS)
 
@@ -103,17 +110,58 @@ class Book:
                     quote_witness=witness,quote_epoch=self.epoch,live_ready=False,publish=False)
 
 
+class StrictQuoteSamples:
+    """One-second proof samples, old strict alternative duration/freshness.
+
+    No sample with ambiguous, stale or otherwise unavailable quote is counted
+    as success. Raw frame conflicts between samples remain in the full ledger.
+    """
+    def __init__(self):
+        self.first=self.last=None
+        self.count=self.max_gap=0
+
+    def due(self,e):
+        return self.first is None or e>=self.first+self.count*SAMPLE_INTERVAL
+
+    def add(self,e,state):
+        if not state['quote_witness'] or not self.due(e):
+            raise Invalid('long quote sample unavailable/early')
+        if self.first is None:
+            self.first=e
+        else:
+            gap=e-self.last
+            if not 0<gap<=SAMPLE_GAP:
+                raise Invalid('long quote sample gap')
+            self.max_gap=max(self.max_gap,gap)
+        self.last=e
+        self.count+=1
+
+    def complete(self,e):
+        if (self.first is None or self.count<MIN_SAMPLES or e-self.first<DURATION
+                or self.last-self.first<DURATION-SAMPLE_GAP or not 0<=e-self.last<=SAMPLE_GAP):
+            raise Invalid('insufficient actual 120-minute quote proof')
+        return dict(samples=self.count,first_elapsed=self.first,last_elapsed=self.last,
+                    max_gap_ms=self.max_gap,duration_ms=e-self.first)
+
+
 class Capture:
-    def __init__(self,path):
+    def __init__(self,path,long_run=False):
         self.lock=threading.Lock()
         self.stop=threading.Event()
         self.error=None
-        self.out=Evidence(path)
+        self.long_run=long_run
+        self.max_run=LONG_MAX_RUN if long_run else MAX_RUN
+        self.observations=MIN_OBSERVATIONS if long_run else OBSERVATIONS
+        self.out=Evidence(path,max_bytes=LONG_FILE_MAX) if long_run else Evidence(path)
+        self.monitor=StrictQuoteSamples() if long_run else None
+        self.monitor_active=False
         w,e=wall(),mono()
         self.book=Book(w,e)
-        self.out.write('start',w,e,topics=ALL_TOPICS,max_run=MAX_RUN,
-                       observations=OBSERVATIONS,close_settle_ms=MEASURED_SETTLE_MS,
-                       close_settle_periods=MEASURED_SETTLEMENT_PERIODS,live_ready=False,publish=False)
+        self.out.write('start',w,e,topics=ALL_TOPICS,max_run=self.max_run,
+                       observations=self.observations,close_settle_ms=MEASURED_SETTLE_MS,
+                       close_settle_periods=MEASURED_SETTLEMENT_PERIODS,
+                       **({'required_duration_ms':DURATION} if long_run else {}),
+                       live_ready=False,publish=False)
         self.thread=threading.Thread(target=self.run,daemon=True)
 
     def run(self):
@@ -122,7 +170,7 @@ class Capture:
                 for topic in ALL_TOPICS:
                     ws.send(json.dumps(dict(id=topic,reqType='sub',dataType=topic)))
                 while not self.stop.is_set():
-                    if mono()-self.book.start[1]>=MAX_RUN:
+                    if mono()-self.book.start[1]>=self.max_run:
                         raise Invalid('research bound')
                     try:
                         payload=ws.recv(timeout=0.25)
@@ -142,12 +190,35 @@ class Capture:
                         self.out.write('frame' if raw is not None else 'tick',w,e,
                                        **({'frame':raw} if raw is not None else {}),
                                        incidents=incidents,state=state)
+                        if self.monitor_active and self.monitor.due(e):
+                            self.sample_locked(w,e,state)
                         if raw is not None and decode(raw)=='Ping':
                             ws.send('Pong')
         except Exception as exc:
             with self.lock:
                 self.error=str(exc)[:100] if isinstance(exc,Invalid) else type(exc).__name__
                 self.out.write('fault',wall(),mono(),reason=self.error,live_ready=False,publish=False)
+
+    def sample_locked(self,w,e,state):
+        # Called only under the same lock as frame ingestion. Record even an
+        # invalid sample before failing so the raw first failure is auditable.
+        self.out.write('quote_sample',w,e,state=state,live_ready=False,publish=False)
+        self.monitor.add(e,state)
+
+    def finish_monitor(self,authority,target):
+        with self.lock:
+            self.check()
+            w,e=wall(),mono()
+            if authority.missing(w) or boundary('1m',w)!=target:
+                raise Invalid('long final observation expired')
+            stats=self.monitor.complete(e)
+            state=self.book.state(w,e)
+            if not state['quote_witness']:
+                raise Invalid('long final quote unavailable')
+            self.monitor_active=False
+            self.out.write('monitor_complete',w,e,state=state,stats=stats,
+                           live_ready=False,publish=False)
+            return stats
 
     def note(self,event,**fields):
         with self.lock:
@@ -172,6 +243,9 @@ class Capture:
                 self.out.write('observation',w,e,number=number,target=target,
                                assessed_at=assessed_at,decision_elapsed=result_elapsed,
                                original_live_ready=False,publish=False,state=st)
+                if self.long_run and number==1:
+                    self.monitor_active=True
+                    self.sample_locked(w,e,st)
             else:
                 self.out.write('observation_blocked',w,e,number=number,target=target,
                                reason='observation receipt evidence changed',state=st)
@@ -203,13 +277,13 @@ class Capture:
             raise Invalid('capture fault: '+self.error)
 
 
-def run(directory):
+def run(directory,*,long_run=False):
     # Original initial alignment and acquisition budget; not a larger timeout.
     phase=wall()%300000
     delay=2000-phase if phase<2000 else 302000-phase if 300000-phase<=BUDGET else 0
     if delay:
         time.sleep(delay/1000)
-    q=Capture(directory/'shadow-ledger.jsonl')
+    q=Capture(directory/'shadow-ledger.jsonl',long_run=long_run)
     q.thread.start()
     success=False
     try:
@@ -236,7 +310,7 @@ def run(directory):
                 pair(i,o.start[1]+BUDGET)
             first_end=o.ends['1m']
             passed=0
-            for n in range(OBSERVATIONS):
+            for n in range(q.observations):
                 target=first_end+n*60000
                 if n:
                     delay=target+2000-wall()
@@ -263,6 +337,8 @@ def run(directory):
                     time.sleep(.05)
                 if before is None:
                     q.note('observation_blocked',number=n+1,target=target,reason='quote unavailable')
+                    if long_run:
+                        raise Invalid('long quote unavailable')
                     continue
                 w,e,st=before
                 coherence=require_nested(o.records,w)
@@ -274,15 +350,33 @@ def run(directory):
                           and boundary('1m',w2)==target)
                 if not eligible:
                     q.note('observation_blocked',number=n+1,target=target,reason='decision evidence changed')
+                    if long_run:
+                        raise Invalid('long decision evidence changed')
                     continue
                 # This is independent closed research, even when all pairs and
                 # quote are current. A forming incident never authorizes or
                 # releases a live action; the original strict gate is unchanged.
                 if q.observe(o,n+1,target,w,e2,st['quote_epoch'],deadline):
                     passed+=1
-            _,_,summary=q.note('summary',completed_observations=passed,required=OBSERVATIONS,
-                              http_attempts=read.total,first_end=first_end,last_end=o.ends['1m'])
-            if passed!=OBSERVATIONS:
+                elif long_run:
+                    raise Invalid('long observation receipt rejected')
+            if long_run and passed!=q.observations:
+                raise Invalid('one or more research observations blocked')
+            monitored={}
+            if long_run:
+                if q.monitor.first is None:
+                    raise Invalid('missing first long observation')
+                while mono()<q.monitor.first+DURATION:
+                    with q.lock:
+                        q.check()
+                        if o.missing(wall()):
+                            raise Invalid('long final observation expired')
+                    time.sleep(min(.25,max(0,(q.monitor.first+DURATION-mono())/1000)))
+                monitored=q.finish_monitor(o,first_end+(q.observations-1)*60000)
+            _,_,summary=q.note('summary',completed_observations=passed,required=q.observations,
+                              http_attempts=read.total,first_end=first_end,last_end=o.ends['1m'],
+                              **({'monitor':monitored} if long_run else {}))
+            if passed!=q.observations:
                 raise Invalid('one or more research observations blocked')
             if not summary['shadow']['rollbacks']:
                 raise Invalid('no natural forming rollback; isolation inconclusive')

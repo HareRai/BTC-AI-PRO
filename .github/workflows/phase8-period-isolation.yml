@@ -1,14 +1,8 @@
 name: Phase 8 multi-period forming isolation and closed authority (no admission)
+# Targeted short study was captured and replayed on the measured policy.
+# Manual repeats remain possible; the separate long workflow now owns its run.
 on:
-  push:
-    branches: [feat/phase8-production-release]
-    paths:
-      - '.github/workflows/phase8-period-isolation.yml'
-      - 'tools/runtime-risk-proof/phase8_period_quarantine.py'
-      - 'tools/runtime-risk-proof/closed_settlement_policy.py'
-      - 'tools/runtime-risk-proof/phase8_period_isolation_online.py'
-      - 'tools/runtime-risk-proof/check_period_quarantine.py'
-      - 'tools/runtime-risk-proof/verify_period_isolation.py'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

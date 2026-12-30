@@ -11,11 +11,15 @@ from app.market import Invalid, STEPS
 from closed_authority import ClosedAuthority
 from closed_settlement_policy import MEASURED_SETTLE_MS, MEASURED_SETTLEMENT_PERIODS, verify_pair_settlement
 from cross_period_coherence import require_nested
-from phase8_period_isolation_online import ALL_TOPICS, Book, OBSERVATIONS, SHADOW_TOPICS
+from phase8_period_isolation_online import (ALL_TOPICS, Book, OBSERVATIONS, SHADOW_TOPICS,
+    LONG_MAX_RUN, MAX_RUN, DURATION, MIN_OBSERVATIONS, SAMPLE_INTERVAL, SAMPLE_GAP, MIN_SAMPLES,
+    DECISION_BUDGET)
 from phase8_quote_frame_recovery import decode
 
 
-def check(directory):
+def check(directory,*,long_run=False):
+    required=MIN_OBSERVATIONS if long_run else OBSERVATIONS
+    max_run=LONG_MAX_RUN if long_run else MAX_RUN
     pages=[]
     for line in (directory/'raw-pages.jsonl').open():
         row=json.loads(line)
@@ -31,18 +35,25 @@ def check(directory):
     rolls=Counter()
     seen_obs=[]
     attempts={}
+    decision_deadlines={}
     valid={}
     gates=Counter()
     summary=None
     end=False
+    previous=None
+    first_observation=None
+    sample_first=sample_last=None
+    sample_count=sample_max_gap=0
+    monitor_result=None
     for line in (directory/'shadow-ledger.jsonl').open():
         row=json.loads(line);sequence+=1
         w,e=row['wall'],row['elapsed']
-        if row['seq']!=sequence or end:
+        if row['seq']!=sequence or end or (previous and (w<previous[0] or e<previous[1])):
             raise Invalid('ledger sequence')
+        previous=(w,e)
         event=row['event']
         if event=='start':
-            if book is not None or row['topics']!=list(ALL_TOPICS) or row['observations']!=OBSERVATIONS or row.get('close_settle_ms')!=MEASURED_SETTLE_MS or row.get('close_settle_periods')!=list(MEASURED_SETTLEMENT_PERIODS):
+            if book is not None or row['topics']!=list(ALL_TOPICS) or row['observations']!=required or row.get('max_run')!=max_run or row.get('required_duration_ms')!=(DURATION if long_run else None) or row.get('close_settle_ms')!=MEASURED_SETTLE_MS or row.get('close_settle_periods')!=list(MEASURED_SETTLEMENT_PERIODS):
                 raise Invalid('ledger start')
             book=Book(w,e);continue
         if book is None:
@@ -93,6 +104,9 @@ def check(directory):
         elif event=='decision_checkpoint':
             if o is None or o.missing(w) or o.ends['1m']!=row['target']:
                 raise Invalid('decision missing closed history')
+            if (row['deadline']-e>DECISION_BUDGET
+                    or row['deadline']!=decision_deadlines.setdefault(row['number'],row['deadline'])):
+                raise Invalid('renewed or extended decision budget')
             if row['state']['quote_witness']:
                 attempts[row['number']]=row
         elif event=='decision_result':
@@ -123,10 +137,38 @@ def check(directory):
             if row['number']!=len(seen_obs)+1 or (seen_obs and row['target']!=seen_obs[-1]+60000):
                 raise Invalid('nonconsecutive actual observations')
             seen_obs.append(row['target'])
+            if first_observation is None:
+                first_observation=(w,e)
+        elif event=='quote_sample':
+            if not long_run or not seen_obs or monitor_result is not None or not row['state']['quote_witness']:
+                raise Invalid('invalid long quote sample')
+            if sample_first is None:
+                if (w,e)!=first_observation:
+                    raise Invalid('long sampling starts late')
+                sample_first=e
+            else:
+                gap=e-sample_last
+                if not 0<gap<=SAMPLE_GAP or e<sample_first+sample_count*SAMPLE_INTERVAL:
+                    raise Invalid('long sample clock/gap')
+                sample_max_gap=max(sample_max_gap,gap)
+            sample_last=e
+            sample_count+=1
+        elif event=='monitor_complete':
+            if (not long_run or monitor_result is not None or len(seen_obs)!=required
+                    or sample_first is None or sample_count<MIN_SAMPLES
+                    or e-sample_first<DURATION or sample_last-sample_first<DURATION-SAMPLE_GAP
+                    or not 0<=e-sample_last<=SAMPLE_GAP or not row['state']['quote_witness']
+                    or o.missing(w) or boundary('1m',w)!=seen_obs[-1]):
+                raise Invalid('long monitor incomplete')
+            monitor_result=dict(samples=sample_count,first_elapsed=sample_first,last_elapsed=sample_last,
+                                max_gap_ms=sample_max_gap,duration_ms=e-sample_first)
+            if monitor_result!=row['stats']:
+                raise Invalid('long monitor result mismatch')
         elif event=='summary':
             if (row['completed_observations']!=len(seen_obs) or row['http_attempts']!=used
-                    or len(seen_obs)!=OBSERVATIONS or row['first_end']!=seen_obs[0]
-                    or row['last_end']!=seen_obs[-1] or not rolls):
+                    or len(seen_obs)!=required or row['first_end']!=seen_obs[0]
+                    or row['last_end']!=seen_obs[-1] or row['required']!=required or not rolls
+                    or (long_run and (monitor_result is None or row.get('monitor')!=monitor_result))):
                 raise Invalid('incomplete isolation research')
             summary=row
         elif event=='end':
@@ -141,12 +183,13 @@ def check(directory):
             raise Invalid('state replay mismatch')
         if dict(rolls)!=predicted['shadow']['rollbacks']:
             raise Invalid('independent raw-volume counter mismatch')
-    if not end or used!=len(pages) or len(seen_obs)!=OBSERVATIONS:
+    if not end or used!=len(pages) or len(seen_obs)!=required:
         raise Invalid('truncated ledger')
     return dict(records=sequence,actual_http_pages=used,observations=len(seen_obs),
                 first_close=seen_obs[0],last_close=seen_obs[-1],rollbacks=dict(rolls),
                 final_shadow=book.shadow.snapshot(),original_global_filters=dict(gates),
-                independent_raw_replay=True,live_ready=False,publish=False)
+                independent_raw_replay=True,live_ready=False,publish=False,
+                **({'monitor':monitor_result} if long_run else {}))
 
 
 if __name__=='__main__':

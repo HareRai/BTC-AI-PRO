@@ -65,17 +65,18 @@ def decode(record):
 
 
 class Evidence:
-    def __init__(self, path):
+    def __init__(self, path, *, max_bytes=FILE_MAX):
         self.out = path.open('x', encoding='utf-8')
         self.size = 0
         self.seq = 0
+        self.max_bytes = max_bytes
 
     def write(self, event, w, e, **fields):
         self.seq += 1
         row = dict(seq=self.seq, event=event, wall=w, elapsed=e, **fields)
         line = json.dumps(row, separators=(',', ':'), ensure_ascii=True) + '\n'
         self.size += len(line)
-        if self.size > FILE_MAX:
+        if self.size > self.max_bytes:
             raise Invalid('evidence size bound')
         self.out.write(line)
         self.out.flush()
