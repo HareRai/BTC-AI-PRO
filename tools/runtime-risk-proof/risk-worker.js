@@ -1,6 +1,6 @@
 "use strict";
 import {loadPyodide} from "./pyodide.mjs";
-const TOP=new Set(["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py"]);
+const TOP=new Set(["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py","closed_settlement_policy.py"]);
 let runtime,activeId,stage="idle",lastRollingWall,lastRollingSerial=0,serialMode;
 const states=new Set(["未配置或配置无效","行情准入未通过","风险输入未通过","无合格候选或风控拒绝",
   "影子候选校验通过但未发布","影子计算异常","等待第二次实时核验","已确认行情分析无效","参考方案或计算条件无效",

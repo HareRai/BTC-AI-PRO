@@ -1,0 +1,22 @@
+PASS all seven adjacent exact OHLCV relationships
+PASS rejected 1m volume mismatch
+PASS rejected 5m volume mismatch
+PASS rejected 15m volume mismatch
+PASS rejected 30m volume mismatch
+PASS rejected 1h volume mismatch
+PASS rejected 4h volume mismatch
+PASS rejected 1d volume mismatch
+PASS rejected 1w volume mismatch
+PASS rejected close mismatch
+PASS rejected high mismatch
+PASS rejected low mismatch
+PASS rejected open mismatch
+PASS rejected closed invalid
+PASS rejected source invalid
+PASS rejected requested invalid
+PASS rejected updated invalid
+PASS rejected time invalid
+PASS rejected symbol invalid
+PASS rejected gap/short history
+PASS rejected missing period
+Nested consistency research only; no strategy publication.

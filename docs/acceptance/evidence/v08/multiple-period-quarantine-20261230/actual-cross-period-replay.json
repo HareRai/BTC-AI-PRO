@@ -1,0 +1,382 @@
+{
+  "actual_archived_replay": true,
+  "prior_capture": {
+    "observations": [
+      {
+        "at": 1798607192147,
+        "through_page": 16,
+        "adjacent": [
+          {
+            "lower": "1m",
+            "higher": "5m",
+            "examined": 99,
+            "matched": 99,
+            "latest_open": 1798606800000,
+            "conflicts": []
+          },
+          {
+            "lower": "5m",
+            "higher": "15m",
+            "examined": 166,
+            "matched": 166,
+            "latest_open": 1798605900000,
+            "conflicts": []
+          },
+          {
+            "lower": "15m",
+            "higher": "30m",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798605000000,
+            "conflicts": []
+          },
+          {
+            "lower": "30m",
+            "higher": "1h",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798603200000,
+            "conflicts": []
+          },
+          {
+            "lower": "1h",
+            "higher": "4h",
+            "examined": 124,
+            "matched": 124,
+            "latest_open": 1798588800000,
+            "conflicts": []
+          },
+          {
+            "lower": "4h",
+            "higher": "1d",
+            "examined": 83,
+            "matched": 83,
+            "latest_open": 1798502400000,
+            "conflicts": []
+          },
+          {
+            "lower": "1d",
+            "higher": "1w",
+            "examined": 71,
+            "matched": 71,
+            "latest_open": 1797811200000,
+            "conflicts": []
+          }
+        ],
+        "examined": 1041,
+        "matched": 1041
+      },
+      {
+        "at": 1798607225708,
+        "through_page": 18,
+        "adjacent": [
+          {
+            "lower": "1m",
+            "higher": "5m",
+            "examined": 99,
+            "matched": 99,
+            "latest_open": 1798606800000,
+            "conflicts": []
+          },
+          {
+            "lower": "5m",
+            "higher": "15m",
+            "examined": 166,
+            "matched": 166,
+            "latest_open": 1798605900000,
+            "conflicts": []
+          },
+          {
+            "lower": "15m",
+            "higher": "30m",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798605000000,
+            "conflicts": []
+          },
+          {
+            "lower": "30m",
+            "higher": "1h",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798603200000,
+            "conflicts": []
+          },
+          {
+            "lower": "1h",
+            "higher": "4h",
+            "examined": 124,
+            "matched": 124,
+            "latest_open": 1798588800000,
+            "conflicts": []
+          },
+          {
+            "lower": "4h",
+            "higher": "1d",
+            "examined": 83,
+            "matched": 83,
+            "latest_open": 1798502400000,
+            "conflicts": []
+          },
+          {
+            "lower": "1d",
+            "higher": "1w",
+            "examined": 71,
+            "matched": 71,
+            "latest_open": 1797811200000,
+            "conflicts": []
+          }
+        ],
+        "examined": 1041,
+        "matched": 1041
+      },
+      {
+        "at": 1798607285705,
+        "through_page": 20,
+        "adjacent": [
+          {
+            "lower": "1m",
+            "higher": "5m",
+            "examined": 99,
+            "matched": 99,
+            "latest_open": 1798606800000,
+            "conflicts": []
+          },
+          {
+            "lower": "5m",
+            "higher": "15m",
+            "examined": 166,
+            "matched": 166,
+            "latest_open": 1798605900000,
+            "conflicts": []
+          },
+          {
+            "lower": "15m",
+            "higher": "30m",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798605000000,
+            "conflicts": []
+          },
+          {
+            "lower": "30m",
+            "higher": "1h",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798603200000,
+            "conflicts": []
+          },
+          {
+            "lower": "1h",
+            "higher": "4h",
+            "examined": 124,
+            "matched": 124,
+            "latest_open": 1798588800000,
+            "conflicts": []
+          },
+          {
+            "lower": "4h",
+            "higher": "1d",
+            "examined": 83,
+            "matched": 83,
+            "latest_open": 1798502400000,
+            "conflicts": []
+          },
+          {
+            "lower": "1d",
+            "higher": "1w",
+            "examined": 71,
+            "matched": 71,
+            "latest_open": 1797811200000,
+            "conflicts": []
+          }
+        ],
+        "examined": 1041,
+        "matched": 1041
+      },
+      {
+        "at": 1798607345700,
+        "through_page": 22,
+        "adjacent": [
+          {
+            "lower": "1m",
+            "higher": "5m",
+            "examined": 99,
+            "matched": 99,
+            "latest_open": 1798606800000,
+            "conflicts": []
+          },
+          {
+            "lower": "5m",
+            "higher": "15m",
+            "examined": 166,
+            "matched": 166,
+            "latest_open": 1798605900000,
+            "conflicts": []
+          },
+          {
+            "lower": "15m",
+            "higher": "30m",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798605000000,
+            "conflicts": []
+          },
+          {
+            "lower": "30m",
+            "higher": "1h",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798603200000,
+            "conflicts": []
+          },
+          {
+            "lower": "1h",
+            "higher": "4h",
+            "examined": 124,
+            "matched": 124,
+            "latest_open": 1798588800000,
+            "conflicts": []
+          },
+          {
+            "lower": "4h",
+            "higher": "1d",
+            "examined": 83,
+            "matched": 83,
+            "latest_open": 1798502400000,
+            "conflicts": []
+          },
+          {
+            "lower": "1d",
+            "higher": "1w",
+            "examined": 71,
+            "matched": 71,
+            "latest_open": 1797811200000,
+            "conflicts": []
+          }
+        ],
+        "examined": 1041,
+        "matched": 1041
+      }
+    ],
+    "strict_pair_denials": [
+      {
+        "sequences": [
+          25,
+          26
+        ],
+        "period": "5m",
+        "reason": "两次 K 线数据不一致"
+      }
+    ]
+  },
+  "fixed_offsets": [
+    {
+      "close": 1798608000000,
+      "early_single_page_diagnostic": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 98,
+        "latest_open": 1798607700000,
+        "conflicts": [
+          {
+            "open": 1798607700000,
+            "fields": [
+              "close",
+              "volume"
+            ]
+          }
+        ]
+      },
+      "middle_confirmed_pair": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 99,
+        "latest_open": 1798607700000,
+        "conflicts": []
+      },
+      "late_confirmed_pair": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 99,
+        "latest_open": 1798607700000,
+        "conflicts": []
+      }
+    },
+    {
+      "close": 1798608300000,
+      "early_single_page_diagnostic": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 98,
+        "latest_open": 1798608000000,
+        "conflicts": [
+          {
+            "open": 1798608000000,
+            "fields": [
+              "close",
+              "volume"
+            ]
+          }
+        ]
+      },
+      "middle_confirmed_pair": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 99,
+        "latest_open": 1798608000000,
+        "conflicts": []
+      },
+      "late_confirmed_pair": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 99,
+        "latest_open": 1798608000000,
+        "conflicts": []
+      }
+    },
+    {
+      "close": 1798608600000,
+      "early_single_page_diagnostic": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 98,
+        "latest_open": 1798608300000,
+        "conflicts": [
+          {
+            "open": 1798608300000,
+            "fields": [
+              "close",
+              "volume"
+            ]
+          }
+        ]
+      },
+      "middle_confirmed_pair": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 99,
+        "latest_open": 1798608300000,
+        "conflicts": []
+      },
+      "late_confirmed_pair": {
+        "lower": "1m",
+        "higher": "5m",
+        "examined": 99,
+        "matched": 99,
+        "latest_open": 1798608300000,
+        "conflicts": []
+      }
+    }
+  ],
+  "live_ready": false,
+  "publish": false
+}

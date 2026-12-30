@@ -648,7 +648,8 @@ test("5m settlement is an additional schedule guard, never relaxed pair or time 
   const budget=read(base+"RollingRestBudget.java"), reader=read(base+"RollingPublicReader.java");
   const policy=read("../../../tools/runtime-risk-proof/closed_settlement_policy.py"),
     py=read("../../../tools/runtime-risk-proof/continuous_observation.py"),
-    pack=read("../../../tools/runtime-risk-proof/prepare_inputs.py");
+    pack=read("../../../tools/runtime-risk-proof/prepare_inputs.py"),
+    worker=read("../../../tools/runtime-risk-proof/risk-worker.js");
   assert.match(budget,/FIVE_MINUTE_SETTLE_MS=22000L/);
   assert.match(budget,/step==300000L&&offset==0L\?FIVE_MINUTE_SETTLE_MS:2000L/);
   assert.match(budget,/if\(wait\+reserve>=deadline-e\)throw new ClosedPairPolicy.Failure\(ClosedPairPolicy.Reason.DEADLINE\)/);
@@ -658,4 +659,5 @@ test("5m settlement is an additional schedule guard, never relaxed pair or time 
   assert.match(py,/verify_pair_settlement\(period, periods\[period\]\)/);
   assert.match(py,/verify_pair_settlement\(name, pair\)[\s\S]*?if not o.reconciled\(sid, name, pair\)/);
   assert.match(pack,/sources\["closed_settlement_policy.py"\]/);
+  assert.match(worker,/const TOP=new Set\(\[[^\]]*"closed_settlement_policy.py"/);
 });

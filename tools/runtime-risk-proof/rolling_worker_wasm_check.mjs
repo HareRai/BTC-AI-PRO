@@ -13,6 +13,7 @@ const py=await loadPyodide({indexURL:assets+"/",jsglobals:{}});
 await py.loadPackage("pydantic");
 const risk=JSON.parse(fs.readFileSync(path.join(assets,"risk-subset.json"),"utf8"));
 assert.ok(Object.hasOwn(risk,"continuous_observation.py"));
+assert.ok(Object.hasOwn(risk,"closed_settlement_policy.py"));
 assert.equal(Object.hasOwn(risk,"reference_clock.py"),false);
 const dir="/rolling-test"; py.FS.mkdir(dir);
 for(const [name,source] of Object.entries(risk)){
@@ -54,6 +55,7 @@ function worker(){
 const w=worker();
 const id=500;
 await w.send({id,mode:"warm"});
+assert.equal(w.closed(),false,"exact bundled rolling sources must pass worker boot");
 await w.send({id,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
 assert.deepEqual(w.messages.at(-1),{id,stage:"rolling-started",accepted:true,next_frame:fixture.packet.frames.length,ready:false,publish:false});
 for(const [i,packet] of fixture.batches.entries()){
