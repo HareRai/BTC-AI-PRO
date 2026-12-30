@@ -5,7 +5,7 @@ from types import ModuleType
 # Extract source verbatim from the tested checkout, as prepare_live.py does.
 # Source-only proof, no installed backend dependencies or external API calls.
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-PATHS=("backend/app/market.py","backend/app/candle_archive.py","backend/app/archive.py",
+PATHS=("backend/app/market.py","backend/app/quote_order.py","backend/app/candle_archive.py","backend/app/archive.py",
        "backend/app/collector.py","backend/app/stream.py","backend/app/strategy/config.py",
        "tools/runtime-risk-proof/live_observation.py","tools/runtime-risk-proof/live_replay.py",
        "backend/app/audit.py","tools/android-runtime-lab/assets/closed_feed.py")
@@ -20,6 +20,7 @@ def assign(path,names):
     source=S[path];return [ast.get_source_segment(source,n) for n in ast.parse(source).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id in names for t in n.targets)]
 for p in ["app","app.strategy"]:module(p,"").__path__=[]
 market=module("app.market",S["backend/app/market.py"].split("\nclass Market:")[0].replace("import httpx\n",""))
+module("app.quote_order",S["backend/app/quote_order.py"])
 module("app.candle_archive",S["backend/app/candle_archive.py"])
 archive=module("app.archive","import time\nfrom decimal import Decimal\nfrom .candle_archive import normalize\nfrom .market import STEPS, SYMBOL, Invalid, bars\n"+"\n\n".join(extract("backend/app/archive.py",{"boundary","now","candle","equal"})))
 collector="backend/app/collector.py"
