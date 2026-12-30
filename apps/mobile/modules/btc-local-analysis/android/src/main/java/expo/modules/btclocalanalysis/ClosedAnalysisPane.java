@@ -164,9 +164,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
     private WebView web;
-    private final Button refresh, liveRefresh, storageCheck, bracketRefresh, rollingRefresh;
+    private final Button refresh, liveRefresh, storageCheck, bracketRefresh, rollingRefresh, dualRefresh;
     private boolean rollingRunning; // UI-thread only
     private int rollingRetries;
+    private boolean rollingDual; // explicit UI selection, never inferred from failed data
     private RollingReconnectPolicy.Plan pendingRollingRecovery;
     private volatile PublicObservationSocket liveSocket;
     private String riskDraft="";
@@ -208,9 +209,20 @@ public final class ClosedAnalysisPane extends LinearLayout {
         rollingRefresh.setEnabled(false);
         rollingRefresh.setOnClickListener(v->{
             if(rollingRunning){
+                if(rollingDual)return;
                 rollingRunning=false;cancelPendingRollingRecovery();generation++;closeLive();send("window.cancelClosedFeed?.()");
                 enable(ready);status.setText("持续会话已停止；所有实时结果失效，不发布策略。");
-            }else if(!riskDraft.isEmpty()){rollingRetries=0;poll(true,null,false,true);}
+            }else if(!riskDraft.isEmpty()){rollingRetries=0;rollingDual=false;poll(true,null,false,true);}
+        });
+        dualRefresh=new Button(context);
+        dualRefresh.setText("双通道持续实时核验（不发布）");
+        dualRefresh.setEnabled(false);
+        dualRefresh.setOnClickListener(v->{
+            if(rollingRunning){
+                if(!rollingDual)return;
+                rollingRunning=false;cancelPendingRollingRecovery();generation++;closeLive();send("window.cancelClosedFeed?.()");
+                enable(ready);status.setText("双通道持续会话已停止；全部实时结果失效，不发布策略。");
+            }else if(!riskDraft.isEmpty()){rollingRetries=0;rollingDual=true;poll(true,null,false,true);}
         });
         bracketRefresh=new Button(context);
         bracketRefresh.setText("完整时钟证据核验（不发布）");
@@ -228,6 +240,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         storageCheck.setOnClickListener(v->runStorageSelfTest());
         addView(refresh,new LayoutParams(-1,-2));
         addView(liveRefresh,new LayoutParams(-1,-2));
+        addView(dualRefresh,new LayoutParams(-1,-2));
         addView(rollingRefresh,new LayoutParams(-1,-2));
         addView(bracketRefresh,new LayoutParams(-1,-2));
         addView(storageCheck,new LayoutParams(-1,-2));
@@ -342,8 +355,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
 
     private void enable(boolean value){
         if(rollingRefresh!=null){
-            rollingRefresh.setText(rollingRunning?"停止持续实时核验":riskDraft.isEmpty()?"持续实时分析（请先选择参考方案）":"持续实时分析核验（不发布）");
-            rollingRefresh.setEnabled((rollingRunning||value&&!riskDraft.isEmpty()&&pendingRecovery==null&&clockProbe==null&&bracketProbe==null)&&getWindowVisibility()==VISIBLE&&isAttachedToWindow());
+            rollingRefresh.setText(rollingRunning&&!rollingDual?"停止持续实时核验":riskDraft.isEmpty()?"持续实时分析（请先选择参考方案）":"持续实时分析核验（不发布）");
+            rollingRefresh.setEnabled((rollingRunning&&!rollingDual||!rollingRunning&&value&&!riskDraft.isEmpty()&&pendingRecovery==null&&clockProbe==null&&bracketProbe==null)&&getWindowVisibility()==VISIBLE&&isAttachedToWindow());
+        }
+        if(dualRefresh!=null){
+            dualRefresh.setText(rollingRunning&&rollingDual?"停止双通道持续核验":riskDraft.isEmpty()?"双通道持续分析（请先选择参考方案）":"双通道持续实时核验（不发布）");
+            dualRefresh.setEnabled((rollingRunning&&rollingDual||!rollingRunning&&value&&!riskDraft.isEmpty()&&pendingRecovery==null&&clockProbe==null&&bracketProbe==null)&&getWindowVisibility()==VISIBLE&&isAttachedToWindow());
         }
         if(rollingRunning){
             refresh.setEnabled(false);liveRefresh.setEnabled(false);storageCheck.setEnabled(false);bracketRefresh.setEnabled(false);return;
@@ -391,16 +408,20 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
     private void closeLive(){cancelBracketProbe();PublicObservationSocket q=liveSocket;if(q!=null)q.close();}
     private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs) throws org.json.JSONException {
-        return encode(snapshot,riskInputs,java.util.Collections.emptyList());
+        return encode(snapshot,riskInputs,java.util.Collections.emptyList(),false);
     }
     private static String encode(LiveFrameBuffer.Snapshot snapshot,JSONObject riskInputs,
-            java.util.List<RollingVolumeFence.Incident> incidents) throws org.json.JSONException {
+            java.util.List<RollingVolumeFence.Incident> incidents,boolean dual) throws org.json.JSONException {
         JSONArray frames=new JSONArray();
         for(LiveFrameBuffer.Frame f:snapshot.frames)
             frames.put(new JSONObject().put("wall",f.wall).put("elapsed",f.elapsed).put("raw",f.raw));
         JSONObject packet=new JSONObject().put("session",snapshot.session).put("startWall",snapshot.startWall)
             .put("startElapsed",snapshot.startElapsed).put("wall",snapshot.wall).put("elapsed",snapshot.elapsed)
             .put("frames",frames).put("riskInputs",riskInputs);
+        if(dual){
+            if(!incidents.isEmpty())throw new IllegalArgumentException("legacy volume recovery cannot be cleared by dual mode");
+            packet.put("admissionMode",PublicObservationSocket.DUAL_MODE);
+        }
         if(!incidents.isEmpty()){
             JSONArray coordinates=new JSONArray();
             for(RollingVolumeFence.Incident incident:incidents)
@@ -570,7 +591,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         long until=Math.min(deadline,SystemClock.elapsedRealtime()+6000L);
         LiveFrameBuffer.Snapshot prefix=observer.snapshot(observer.currentSession());
         if(prefix==null)return "初始实时会话已失效";
-        String encoded=encode(prefix,new JSONObject());
+        String encoded=encode(prefix,new JSONObject(),java.util.Collections.emptyList(),observer.isDual());
         int count=(encoded.length()+32767)/32768;
         if(count<1||count>512)return "初始消息证据过大";
         ui.post(()->{
@@ -703,7 +724,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(observer.networkEnded()&&id==generation)throw new RollingWireEnded();
         throw new IllegalStateException("rolling receipt expired");
     }
-    private static String encodeRolling(RollingFrameBuffer.Batch b,JSONObject update)throws org.json.JSONException{
+    private static String encodeRolling(RollingFrameBuffer.Batch b,JSONObject update,boolean dual)throws org.json.JSONException{
         JSONArray frames=new JSONArray(),updates=new JSONArray();
         for(LiveFrameBuffer.Frame f:b.frames)
             frames.put(new JSONObject().put("wall",f.wall).put("elapsed",f.elapsed).put("raw",f.raw));
@@ -711,6 +732,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         JSONObject packet=new JSONObject().put("session",b.session).put("startWall",b.startWall)
             .put("startElapsed",b.startElapsed).put("wall",b.wall).put("elapsed",b.elapsed)
             .put("first",b.first).put("active",true).put("frames",frames).put("updates",updates);
+        if(dual)packet.put("admissionMode",PublicObservationSocket.DUAL_MODE);
         byte[] bytes=packet.toString().getBytes(StandardCharsets.UTF_8);
         if(bytes.length>12*1024*1024)throw new IllegalArgumentException("持续证据过大");
         return Base64.encodeToString(bytes,Base64.NO_WRAP);
@@ -784,7 +806,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 public RollingFrameBuffer.Receipt acknowledge(RollingFrameBuffer.Batch batch,long next){return observer.acknowledgeRolling(batch,next);}
                 public boolean current(RollingFrameBuffer.Receipt receipt){return active()&&observer.currentRollingAcknowledgement(receipt,session);}
                 public RollingForegroundController.Step step(RollingFrameBuffer.Batch batch,JSONObject update,long deadline)throws Exception{
-                    JSONObject r=rollingRequest(id,run,++serial,"rolling_step",encodeRolling(batch,update),deadline,observer);
+                    JSONObject r=rollingRequest(id,run,++serial,"rolling_step",encodeRolling(batch,update,observer.isDual()),deadline,observer);
                     if(!Boolean.TRUE.equals(r.opt("accepted")))throw new IllegalStateException("rolling step denied");
                     JSONArray required=r.getJSONArray("needs");
                     if(required.length()>11)throw new IllegalStateException("rolling read requirements");
@@ -921,10 +943,14 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private void poll(boolean live,LiveRecoveryWindow previous,boolean bracketMode){poll(live,previous,bracketMode,false);}
     private void poll(boolean live,LiveRecoveryWindow previous,boolean bracketMode,boolean rollingMode){
         final ExecutorService pool=executor;
+        final boolean dualMode=rollingMode&&rollingDual;
         if(bracketMode&&(!live||previous!=null||!riskDraft.isEmpty()))return;
         if(rollingMode&&(!live||previous!=null||bracketMode||riskDraft.isEmpty()||rollingRunning))return;
         if(rollingMode&&!volumeReady(System.currentTimeMillis())){
             status.setText("已隔离成交量异常；"+volumeWaitText()+"不发布策略。");return;
+        }
+        if(dualMode&&!volumeSnapshot().isEmpty()){
+            status.setText("原九频道异常隔离记录尚未独立清除；须先完成九频道恢复核验。双通道不清除旧记录，不发布策略。");return;
         }
         final long clickedAt=SystemClock.elapsedRealtime();
         if(!ready||pool==null||pendingRecovery!=null||clockProbe!=null||bracketProbe!=null||getWindowVisibility()!=VISIBLE||!isAttachedToWindow())return;
@@ -952,7 +978,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         if(rollingMode)rollingRunning=true;
         enable(false);
         long waiting=ClosedPairPolicy.liveWindowDelay(System.currentTimeMillis());
-        status.setText(bracketMode?"完整时钟证据核验：等待安全收盘窗口，尚未发送请求。":live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":"正在连接策略行情九频道，随后核对八周期。"):"独立历史核验：等待安全收盘窗口；仅REST八周期双读，不连接实时行情。");
+        status.setText(bracketMode?"完整时钟证据核验：等待安全收盘窗口，尚未发送请求。":live?(waiting>0?"等待下一轮5分钟收盘边界，约 "+((waiting+999)/1000)+" 秒后自动核验；期间不请求行情。":(dualMode?"正在连接独立逐笔成交通道，随后严格核对八周期收盘。":"正在连接策略行情九频道，随后核对八周期。")):"独立历史核验：等待安全收盘窗口；仅REST八周期双读，不连接实时行情。");
         if(independentHistory&&!historicalRecovery)send("window.beginIndependentHistory?.("+run+")");
         else send("window.beginClosedFeed?.("+run+")");
         if(live)send("window.beginLiveEvidence?.("+run+","+JSONObject.quote(selectedRisk)+","+hold+","+bracketMode+","+rollingMode+")");
@@ -1021,8 +1047,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     }
                     if(live){
                         markAcquisitionStart(start);
-                        ui.post(()->{if(id==generation)status.setText("正在连接策略行情九频道，随后核对八周期。");});
-                        observer=new PublicObservationSocket();
+                        ui.post(()->{if(id==generation)status.setText(dualMode?"正在连接独立逐笔成交通道，随后严格核对八周期收盘。":"正在连接策略行情九频道，随后核对八周期。");});
+                        observer=new PublicObservationSocket(dualMode);
                         observer.setVolumeStopListener(regression->rememberVolumeIncident(getContext(),regression));
                         liveSocket=observer;
                         if(id!=generation)return;
@@ -1042,7 +1068,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             Thread.sleep(100);
                         }
                         if(!observer.readyForReads()||id!=generation){
-                            liveReason="九频道或心跳未确认";return;
+                            liveReason=dualMode?"逐笔成交通道或心跳未确认":"九频道或心跳未确认";return;
                         }
                         ui.post(()->{if(id==generation)status.setText("正在核验初始实时消息，尚未读取收盘行情。");});
                         java.util.concurrent.atomic.AtomicReference<LiveFrameBuffer.Snapshot> deniedPrefix=
@@ -1151,7 +1177,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         LiveFrameBuffer.Snapshot snapshot=observer.awaitFreshCapture(observer.currentSession(),minuteEnd,
                             start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
                         if(snapshot!=null){
-                            if(!bracketMode)livePacket=rollingMode?encode(snapshot,riskInputs,rollingIncidents):encode(snapshot,riskInputs);
+                            if(!bracketMode)livePacket=rollingMode?encode(snapshot,riskInputs,rollingIncidents,dualMode):encode(snapshot,riskInputs);
                             captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;
                             captureStartWall=snapshot.startWall;captureStartElapsed=snapshot.startElapsed;
                             stage=hold?"同连接影子核验":"完整采集复核";

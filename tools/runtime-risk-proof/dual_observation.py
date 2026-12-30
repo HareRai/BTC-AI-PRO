@@ -32,8 +32,8 @@ class DualObservation(Observation):
             if not isinstance(msg, dict):
                 raise Invalid("response")
             if msg.get("id") is not None:
-                if (msg["id"] != core.TOPIC or msg.get("data")
-                        or msg.get("dataType") not in (None, core.TOPIC)):
+                if (msg["id"] != core.TOPIC or msg.get("data") not in (None, [])
+                        or msg.get("dataType") not in (None, "", core.TOPIC)):
                     raise Invalid("ack")
             elif msg.get("dataType") != core.TOPIC:
                 # Unsolicited forming data is a protocol fault, not ignored.
@@ -70,8 +70,8 @@ class DualObservation(Observation):
                     state = "stale"
                 else:
                     # Immutable verified rows are replaced only by reconciled.
-                    # Include every boundary and clock-safe receipt in the key;
-                    # a wall clock reversal cannot inherit the witness.
+                    # Every reconciliation invalidates this witness. Boundary
+                    # and dual-clock checks precede use of the cached result.
                     key = tuple((p, id(self.records[p]), self.latest[p]) for p in STEPS)
                     if self._coherence_key != key:
                         self._coherence_key = key

@@ -36,6 +36,17 @@ final class PublicObservationSocket implements AutoCloseable {
     static final String[] TOPICS={"BTC-USDT@trade","BTC-USDT@kline_1m","BTC-USDT@kline_5m",
         "BTC-USDT@kline_15m","BTC-USDT@kline_30m","BTC-USDT@kline_1h","BTC-USDT@kline_4h",
         "BTC-USDT@kline_1d","BTC-USDT@kline_1w"};
+    static final String DUAL_MODE="closed-dual-v1";
+    private final boolean dual;
+    private final String[] topics;
+    private String dualFault;
+    PublicObservationSocket(){this(false);}
+    PublicObservationSocket(boolean dual){
+        this.dual=dual;
+        this.topics=dual?new String[]{TOPICS[0]}:TOPICS.clone();
+    }
+    boolean isDual(){return dual;}
+    private void rejectDual(){dualFault="双通道收到不允许的实时消息；会话已阻断";close();}
     private final OkHttpClient client=new OkHttpClient.Builder()
         .connectTimeout(10,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).build();
@@ -71,7 +82,7 @@ final class PublicObservationSocket implements AutoCloseable {
                     session=buffer.begin(wall,elapsed);
                     clockStartWall=wall;clockStartElapsed=elapsed;
                     preReadGate=new LiveReadGate(wall,elapsed);
-                    for(String topic:TOPICS){
+                    for(String topic:topics){
                         try {
                             String msg=new JSONObject().put("id",topic).put("dataType",topic).put("reqType","sub").toString();
                             if(!ws.send(msg)){close();return;}
@@ -122,7 +133,7 @@ final class PublicObservationSocket implements AutoCloseable {
     synchronized FormingVolumeStop.Regression volumeRegressionReceipt(){return formingVolumeStop.regression();}
     synchronized String timingFailure(){
         String early=formingVolumeStop.failure();
-        return early!=null?early:preReadGate==null?null:preReadGate.failure();
+        return dualFault!=null?dualFault:early!=null?early:preReadGate==null?null:preReadGate.failure();
     }
     private synchronized void record(WebSocket ws,String raw) {
         long id=currentSession();
@@ -142,12 +153,14 @@ final class PublicObservationSocket implements AutoCloseable {
                 JSONObject obj=new JSONObject(raw);
                 Object code=obj.opt("code"),value=obj.opt("id"),data=obj.opt("data");
                 if(Integer.valueOf(0).equals(code)&&value instanceof String&&
-                    Arrays.asList(TOPICS).contains(value)&&(data==null||data==JSONObject.NULL||
+                    Arrays.asList(topics).contains(value)&&(data==null||data==JSONObject.NULL||
                     (data instanceof org.json.JSONArray&&((org.json.JSONArray)data).length()==0))){
+                    if(dual&&obj.opt("dataType")!=null&&obj.opt("dataType")!=JSONObject.NULL&&!"".equals(obj.opt("dataType"))&&!TOPICS[0].equals(obj.opt("dataType"))){rejectDual();return;}
                     if(!acknowledgements.add((String)value)){close();return;}
-                    if(acknowledgements.size()==TOPICS.length)preReadGate.acknowledge();
+                    if(acknowledgements.size()==topics.length)preReadGate.acknowledge();
                 } else if(Integer.valueOf(0).equals(code)&&acknowledgements.contains(TOPICS[0])
                     &&TOPICS[0].equals(obj.opt("dataType"))&&data instanceof org.json.JSONArray){
+                    if(dual&&(value!=null&&value!=JSONObject.NULL||((org.json.JSONArray)data).length()==0)){rejectDual();return;}
                     org.json.JSONArray rows=(org.json.JSONArray)data;
                     for(int i=0;i<rows.length();i++){
                         JSONObject trade=rows.optJSONObject(i);
@@ -158,7 +171,7 @@ final class PublicObservationSocket implements AutoCloseable {
                             if(timestamp>0)latestTradeHint=Math.max(latestTradeHint,timestamp);
                         }
                     }
-                } else if(Integer.valueOf(0).equals(code)&&obj.opt("dataType") instanceof String
+                } else if(!dual&&Integer.valueOf(0).equals(code)&&obj.opt("dataType") instanceof String
                     &&acknowledgements.contains((String)obj.opt("dataType"))
                     &&((String)obj.opt("dataType")).startsWith("BTC-USDT@kline_")
                     &&"BTC-USDT".equals(obj.opt("s"))&&data instanceof org.json.JSONArray){
@@ -181,8 +194,8 @@ final class PublicObservationSocket implements AutoCloseable {
                             }
                         }
                     }
-                }
-            } catch(Exception ignored){ /* original parser will reject invalid evidence */ }
+                } else if(dual){rejectDual();return;}
+            } catch(Exception ignored){ if(dual)rejectDual(); /* original parser will reject invalid evidence */ }
         }
     }
     synchronized LiveFrameBuffer.Snapshot snapshot(long expected) {

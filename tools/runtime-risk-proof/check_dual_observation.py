@@ -27,6 +27,8 @@ def packet():
     p, rows = initial(closed_bars)
     p["admissionMode"] = MODE
     p["frames"] = trade_only(p["frames"])
+    # Actual BingX acknowledgement recorded in the first live-run failure.
+    p["frames"][0]["raw"] = json.dumps(dict(id=core.TOPIC,code=0,msg="",dataType="",data=None))
     return p, rows
 
 
@@ -50,6 +52,9 @@ def step(s, at, frames=None, rest=None, mode=MODE):
 def run():
     p, rows = packet()
     assert check_live_prefix(p)["prefix_ok"]
+    wrong=deepcopy(p)
+    wrong["frames"][0]["raw"]=json.dumps(dict(id=core.TOPIC,code=0,dataType=SYMBOL+"@kline_1m",data=None))
+    assert not check_live_prefix(wrong)["prefix_ok"]
     assert not check_live_recording(p, rows)["ready"]
     assert check_live_recording(p, rows, dual=True)["ready"]
     assert not ContinuousObservation().start(p, rows, SETTINGS)["ready"]

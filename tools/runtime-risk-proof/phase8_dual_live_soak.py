@@ -204,8 +204,14 @@ def run(path):
         from live_replay import check_live_prefix
         while True:
             p=socket.snapshot("initial")
-            if p["frames"] and check_live_prefix(p)["prefix_ok"]:
-                break
+            if p["frames"]:
+                prefix=check_live_prefix(p)
+                if prefix["prefix_ok"]:
+                    ledger.write(event="prefix",packet=p,result=prefix)
+                    break
+                if prefix["reason"] not in ("初始连接心跳缺失或超时","逐笔成交通道订阅未确认"):
+                    ledger.write(event="prefix",packet=p,result=prefix)
+                    raise Invalid("prefix: "+prefix["reason"])
             if mono()>=min(deadline,socket.start[1]+25000):
                 raise Invalid("prefix rejected")
             time.sleep(.1)
@@ -298,7 +304,8 @@ def run(path):
                     current_minute=boundary("1m",at)
                     if minutes[-1]<current_minute-60000:
                         raise Invalid("missed closed-minute decision")
-                    if elapsed>=DURATION and len(minutes)>=MIN_OBSERVATIONS and result["ready"]:
+                    if (elapsed>=DURATION and len(minutes)>=MIN_OBSERVATIONS and result["ready"]
+                            and pending is None and not result.get("needs")):
                         if (samples<7199 or not quote_ok(roll,at)
                                 or blocked_since is not None or not result["ready"]):
                             raise Invalid("incomplete 120-minute proof")

@@ -32,6 +32,7 @@ def replay(folder):
     bad_since=None
     last=None
     complete=False
+    prefix_packet=None
 
     def packet_frames(p):
         for f in p["frames"]:
@@ -61,8 +62,17 @@ def replay(folder):
     for row in lines(folder/"checkpoints.jsonl"):
         assert not complete
         event=row["event"]
-        if event=="initial":
+        if event=="prefix":
+            assert prefix_packet is None
+            prefix_packet=row["packet"]
+            from live_replay import check_live_prefix
+            assert check_live_prefix(row["packet"])==row["result"] and row["result"]["prefix_ok"]
+        elif event=="initial":
             p=row["packet"]
+            assert prefix_packet is not None
+            assert all(p[k]==prefix_packet[k] for k in ("session","startWall","startElapsed","admissionMode"))
+            assert prefix_packet["wall"]<=p["wall"] and prefix_packet["elapsed"]<=p["elapsed"]
+            assert p["frames"][:len(prefix_packet["frames"])]==prefix_packet["frames"]
             packet_frames(p)
             for name in reversed(tuple(STEPS)):
                 if name=="1m":
