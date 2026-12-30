@@ -1,6 +1,6 @@
 "use strict";
 import {loadPyodide} from "./pyodide.mjs";
-const TOP=new Set(["closed_feed.py","live_core.py","live_observation.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py","closed_settlement_policy.py"]);
+const TOP=new Set(["closed_feed.py","live_core.py","live_observation.py","dual_observation.py","cross_period_coherence.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py","closed_settlement_policy.py"]);
 let runtime,activeId,stage="idle",lastRollingWall,lastRollingSerial=0,serialMode;
 const states=new Set(["未配置或配置无效","行情准入未通过","风险输入未通过","无合格候选或风控拒绝",
   "影子候选校验通过但未发布","影子计算异常","等待第二次实时核验","已确认行情分析无效","参考方案或计算条件无效",
@@ -44,7 +44,7 @@ async function rolling(id,mode,packet,periods,profile,serial){
   const fresh=(wall,limit)=>Number.isSafeInteger(wall)&&Date.now()>=wall&&Date.now()-wall<=limit;
   if(start?!fresh(packet.wall,15000):step?!fresh(packet.wall,2000):!fresh(lastRollingWall,2000))throw Error();
   let code;
-  if(start)code="import json\nfrom continuous_observation import ContinuousObservation\n_roll=ContinuousObservation()\n_d=json.loads(_rolling_input)\n_r=_roll.start(_d['packet'],_d['periods'],_d['profile'])\njson.dumps(dict(_r,accepted=_roll.observation is not None,next_frame=_roll.next_frame),ensure_ascii=False,allow_nan=False)";
+  if(start)code="import json\nfrom continuous_observation import ContinuousObservation\n_d=json.loads(_rolling_input)\n_roll=ContinuousObservation(dual=_d['packet'].get('admissionMode')=='closed-dual-v1')\n_r=_roll.start(_d['packet'],_d['periods'],_d['profile'])\njson.dumps(dict(_r,accepted=_roll.observation is not None,next_frame=_roll.next_frame),ensure_ascii=False,allow_nan=False)";
   else if(step)code="import json\n_d=json.loads(_rolling_input)\n_r=_roll.step(_d['packet'],_d['at'])\njson.dumps(dict(_r,accepted=_roll.observation is not None,next_frame=_roll.next_frame),ensure_ascii=False,allow_nan=False)";
   else {
     const method={rolling_shadow:"shadow",rolling_prepare:"prepare_private",rolling_finalize:"finalize_private"}[mode];

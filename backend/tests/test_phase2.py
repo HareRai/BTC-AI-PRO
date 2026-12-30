@@ -3,6 +3,7 @@
 import gzip
 import json
 import sqlite3
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,7 +11,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from app import archive, collector, main
+from app import archive, collector, main, stream
 from app.archive import Archive, boundary, candle, now
 from app.collector import TOPIC, TOPICS, Collector
 from app.market import STEPS, SYMBOL, Invalid
@@ -100,6 +101,7 @@ def test_stream_and_api(db, monkeypatch):
     clock = [boundary("1m", now()) + 30000]
     monkeypatch.setattr(collector, "now", lambda: clock[0])
     monkeypatch.setattr(archive, "now", lambda: clock[0])
+    monkeypatch.setattr(stream, "time", SimpleNamespace(time=lambda: clock[0] / 1000))
     monkeypatch.setitem(globals(), "now", lambda: clock[0])
     c = Collector(db.engine)
     c.ws = MagicMock()

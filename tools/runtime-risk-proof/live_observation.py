@@ -73,6 +73,8 @@ def frame_failure(exc):
 
 
 class Observation(core.Core):
+    required_topics = tuple(core.TOPICS)
+
     def __init__(self):
         self.generation = 0
         self.state = "disconnected"
@@ -130,7 +132,7 @@ class Observation(core.Core):
             if core.now() - (self.last_ping or self.started) > 25000:
                 raise Invalid("heartbeat deadline")
             self.accept(raw)
-            if len(self.acks) == len(core.TOPICS):
+            if self.acks == set(self.required_topics):
                 self.state = "connected"
             return True
         except (ValueError, KeyError, TypeError, IndexError, OverflowError, OSError, EOFError, zlib.error) as exc:

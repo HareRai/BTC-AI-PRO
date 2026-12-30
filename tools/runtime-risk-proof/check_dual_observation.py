@@ -1,0 +1,117 @@
+"""Synthetic regression of the separate dual protocol; never online evidence."""
+from copy import deepcopy
+import json
+
+import live_core as core
+from app.market import STEPS, SYMBOL
+from check_continuous_observation import SETTINGS, initial, checkpoint, updates, frame, pair
+from continuous_observation import ContinuousObservation
+from dual_observation import MODE
+from live_replay import check_live_prefix, check_live_recording
+
+
+def closed_bars(period, offset):
+    from check_continuous_observation import bars
+    rows = bars(period, offset)
+    for row in rows["rows"]:
+        row.update(open="50000", close="50000", volume=str(STEPS[period]//60000))
+    return rows
+
+
+def trade_only(frames):
+    return [f for f in frames if f["raw"] == "Ping"
+            or core.TOPIC in f["raw"]]
+
+
+def packet():
+    p, rows = initial(closed_bars)
+    p["admissionMode"] = MODE
+    p["frames"] = trade_only(p["frames"])
+    return p, rows
+
+
+def make():
+    s = ContinuousObservation(dual=True)
+    p, rows = packet()
+    result = s.start(p, rows, SETTINGS)
+    assert result["publish"] is False and result["ready"] is False, result
+    assert s.observation is not None, result
+    return s
+
+
+def step(s, at, frames=None, rest=None, mode=MODE):
+    p = checkpoint(s, at, frames=trade_only(updates(at)) if frames is None else frames, rest=rest)
+    p["admissionMode"] = mode
+    r = s.step(p, p["wall"])
+    assert r["publish"] is False and "rehearsal" not in r
+    return r
+
+
+def run():
+    p, rows = packet()
+    assert check_live_prefix(p)["prefix_ok"]
+    assert not check_live_recording(p, rows)["ready"]
+    assert check_live_recording(p, rows, dual=True)["ready"]
+    assert not ContinuousObservation().start(p, rows, SETTINGS)["ready"]
+    s = make()
+    assert step(s, 74000)["ready"]
+    assert len(s.observation.acks) == 1 and not s.observation.forming
+    print("PASS explicit mode, independent eight-period windows, one trade topic")
+    # Equal-time disagreement must invalidate quote immediately; equal-time
+    # repeat may not repair it. A strictly newer actual trade is required.
+    stamp = p["startWall"]+74000
+    bad = frame(74100, dict(code=0, dataType=core.TOPIC, data=[
+        dict(s=SYMBOL,p="50002",q="1",t="777",T=stamp)]))
+    assert not step(s, 74100, [bad])["ready"]
+    same = frame(74200, dict(code=0, dataType=core.TOPIC, data=[
+        dict(s=SYMBOL,p="50001",q="1",t="778",T=stamp)]))
+    assert not step(s, 74200, [same])["ready"]
+    assert step(s, 74300)["ready"]
+    future = frame(74400,dict(code=0,dataType=core.TOPIC,data=[
+        dict(s=SYMBOL,p="50001",q="1",t="779",T=p["startWall"]+75000)]))
+    assert not step(s,74400,[future])["ready"]
+    assert step(s,75100)["ready"]
+    assert not step(s,86000, [frame(86000,"Ping")])["ready"]
+    print("PASS ambiguous, equal-time repeat, future and stale quote blocked")
+    s=make()
+    forming = [f for f in updates(74000) if "@kline_" in f["raw"]]
+    assert not step(s,74000,forming)["ready"] and s.observation is None
+    s=make()
+    assert not step(s,74000,mode="legacy")["ready"] and s.observation is None
+    s=make()
+    assert not step(s,74000,[frame(74000,dict(code=0,id=SYMBOL+"@kline_1m"))])["ready"]
+    assert s.observation is None
+    p,rows=packet()
+    p["volumeRecovery"]=[]
+    s=ContinuousObservation(dual=True)
+    assert not s.start(p,rows,SETTINGS)["ready"] and s.observation is None
+    print("PASS unsolicited frame, ack, mode switch and legacy fence proof rejected")
+    p,rows=packet()
+    for page in rows["5m"]:
+        page["rows"][-1]["volume"]="6"
+    assert not check_live_recording(p,rows,dual=True)["ready"]
+    p,rows=packet()
+    rows["1m"][1]["rows"][-1]["volume"]="2"
+    assert not check_live_recording(p,rows,dual=True)["ready"]
+    print("PASS exact cross-period disagreement and independent pair mismatch blocked")
+    s=make()
+    # At next minute, quote cannot make previous windows current.
+    for t in (90000,110000,118000):
+        step(s,t)
+    assert not step(s,119000)["ready"]
+    assert step(s,124000,rest=[dict(kind="period",name="1m",pair=pair("1m",119000,closed_bars))])["ready"]
+    print("PASS new closed boundary withheld until independently refreshed")
+    s=make()
+    for t in (90000,110000,118000):
+        step(s,t)
+    revised=pair("1m",119000,closed_bars)
+    for page in revised:
+        page["rows"][-2]["volume"]="2"
+    assert not step(s,124000,rest=[dict(kind="period",name="1m",pair=revised)])["ready"]
+    assert s.observation is None
+    print("PASS previous verified close revision destroys session")
+    print("dual admission synthetic regression PASS (not online or device acceptance)")
+
+
+if __name__=="__main__":
+    run()

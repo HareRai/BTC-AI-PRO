@@ -67,8 +67,15 @@ def verify_volume_recovery(incidents, start, records):
 
 
 class ContinuousObservation:
-    def __init__(self):
+    def __init__(self, *, dual=False):
+        if type(dual) is not bool:
+            raise ValueError("admission mode")
+        self.dual = dual
         self.close()
+
+    def _mode(self, packet):
+        return (packet.get("admissionMode") == "closed-dual-v1" if self.dual
+                else "admissionMode" not in packet)
 
     def close(self):
         # No partial state is carried into a later native connection.
@@ -127,6 +134,8 @@ class ContinuousObservation:
     def start(self, packet, periods, profile):
         self.close()
         try:
+            if not self._mode(packet) or (self.dual and "volumeRecovery" in packet):
+                return self.fail("admission mode mismatch")
             self.identity = tuple(packet[k] for k in IDENTITY)
             self.wall, self.elapsed = packet["wall"], packet["elapsed"]
             if not self._point(self.wall, self.elapsed):
@@ -166,7 +175,7 @@ class ContinuousObservation:
                 self.next_frame = len(packet["frames"])
                 return True
 
-            result = check_live_recording(packet, periods, inspection=inspect)
+            result = check_live_recording(packet, periods, inspection=inspect, dual=self.dual)
             if not result.get("ready") or result.get("inspection") is not True:
                 return self.fail("initial strict admission failed")
             # Never 'promote' an initial frozen capture to a current strategy.
@@ -199,13 +208,15 @@ class ContinuousObservation:
                 if not o.reconciled(sid, name, pair):
                     raise ValueError("period pair")
                 overlap = 0
+                last_overlap = False
                 for record in o.records[name]:
                     bar = json.loads(record[1])
                     if bar["time"] in before:
                         if not equal(before[bar["time"]], bar):
                             raise ValueError("confirmed history revision")
                         overlap += 1
-                if not overlap:
+                        last_overlap = last_overlap or bar["time"] == old_rows[-1]["time"]
+                if not overlap or (self.dual and not last_overlap):
                     raise ValueError("confirmed history overlap missing")
             elif kind == "risk" and name in FIELDS:
                 attempts += 1
@@ -252,7 +263,7 @@ class ContinuousObservation:
         if self.observation is None:
             return self.receipt("no continuous session")
         try:
-            if (packet["active"] is not True or
+            if (not self._mode(packet) or packet["active"] is not True or
                     tuple(packet[k] for k in IDENTITY) != self.identity or
                     any(type(packet[k]) is not int for k in IDENTITY) or
                     type(packet["first"]) is not int or packet["first"] != self.next_frame):

@@ -101,14 +101,14 @@ class _CollectionObservation(Observation):
 
 def check_live_prefix(packet):
     """Read-budget preflight only. Never an admission or strategy decision."""
-    return _check_live_recording(packet, None, prefix_only=True)
+    return _check_live_recording(packet, None, prefix_only=True, dual=isinstance(packet, dict) and packet.get("admissionMode") == "closed-dual-v1")
 
 
-def check_live_recording(packet, periods, profile=None, inspection=None):
-    return _check_live_recording(packet, periods, profile, inspection)
+def check_live_recording(packet, periods, profile=None, inspection=None, *, dual=False):
+    return _check_live_recording(packet, periods, profile, inspection, dual=dual)
 
 
-def _check_live_recording(packet, periods, profile=None, inspection=None, *, prefix_only=False):
+def _check_live_recording(packet, periods, profile=None, inspection=None, *, prefix_only=False, dual=False):
     def fail(reason):
         result={"ready":False,"reason":reason,"publish":False}
         if prefix_only:
@@ -140,6 +140,9 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             raise
 
     try:
+        if (packet.get("admissionMode") != ("closed-dual-v1" if dual else None)
+                or (not dual and "admissionMode" in packet)):
+            return fail("准入协议不匹配")
         core.candle=diagnose_candle
         start,mono,end,elapsed=(packet[k] for k in ("startWall","startElapsed","wall","elapsed"))
         if any(type(x) is not int for x in (start,mono,end,elapsed,packet["session"])):
@@ -159,7 +162,11 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
         public_fields.now=core.now
         # Strict private-profile/inspection paths are unchanged. Prefix
         # never authorizes a strategy; it only permits bounded public reads.
-        o=_CollectionObservation() if profile is None and inspection is None else Observation()
+        if dual:
+            from dual_observation import DualObservation
+            o=DualObservation()
+        else:
+            o=_CollectionObservation() if profile is None and inspection is None else Observation()
         sid=o.opened(lambda _:None)
         ack_at=None
         wall_prev,mono_prev=start,mono
@@ -185,7 +192,7 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
                 ack_at=wall
             wall_prev,mono_prev=wall,offset
         if ack_at is None:
-            return fail("九频道订阅未全部确认")
+            return fail("逐笔成交通道订阅未确认" if dual else "九频道订阅未全部确认")
         isolated=getattr(o,"early_count",0)
         if getattr(o,"early_open",None) is not None or getattr(o,"early_confirmed",0)!=isolated:
             return fail("1m过早帧尚未获得独立合法更新")
