@@ -40,6 +40,19 @@ def files():
 def sample(label):
     with s.lock, c.db.engine.connect() as conn:
         stats = c.stats.copy()
+        # Record a coherent observation of the new witness without altering
+        # the original natural-fault, quarantine, or recovery assertions.
+        with c.cache_lock:
+            price = c.item("price")
+            quote_order = dict(
+                time=c.trade_order.time,
+                ambiguous=c.trade_order.ambiguous,
+                conflicts=c.stats["trade_order_conflicts"],
+                price_state=price["state"],
+            )
+            if quote_order["ambiguous"]:
+                assert price["state"] == "stale"
+                assert price["reason"] == "quote_order_ambiguity"
         sql = conn.exec_driver_sql
         log(
             label,
@@ -52,7 +65,8 @@ def sample(label):
             last_ping=c.last_ping,
             last_disconnect=c.disconnect_evidence(),
             assessed_session=s.generation,
-            quote_time=c.item("price").get("time"),
+            quote_time=price.get("time"),
+            quote_order=quote_order,
             market={
                 k: stats[k]
                 for k in (
