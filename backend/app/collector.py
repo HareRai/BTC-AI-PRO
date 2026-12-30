@@ -39,6 +39,18 @@ PERIOD = {
 }
 
 
+# Actual BingX 5m/15m/30m/1h close revisions: early independent pairs
+# disagreed, later pairs agreed. The minimum is not exchange finality.
+MEASURED_SETTLEMENT_PERIODS = ("5m", "15m", "30m", "1h")
+MEASURED_SETTLE_MS = 22000
+
+
+def settlement_wait(period: str, at: int) -> int:
+    if period not in MEASURED_SETTLEMENT_PERIODS:
+        return 0
+    return max(0, boundary(period, at) + MEASURED_SETTLE_MS - at)
+
+
 def disconnect_category(exc, stage):
     """Only fixed public diagnostic categories; never log raw frames/messages."""
     if stage == "parse":
@@ -630,7 +642,14 @@ class Collector:
             self.retry[i] = time.monotonic() + 2
             return
         step = STEPS[i]
-        before = boundary(i, now())
+        stamp = now()
+        delay = settlement_wait(i, stamp)
+        if delay:
+            # Do not block the serial worker: other eligible periods and
+            # metadata can progress. The original latest-close gate stays shut.
+            self.retry[i] = time.monotonic() + delay / 1000
+            return
+        before = boundary(i, stamp)
         old = self.db.recent(i, before, 1)
         if old and before - old[0]["time"] > step * 490:
             left = old[0]["time"]
@@ -647,6 +666,32 @@ class Collector:
             self.db.event("crossed_close", dict(i=i, requested=requested, received=at, end=before))
             if attempt:
                 raise Invalid("repeated boundary crossing")
+        if settlement_wait(i, requested):
+            raise Invalid("close settlement floor")
+        if i in MEASURED_SETTLEMENT_PERIODS and (not old or old[0]["time"] != before - step):
+            # Existing archive checks for overlap/revisions still run. A new
+            # latest close also needs an independent exact tail witness; no
+            # late single page, aggregation, or WS forming snapshot can
+            # stand in for it. Never ingest a prefix of a rejected page.
+            first = self.db.verified(i, rows, requested, at)
+            if first[-1]["end"] != before:
+                raise Invalid("close settlement missing tail")
+            check, started, finished = self.db.fetch(
+                self.rest, i, startTime=before - step, endTime=before - 1, limit=1
+            )
+            again = self.db.verified(i, check, started, finished)
+            if (
+                len(check) != 1
+                or len(again) != 1
+                or again[0]["time"] != before - step
+                or started <= at
+                or started - requested < 2500
+                or boundary(i, started) != before
+                or boundary(i, finished) != before
+                or settlement_wait(i, started)
+                or not equal(first[-1], again[0])
+            ):
+                raise Invalid("close settlement mismatch")
         self.db.ingest(
             self.rest,
             i,
@@ -739,6 +784,7 @@ class Collector:
                     i
                     for i in STEPS
                     if self.retry.get(i, 0) <= at
+                    and not settlement_wait(i, now())
                     and (
                         self.latest.get(i) != boundary(i, now())
                         or (not volume_quiet and self.age(i) > 25000)

@@ -1,5 +1,5 @@
 name: Phase 8 exact candidate isolated public market soak
-# Unchanged strict 120-minute acceptance after one actual guarded recovery passed; no exception for disconnects.
+# Unchanged strict 120-minute acceptance after measured closed-tail timing/independent-read repair; no exception for disconnects.
 on:
   push:
     branches: [feat/phase8-production-release]

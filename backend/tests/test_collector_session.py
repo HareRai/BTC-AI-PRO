@@ -512,3 +512,88 @@ def test_quarantine_can_dial_once_at_exact_deadline_without_clearing_fence(monke
         assert calls == [(prior + 300000, 400.0)]
     finally:
         c.close()
+
+
+@pytest.mark.parametrize("period", ["5m", "15m", "30m", "1h"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "early",
+        "bad_receipt",
+        "missing_tail",
+        "wrong_open",
+        "mismatch",
+        "crossed",
+        "too_soon",
+        "same",
+        "known",
+    ],
+)
+def test_measured_close_requires_settled_independent_tail(monkeypatch, period, case):
+    c = Collector(MagicMock())
+    end = boundary(period, 1766653200000)
+    step = STEPS[period]
+    stamp = end + (21999 if case == "early" else 22000)
+    monkeypatch.setattr(collector, "now", lambda: stamp)
+    c.state = "connected"
+    c.generation = 1
+    tail = dict(time=end - step, open="8", high="10", low="7", close="9", volume="20")
+    forming = tail | dict(time=end)
+    monkeypatch.setattr(c.db, "recent", lambda *_: [tail] if case == "known" else [])
+    calls = []
+
+    def fetch(*_, **params):
+        calls.append(params)
+        if len(calls) == 1:
+            page = (
+                [tail, forming]
+                if case != "missing_tail"
+                else [tail | dict(time=end - 2 * step)]
+            )
+            return page, stamp - (1 if case == "bad_receipt" else 0), stamp + 100
+        assert params == dict(startTime=end - step, endTime=end - 1, limit=1)
+        second = tail.copy()
+        if case == "wrong_open":
+            second["time"] -= step
+        if case == "mismatch":
+            second["volume"] = "19"
+        if case == "crossed":
+            return [second], end + step, end + step + 100
+        if case == "too_soon":
+            return [second], stamp + 101, stamp + 200
+        return [second], stamp + 3500, stamp + 3600
+
+    monkeypatch.setattr(c.db, "fetch", fetch)
+    ingest = MagicMock()
+    monkeypatch.setattr(c.db, "ingest", ingest)
+    try:
+        if case == "early":
+            c.reconcile(period)
+            assert calls == []
+            assert period not in c.latest and period in c.pending
+            ingest.assert_not_called()
+            assert c.retry[period] >= 0
+        elif case in (
+            "bad_receipt",
+            "missing_tail",
+            "wrong_open",
+            "mismatch",
+            "crossed",
+            "too_soon",
+        ):
+            with pytest.raises(collector.Invalid, match="close settlement"):
+                c.reconcile(period)
+            assert period not in c.latest and period in c.pending
+            ingest.assert_not_called()
+        else:
+            c.reconcile(period)
+            assert len(calls) == (1 if case == "known" else 2)
+            assert c.latest[period] == end
+            ingest.assert_called_once()
+    finally:
+        c.close()
+
+
+def test_unmeasured_periods_keep_original_schedule():
+    for period in ("1m", "4h", "1d", "1w"):
+        assert collector.settlement_wait(period, boundary(period, 1766653200000)) == 0

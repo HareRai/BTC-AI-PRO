@@ -1,13 +1,13 @@
 """Additional timing floor for measured rolling closed pairs; no shortcut.
 
-Actual 5m (three), 15m and 30m (one each) natural close boundaries had
+Actual 5m (three), 15m, 30m and 1h (one each) natural close boundaries had
 inconsistent +9/+12.5s pairs and agreeing independent +22/+25.5s and
 +36/+39.5s pairs. This minimum is not exchange finality. All original
 exact pair, freshness, overlap, pacing and timeout checks still apply.
 """
 from app.archive import boundary
 
-MEASURED_SETTLEMENT_PERIODS = ("5m", "15m", "30m")
+MEASURED_SETTLEMENT_PERIODS = ("5m", "15m", "30m", "1h")
 MEASURED_SETTLE_MS = 22000
 
 

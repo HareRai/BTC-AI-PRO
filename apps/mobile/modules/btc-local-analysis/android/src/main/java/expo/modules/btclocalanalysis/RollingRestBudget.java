@@ -10,12 +10,12 @@ final class RollingRestBudget {
     private static final long BUDGET=ClosedPairPolicy.LIVE_BUDGET_MS;
     private static final long GAP=ClosedPairPolicy.REQUEST_GAP_MS;
     private static final long RESPONSE_RESERVE=24000L;
-    // Actual 5m (three), 15m and 30m (one each) boundaries: early
+    // Actual 5m (three), 15m, 30m and 1h (one each) boundaries: early
     // +9/+12.5s pairs disagreed; both independent later pairs agreed.
     // Only measured periods get the 22s floor; no finality guarantee.
     static final long MEASURED_SETTLE_MS=22000L;
     static long settlementFloor(long step,long offset){
-        return offset==0L&&(step==300000L||step==900000L||step==1800000L)?MEASURED_SETTLE_MS:0L;
+        return offset==0L&&(step==300000L||step==900000L||step==1800000L||step==3600000L)?MEASURED_SETTLE_MS:0L;
     }
     private final ClosedPairPolicy.Clock clock;
     private final long originWall,originElapsed;

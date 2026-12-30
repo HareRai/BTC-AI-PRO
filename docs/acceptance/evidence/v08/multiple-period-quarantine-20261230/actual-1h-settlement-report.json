@@ -1,0 +1,100 @@
+{
+  "windows": [
+    {
+      "period": "1h",
+      "close": 1798617600000,
+      "pairs": {
+        "1m_early": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            2000,
+            5501
+          ]
+        },
+        "1h_early": {
+          "valid": false,
+          "reason": "两次 K 线数据不一致",
+          "requested_after_close_ms": [
+            9001,
+            12501
+          ]
+        },
+        "1h_middle": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            22000,
+            25500
+          ]
+        },
+        "1h_late": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            36001,
+            39501
+          ]
+        },
+        "1m_late": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            44001,
+            47501
+          ]
+        }
+      },
+      "one_minute_agrees": true,
+      "later_pairs_agree": true,
+      "cross_period": {
+        "early_first_page_diagnostic": {
+          "lower": "1m",
+          "higher": "1h",
+          "examined": 8,
+          "matched": 7,
+          "latest_open": 1798614000000,
+          "conflicts": [
+            {
+              "open": 1798614000000,
+              "fields": [
+                "close",
+                "volume"
+              ]
+            }
+          ]
+        },
+        "early_second_page_diagnostic": {
+          "lower": "1m",
+          "higher": "1h",
+          "examined": 8,
+          "matched": 8,
+          "latest_open": 1798614000000,
+          "conflicts": []
+        },
+        "middle_confirmed_pair": {
+          "lower": "1m",
+          "higher": "1h",
+          "examined": 8,
+          "matched": 8,
+          "latest_open": 1798614000000,
+          "conflicts": []
+        },
+        "late_confirmed_pair": {
+          "lower": "1m",
+          "higher": "1h",
+          "examined": 8,
+          "matched": 8,
+          "latest_open": 1798614000000,
+          "conflicts": []
+        }
+      },
+      "observed_later_stable": true
+    }
+  ],
+  "raw_pages": 10,
+  "fixed_schedule": true,
+  "all_later_stable": true,
+  "live_ready": false,
+  "publish": false
+}

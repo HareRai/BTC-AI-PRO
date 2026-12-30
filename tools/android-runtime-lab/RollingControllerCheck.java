@@ -62,9 +62,9 @@ public final class RollingControllerCheck {
         catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.DEADLINE,"quota wait cannot extend deadline");}
         try{b.before(d.elapsed()+95000,()->false,0,0,false);throw new AssertionError();}
         catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.CANCELLED,"visibility cancellation sends no request");}
-        // Exact 5m settlement floor: 21.999 seconds is not eligible;
+        // Exact measured settlement floor: 21.999 seconds is not eligible;
         // retain the original 95s budget, reserve, pace and cancellation.
-        for(long step:new long[]{300000L,900000L,1800000L})
+        for(long step:new long[]{300000L,900000L,1800000L,3600000L})
         for(long phase:new long[]{0L,9000L,12500L,21999L,22000L,36000L}){
             Clock settle=new Clock(RollingRestBudget.boundary(WALL,step,0L)+step-WALL+phase);
             RollingRestBudget paced=new RollingRestBudget(settle,WALL,ELAPSED,initial());
@@ -76,7 +76,7 @@ public final class RollingControllerCheck {
             long other=paced.before(deadline,()->true,step,0L,false);
             check(other==target&&settle.t-req>=3500L,"measured "+step+" fresh second page, same close");
         }
-        for(long step:new long[]{60000L,3600000L,14400000L,86400000L,604800000L})
+        for(long step:new long[]{60000L,14400000L,86400000L,604800000L})
             check(RollingRestBudget.settlementFloor(step,0L)==0L,"unmeasured "+step+" no assumed floor");
         Clock settle=new Clock(298000L+9000L);
         RollingRestBudget paced=new RollingRestBudget(settle,WALL,ELAPSED,initial());

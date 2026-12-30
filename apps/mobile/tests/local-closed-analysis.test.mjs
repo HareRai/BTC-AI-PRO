@@ -643,7 +643,7 @@ test("rolling incomplete analysis cannot masquerade as a completed decision",()=
   assert.match(bridge,/不能视为观望结论/);
 });
 
-test("measured 5m/15m/30m settlement is an additional schedule guard, never relaxed pair or time evidence",()=>{
+test("measured 5m/15m/30m/1h settlement is an additional schedule guard, never relaxed pair or time evidence",()=>{
   const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
   const budget=read(base+"RollingRestBudget.java"), reader=read(base+"RollingPublicReader.java");
   const policy=read("../../../tools/runtime-risk-proof/closed_settlement_policy.py"),
@@ -651,12 +651,12 @@ test("measured 5m/15m/30m settlement is an additional schedule guard, never rela
     pack=read("../../../tools/runtime-risk-proof/prepare_inputs.py"),
     worker=read("../../../tools/runtime-risk-proof/risk-worker.js");
   assert.match(budget,/MEASURED_SETTLE_MS=22000L/);
-  assert.match(budget,/offset==0L&&\(step==300000L\|\|step==900000L\|\|step==1800000L\)\?MEASURED_SETTLE_MS:0L/);
+  assert.match(budget,/offset==0L&&\(step==300000L\|\|step==900000L\|\|step==1800000L\|\|step==3600000L\)\?MEASURED_SETTLE_MS:0L/);
   assert.match(budget,/if\(wait\+reserve>=deadline-e\)throw new ClosedPairPolicy.Failure\(ClosedPairPolicy.Reason.DEADLINE\)/);
   assert.match(reader,/row.getLong\("requested"\)-end<RollingRestBudget.settlementFloor\(step,offset\)/);
   assert.match(reader,/budget.before\(deadline,active,step,offset,false\)!=end/);
   assert.match(policy,/MEASURED_SETTLE_MS = 22000/);
-  assert.match(policy,/MEASURED_SETTLEMENT_PERIODS = \("5m", "15m", "30m"\)/);
+  assert.match(policy,/MEASURED_SETTLEMENT_PERIODS = \("5m", "15m", "30m", "1h"\)/);
   assert.match(py,/verify_pair_settlement\(period, periods\[period\]\)/);
   assert.match(py,/verify_pair_settlement\(name, pair\)[\s\S]*?if not o.reconciled\(sid, name, pair\)/);
   assert.match(pack,/sources\["closed_settlement_policy.py"\]/);

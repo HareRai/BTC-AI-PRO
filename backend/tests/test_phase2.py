@@ -10,7 +10,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from app import collector, main
+from app import archive, collector, main
 from app.archive import Archive, boundary, candle, now
 from app.collector import TOPIC, TOPICS, Collector
 from app.market import STEPS, SYMBOL, Invalid
@@ -95,6 +95,12 @@ def test_revision(db):
 
 
 def test_stream_and_api(db, monkeypatch):
+    # Synthetic stable close phase for all measured periods; actual timing
+    # boundaries and rejected witnesses are tested in test_collector_session.
+    clock = [boundary("1m", now()) + 30000]
+    monkeypatch.setattr(collector, "now", lambda: clock[0])
+    monkeypatch.setattr(archive, "now", lambda: clock[0])
+    monkeypatch.setitem(globals(), "now", lambda: clock[0])
     c = Collector(db.engine)
     c.ws = MagicMock()
     c.accept(gzip.compress(b"Ping"))
@@ -122,7 +128,18 @@ def test_stream_and_api(db, monkeypatch):
         t = boundary(i, now())
         k = dict(T=t, o="8", h="10", l="7", c="9", v="20")
         send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k])
-        m.side_effect = timed([bar(t - step), bar(t)])
+        page = [bar(t - step), bar(t)]
+        if i in collector.MEASURED_SETTLEMENT_PERIODS:
+            fixture = timed(page, [bar(t - step)])
+
+            def measured_get(name, *, _timing, fixture=fixture, **params):
+                if params.get("limit") == 1:
+                    clock[0] += 2500
+                return fixture(name, _timing=_timing, **params)
+
+            m.side_effect = measured_get
+        else:
+            m.side_effect = timed(page)
         c.reconcile(i)
     assert c.status()["valid"]
     api = main.create_app(main.Feed())

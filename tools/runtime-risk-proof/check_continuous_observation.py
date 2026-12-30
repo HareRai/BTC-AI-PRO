@@ -247,7 +247,7 @@ def check(check_strategy=False):
     # not trusting later values. Test the floor directly and through the
     # original full rolling replay with synthetic inputs.
     from closed_settlement_policy import verify_pair_settlement, settlement_wait
-    for period in ("5m", "15m", "30m"):
+    for period in ("5m", "15m", "30m", "1h"):
         for phase in (0, 9000, 12500, 21999, 22000, 36000):
             w = boundary(period, BASE) + phase
             assert settlement_wait(period, w) == max(0, 22000-phase)
@@ -258,7 +258,7 @@ def check(check_strategy=False):
                 assert phase<22000
             else:
                 assert phase>=22000
-    for period in ("1m", "1h", "4h", "1d", "1w"):
+    for period in ("1m", "4h", "1d", "1w"):
         assert settlement_wait(period,boundary(period,BASE))==0
     for at, changed, accepted, label in (
         (307000, False, False, "actual-phase equivalent early 5m pair is refused"),
