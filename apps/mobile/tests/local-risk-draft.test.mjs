@@ -100,7 +100,7 @@ test("actual panel requires local save confirmation; no token or active strategy
   assert.equal(JSON.parse(s.map.get(localRiskKey)).active,undefined);
 });
 
-test("local shadow profile needs explicit selection and cannot survive background or exit",async()=>{
+test("local independent analysis profile needs explicit selection and cannot survive background or exit",async()=>{
   const ts=(await import("typescript")).default;
   const {readFileSync}=await import("node:fs");
   const {runInNewContext}=await import("node:vm");
@@ -137,9 +137,11 @@ test("local shadow profile needs explicit selection and cannot survive backgroun
   render();
   press("手机本地分析（真实收盘行情）");
   assert.equal(pane().props.riskDraft,"");
-  press("选择已保存方案（仅影子核验）");
+  press("选择已保存方案（独立分析）");
   await new Promise(r=>setTimeout(r,0));
-  assert.match(dialog.message,/不发布策略单/);
+  assert.match(dialog.message,/不发布可执行策略单/);
+  assert.match(dialog.message,/不访问交易账户/);
+  assert.match(dialog.message,/仅在本机/);
   assert.equal(pane().props.riskDraft,"");
   appListener("background");
   dialog.buttons[1].onPress();
@@ -147,12 +149,20 @@ test("local shadow profile needs explicit selection and cannot survive backgroun
   appListener("active");
   press("手机本地分析（真实收盘行情）");
   assert.equal(pane().props.riskDraft,"");
-  press("选择已保存方案（仅影子核验）");
+  press("选择已保存方案（独立分析）");
   await new Promise(r=>setTimeout(r,0));
+  assert.equal(pane().props.riskDraft,"");
+  assert.match(dialog.message,/不发布可执行策略单/);
   dialog.buttons[1].onPress();
   assert.deepEqual(JSON.parse(pane().props.riskDraft),strategy.profile(f,enabled));
   press("取消本次参考方案");
   assert.equal(pane().props.riskDraft,"");
+  // Pending explicit confirmation must also be revoked on navigation away.
+  press("选择已保存方案（独立分析）");
+  await new Promise(r=>setTimeout(r,0));
+  const staleConfirmation=dialog.buttons[1].onPress;
   focusCleanup();
+  staleConfirmation();
   assert.equal(pane(),undefined);
 });
+

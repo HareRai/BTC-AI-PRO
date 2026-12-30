@@ -2,7 +2,7 @@ name: Phase 8 rolling Android preview and offline upgrade
 on:
   push:
     branches: [feat/phase8-production-release]
-    paths: ['.github/workflows/phase8-rolling-preview.yml', 'tools/runtime-risk-proof/live-pane.js']
+    paths: ['.github/workflows/phase8-rolling-preview.yml', 'tools/runtime-risk-proof/live-pane.js', 'apps/mobile/tests/local-risk-draft.test.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -368,5 +368,6 @@ jobs:
             ${{ runner.temp }}/avd-list.txt
           if-no-files-found: warn
           retention-days: 7
+
 
 

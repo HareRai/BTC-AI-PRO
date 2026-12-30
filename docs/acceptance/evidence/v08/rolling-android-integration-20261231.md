@@ -54,3 +54,20 @@ This is an actual failed build gate, not APK success. Moved the new helpers
 after the existing rolling marker (no behavioral or test expectation change).
 Local 26/26 mobile contracts and 19/19 bridge checks pass after correction.
 New workflow will repeat all build gates before actual emulator tests.
+
+
+### Second candidate gate failure (880dedc5)
+
+Run [52814351555](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52814351555)
+and PR checks [52814364587](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52814364587)
+confirmed the prior reference-isolation fix and all bundled runtime verification;
+the original runtime lab, backend and deterministic AI checks passed. Both
+mobile suites stopped on the same interaction fixture, `local-risk-draft.test.mjs`,
+which used the old exact UI label "选择已保存方案（仅影子核验）" and expected
+the old warning. No APK built, no device evidence yet. Updated test to exercise
+the current independent analysis label and explicit no-executable-ticket,
+no-account-access, local-only confirmation. Assert the reference draft remains
+unset before confirmation and invalidate a pending confirmation on leaving the
+screen. The production lifecycle, original risk gates, and release prohibition
+are unchanged. Trigger the full build gates on this exact correction.
+
