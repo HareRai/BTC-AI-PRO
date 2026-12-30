@@ -18,6 +18,8 @@ bash "$lab/verify-closed-pair.sh"
 python3 "$lab/closed-feed-check.py"
 python3 "$lab/history-cache-check.py"
 python3 "$repo/tools/runtime-risk-proof/live_replay_check.py"
+# Replay captured real public trade frames, not synthetic live admission.
+python3 "$repo/tools/runtime-risk-proof/check_recorded_trade_order.py"
 python3 "$repo/tools/runtime-risk-proof/reference_clock_check.py" "$temp/reference-fixture.json"
 node "$repo/tools/runtime-risk-proof/reference_clock_wasm_check.mjs" "$assets" "$temp/reference-fixture.json"
 node "$repo/tools/runtime-risk-proof/rolling_pane_check.mjs" "$assets/live-pane.js"
