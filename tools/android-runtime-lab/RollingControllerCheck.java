@@ -62,6 +62,28 @@ public final class RollingControllerCheck {
         catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.DEADLINE,"quota wait cannot extend deadline");}
         try{b.before(d.elapsed()+95000,()->false,0,0,false);throw new AssertionError();}
         catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.CANCELLED,"visibility cancellation sends no request");}
+        // Exact 5m settlement floor: 21.999 seconds is not eligible;
+        // retain the original 95s budget, reserve, pace and cancellation.
+        for(long phase:new long[]{0L,9000L,12500L,21999L,22000L,36000L}){
+            Clock settle=new Clock(298000L+phase);
+            RollingRestBudget paced=new RollingRestBudget(settle,WALL,ELAPSED,initial());
+            long target=settle.wall()-phase,deadline=settle.elapsed()+95000L;
+            long chosen=paced.before(deadline,()->true,300000L,0L,true);
+            check(chosen==target&&settle.wall()==target+Math.max(phase,22000L),"5m exact settlement floor at phase "+phase);
+            long req=settle.t;settle.t+=100L;
+            paced.received(entry("5m",req,100),deadline,()->true);
+            long other=paced.before(deadline,()->true,300000L,0L,false);
+            check(other==target&&settle.t-req>=3500L,"5m fresh second page, same close");
+        }
+        Clock settle=new Clock(298000L+9000L);
+        RollingRestBudget paced=new RollingRestBudget(settle,WALL,ELAPSED,initial());
+        try{paced.before(settle.elapsed()+35000L,()->true,300000L,0L,true);throw new AssertionError();}
+        catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.DEADLINE,"5m settlement cannot extend response reserve or deadline");}
+        settle=new Clock(298000L+9000L);
+        paced=new RollingRestBudget(settle,WALL,ELAPSED,initial());
+        final Clock during=settle;
+        try{paced.before(settle.elapsed()+95000L,()->during.t<310000L,300000L,0L,true);throw new AssertionError();}
+        catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.CANCELLED&&during.wall()%300000L<22000L,"cancel during 5m settling, no permit");}
         List<RestClockLedger.Entry> bad=initial();
         bad.set(8,entry("initial",10000,100));
         try{new RollingRestBudget(d,WALL,ELAPSED,bad);throw new AssertionError();}

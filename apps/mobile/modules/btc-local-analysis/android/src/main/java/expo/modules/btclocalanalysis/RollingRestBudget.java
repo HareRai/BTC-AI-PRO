@@ -10,6 +10,10 @@ final class RollingRestBudget {
     private static final long BUDGET=ClosedPairPolicy.LIVE_BUDGET_MS;
     private static final long GAP=ClosedPairPolicy.REQUEST_GAP_MS;
     private static final long RESPONSE_RESERVE=24000L;
+    // Actual 5m +9/+12.5s pairs disagreed in all three observed boundaries;
+    // +22/+25.5s and +36/+39.5s independently agreed. This is only a minimum,
+    // not an assertion of finality. It does not extend the original budget.
+    static final long FIVE_MINUTE_SETTLE_MS=22000L;
     private final ClosedPairPolicy.Clock clock;
     private final long originWall,originElapsed;
     private final ArrayDeque<Long> attempts=new ArrayDeque<>();
@@ -65,8 +69,9 @@ final class RollingRestBudget {
     }
     private static long pairWait(long wall,long step,long offset){
         long phase=wall-boundary(wall,step,offset);
-        if(phase<2000L)return 2000L-phase;
-        return step-phase<=RESPONSE_RESERVE?step-phase+2000L:0L;
+        long settle=step==300000L&&offset==0L?FIVE_MINUTE_SETTLE_MS:2000L;
+        if(phase<settle)return settle-phase;
+        return step-phase<=RESPONSE_RESERVE?step-phase+settle:0L;
     }
     /** Reserve one or two slots before starting, accounting for actual initial
      * requests. Reserve two for a pair, to avoid waiting mid-pair for quota. */

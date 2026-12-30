@@ -243,6 +243,41 @@ def check(check_strategy=False):
     assert v["needs"] == []
     assert s.refresh_needs(BASE+300000) == ["period:5m", "period:1m"]
 
+    # The three actual 5m boundaries justified a conservative floor only,
+    # not trusting later values. Test the floor directly and through the
+    # original full rolling replay with synthetic inputs.
+    from closed_settlement_policy import verify_pair_settlement, settlement_wait
+    for phase in (0, 9000, 12500, 21999, 22000, 36000):
+        w = boundary("5m", BASE) + phase
+        assert settlement_wait("5m", w) == max(0, 22000-phase)
+    assert settlement_wait("1m", BASE)==0
+    for at, changed, accepted, label in (
+        (307000, False, False, "actual-phase equivalent early 5m pair is refused"),
+        (319999, False, False, "5m first read one millisecond before floor"),
+        (320000, False, True, "5m pair at settlement floor accepted only as closed input"),
+        (320000, True, False, "5m later pair still rejects changed closed data"),
+    ):
+        s=make()
+        for t in range(90000,300000,20000):
+            p=checkpoint(s,t)
+            s.step(p,p["wall"])
+            assert s.observation is not None
+        p=checkpoint(s,300000)
+        s.step(p,p["wall"])
+        assert s.observation is not None
+        if at>315000:
+            p=checkpoint(s,315000)
+            s.step(p,p["wall"])
+        samples=pair("5m",at)
+        if changed:
+            samples[1]["rows"][-1]["volume"]="11"
+        p=checkpoint(s,at+4000,rest=[dict(kind="period",name="5m",pair=samples)])
+        v=record(label,s.step(p,p["wall"]),False)
+        assert (s.observation is not None)==accepted, v
+        if accepted:
+            assert s.observation.latest["5m"]==boundary("5m",BASE+at)
+            assert "period:1m" in v["needs"], "other inputs remain required"
+
     # Wrong sequence, identity, clock, stale worker receipt and explicit close.
     for label, mutate, delay in [
         ("omitted sequence", lambda p: p.update(first=p["first"]+1), 0),

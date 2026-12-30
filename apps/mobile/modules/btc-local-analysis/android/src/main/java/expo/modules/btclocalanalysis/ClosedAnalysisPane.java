@@ -764,7 +764,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             !observer.continueAfterVerifiedInitial(snapshot,start+ClosedPairPolicy.LIVE_BUDGET_MS))
             return RollingOutcome.terminal("原95秒首次核验或原生前缀交接未通过");
         if(id!=generation||!observer.readyForReads()||!completeVolumeRecovery(getContext(),incidents,first))
-            return RollingOutcome.terminal("异常1m独立收盘复核未完成；实时仍阻断");
+            return RollingOutcome.terminal("异常周期独立收盘复核未完成；实时仍阻断");
         if(!incidents.isEmpty())ui.post(()->{
             if(id==generation&&run==job&&rollingRunning)
                 status.setText("异常会话已隔离；新会话八周期双读、受影响历史纳入或排除核验完成，等待当前实时检查。");

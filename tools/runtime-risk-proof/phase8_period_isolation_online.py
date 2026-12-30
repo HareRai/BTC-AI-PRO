@@ -19,6 +19,7 @@ from websockets.sync.client import connect
 from app.archive import boundary
 from app.market import Invalid, STEPS, SYMBOL
 from closed_authority import BUDGET, ClosedAuthority
+from closed_settlement_policy import FIVE_MINUTE_SETTLE_MS, settlement_wait, verify_pair_settlement
 from phase8_authority_soak import EvidenceReader, rolling_order
 from phase8_period_quarantine import PeriodQuarantine
 from phase8_quote_frame_recovery import (ACK, CLOCK_SKEW, FRAME_MAX, HEARTBEAT, TOPICS,
@@ -110,7 +111,7 @@ class Capture:
         w,e=wall(),mono()
         self.book=Book(w,e)
         self.out.write('start',w,e,topics=ALL_TOPICS,max_run=MAX_RUN,
-                       observations=OBSERVATIONS,live_ready=False,publish=False)
+                       observations=OBSERVATIONS,close_settle_5m_ms=FIVE_MINUTE_SETTLE_MS,live_ready=False,publish=False)
         self.thread=threading.Thread(target=self.run,daemon=True)
 
     def run(self):
@@ -197,7 +198,14 @@ def run(directory):
             read=EvidenceReader(client,pages)
 
             def pair(period,deadline):
+                # Wait before the first request, inside the same deadline
+                # and original global pacing. Never retry a rejected pair.
+                read.pace(deadline)
+                delay=settlement_wait(period,wall())
+                if delay:
+                    read.wait(delay,deadline)
                 raw=read.pair(period,deadline)
+                verify_pair_settlement(period,raw)
                 w,e=wall(),mono()
                 o.update(period,raw,w,e)
                 q.paired(period,raw,o.records[period],w,e,read.total,o.ends[period])

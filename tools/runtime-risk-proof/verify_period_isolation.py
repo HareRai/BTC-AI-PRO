@@ -9,6 +9,7 @@ import sys
 from app.archive import boundary
 from app.market import Invalid, STEPS
 from closed_authority import ClosedAuthority
+from closed_settlement_policy import FIVE_MINUTE_SETTLE_MS, verify_pair_settlement
 from phase8_period_isolation_online import ALL_TOPICS, Book, OBSERVATIONS, SHADOW_TOPICS
 from phase8_quote_frame_recovery import decode
 
@@ -40,7 +41,7 @@ def check(directory):
             raise Invalid('ledger sequence')
         event=row['event']
         if event=='start':
-            if book is not None or row['topics']!=list(ALL_TOPICS) or row['observations']!=OBSERVATIONS:
+            if book is not None or row['topics']!=list(ALL_TOPICS) or row['observations']!=OBSERVATIONS or row.get('close_settle_5m_ms')!=FIVE_MINUTE_SETTLE_MS:
                 raise Invalid('ledger start')
             book=Book(w,e);continue
         if book is None:
@@ -78,6 +79,7 @@ def check(directory):
                 raise Invalid('pair coordinates')
             if row['cutoff']>w or row['cutoff_elapsed']>e:
                 raise Invalid('pair cutoff')
+            verify_pair_settlement(period,pair)
             o.update(period,pair,row['cutoff'],row['cutoff_elapsed'])
             if o.ends[period]!=row['end']:
                 raise Invalid('pair authoritative close')

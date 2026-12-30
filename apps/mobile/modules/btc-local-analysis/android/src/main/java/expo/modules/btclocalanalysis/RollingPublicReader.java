@@ -50,7 +50,8 @@ final class RollingPublicReader {
             requireActive();
             JSONObject row=ClosedBarReader.readCandles(name,end);
             budget.received(evidence(name,row),deadline,active);
-            if(row.getLong("end")!=end||RollingRestBudget.boundary(row.getLong("requested"),step,offset)!=end||
+            if(("5m".equals(name)&&page==0&&row.getLong("requested")-end<RollingRestBudget.FIVE_MINUTE_SETTLE_MS)||
+                row.getLong("end")!=end||RollingRestBudget.boundary(row.getLong("requested"),step,offset)!=end||
                 RollingRestBudget.boundary(row.getLong("received"),step,offset)!=end||
                 RollingRestBudget.boundary(clock.wall(),step,offset)!=end)throw boundary();
             pair.put(row);

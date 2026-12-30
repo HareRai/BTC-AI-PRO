@@ -15,6 +15,7 @@ from app.archive import boundary, equal
 from app.market import STEPS
 from live_replay import MAX_BYTES, MAX_FRAME, MAX_FRAMES, check_live_recording
 from risk_inputs import FIELDS, RiskInputs
+from closed_settlement_policy import verify_pair_settlement
 
 GAP = 3500
 READ_BUDGET = 95000
@@ -136,6 +137,7 @@ class ContinuousObservation:
                 if period == "1m":
                     for name in ("contracts", "premiumIndex", "fundingRate"):
                         self._read(packet["riskInputs"][name], self.wall, self.elapsed)
+                verify_pair_settlement(period, periods[period])
                 for page in periods[period]:
                     self._read(page, self.wall, self.elapsed)
 
@@ -184,6 +186,7 @@ class ContinuousObservation:
                 pair = update["pair"]
                 if not isinstance(pair, list) or len(pair) != 2:
                     raise ValueError("double read")
+                verify_pair_settlement(name, pair)
                 attempts += 2
                 for page in pair:
                     self._read(page, self.wall, self.elapsed)

@@ -1,0 +1,767 @@
+{
+  "synthetic_only": true,
+  "cases": 152,
+  "passed": 152,
+  "results": [
+    {
+      "case": "affected 1m independently closed in new session",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "old affected 1m strictly outside complete working window",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "two known incidents require both coordinates",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "duplicate incident",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    },
+    {
+      "case": "cooldown not elapsed",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    },
+    {
+      "case": "future/unaligned affected open",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    },
+    {
+      "case": "malformed incident with rejected market data",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    },
+    {
+      "case": "empty explicit incident list",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    },
+    {
+      "case": "affected closed candle disagreement is terminal",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    },
+    {
+      "case": "missing affected coordinate in working history rejected",
+      "ready": false,
+      "reason": "volume recovery"
+    },
+    {
+      "case": "all eight affected periods independently confirmed",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "30m still forming after quiet time",
+      "ready": false,
+      "reason": "volume recovery"
+    },
+    {
+      "case": "weekly still forming after quiet time",
+      "ready": false,
+      "reason": "volume recovery"
+    },
+    {
+      "case": "non-contract period",
+      "ready": false,
+      "reason": "volume recovery"
+    },
+    {
+      "case": "missing 30m despite 1m coordinate rejected",
+      "ready": false,
+      "reason": "volume recovery"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "same session after first receipt",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "continuous beyond original bounded capture",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "1m boundary blocks old confirmed history",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "independent 1m double read restores",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original strategy shadow remains non-executable",
+      "ready": false,
+      "reason": "shadow only"
+    },
+    {
+      "case": "ongoing heartbeat and fresh trade 147000",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "ongoing heartbeat and fresh trade 167000",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "next minute awaits current pair",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "new closed minute independently updated",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "fresh market but expired premium input",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "fresh independently requested premium restores",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "actual-phase equivalent early 5m pair is refused",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "5m first read one millisecond before floor",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "5m pair at settlement floor accepted only as closed input",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "5m later pair still rejects changed closed data",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "omitted sequence",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect omitted sequence",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "replayed sequence",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect replayed sequence",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "new socket same timestamps",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect new socket same timestamps",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "same id previous clock origin",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect same id previous clock origin",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "clock shift",
+      "ready": false,
+      "reason": "checkpoint expired/clock changed"
+    },
+    {
+      "case": "closed session cannot resurrect clock shift",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "expired worker handoff",
+      "ready": false,
+      "reason": "checkpoint expired/clock changed"
+    },
+    {
+      "case": "closed session cannot resurrect expired worker handoff",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "explicit disconnected transport",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect explicit disconnected transport",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "future forming raw frame",
+      "ready": false,
+      "reason": "original frame admission failed"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "cumulative forming volume regression",
+      "ready": false,
+      "reason": "original frame admission failed"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "only old trade cannot remain fresh",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "new trade restores within same session",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "empty frame batch is not manufactured fresh",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "heartbeat expiration invalidates even without new messages",
+      "ready": false,
+      "reason": "heartbeat expired"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary old minute pair",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block old minute pair",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "old minute pair",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary REST monotonic mismatch",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block REST monotonic mismatch",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "REST monotonic mismatch",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary REST spacing violation",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block REST spacing violation",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "REST spacing violation",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary independent history revision",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block independent history revision",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "independent history revision",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial acquisition over original 95s budget",
+      "ready": false,
+      "reason": "initial protocol"
+    },
+    {
+      "case": "missing initial raw dual clock",
+      "ready": false,
+      "reason": "initial protocol"
+    },
+    {
+      "case": "no implicit risk profile",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "no second checkpoint blocks and consumes",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "a later checkpoint cannot resurrect consumed plan",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "finalize is one use",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "new observed frames for second decision",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original second decision no candidate",
+      "ready": false,
+      "reason": "private second decision: 无合格候选或风控拒绝"
+    },
+    {
+      "case": "second success receipt cannot replay",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "synthetic transport fixture for positive rollback handoff",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "bounded positive private rollback envelope",
+      "ready": false,
+      "reason": "private second decision: 候选通过二次独立校验"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "empty checkpoint still within original quote age",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "second needs actual new frame evidence",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "risk refresh same session",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "fresh REST evidence invalidates prior prepare",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "second checkpoint after originally bounded decision",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "second decision deadline cannot be extended",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "later checkpoint current",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "second worker handoff stale",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "last minute before boundary",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "reprepare only from current evidence",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "rollover makes old history noncurrent",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "rollover invalidates prepared decision",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    },
+    {
+      "case": "nonconstant initial still not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "frozen initial cannot run shadow",
+      "ready": false,
+      "reason": "shadow receipt missing or expired"
+    },
+    {
+      "case": "frozen initial cannot prepare",
+      "ready": false,
+      "reason": "first current checkpoint required"
+    },
+    {
+      "case": "current checkpoint with warmed indicators",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original analysis prepares privately",
+      "ready": false,
+      "reason": "awaiting second current checkpoint"
+    },
+    {
+      "case": "wrong generation invalidates prepared",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot finalize",
+      "ready": false,
+      "reason": "second current checkpoint required"
+    }
+  ]
+}

@@ -1,0 +1,460 @@
+Rate limit: 15 checks passed; no retries, five-minute minimum, Retry-After and bounded error code.
+19 synthetic full-capture request positions: one positive 19-call path, 19 exact 100410 stops, max 3 starts/10s, no retry.
+Quota advice: zero remaining proactively blocks network reads, partial pair discarded, reset honored, unknown and overflow tested.
+Live 5m boundary: all 2190 start positions, settle, cancellation and clock jump checks passed.
+Closed pair policy: 8 original plus metadata shared pacing, cancellation and no-retry checks passed; two fresh successes required, no partial reuse, paced, 429/invalid/deadline/cancel fail closed.
+Live preread gate: late ack / first and recurring heartbeat deadlines, zero REST, pair discard, clock shift, timely later Ping, inclusive boundaries and new socket passed (synthetic).
+Forming-volume fail-only guard: 141 synthetic checks passed.
+One-shot recovery policy: 357 synthetic assertions passed; all original sampling checks retained.
+Fresh capture: 15 assertions passed (synthetic); original quote gates unchanged.
+PASS initial suffix preserved
+PASS one in-flight batch
+PASS later frame queued before ACK
+PASS ack cannot erase later frame
+PASS uncaught-up receipt cannot be current
+PASS contiguous suffix
+PASS exact caught-up receipt
+PASS same exact current acknowledgement
+PASS old acknowledgement cannot become current
+PASS different native session rejects receipt
+PASS new raw frame invalidates watermark immediately
+PASS current age alone is insufficient
+PASS continue live to 90s
+PASS checkpoint 91s
+PASS continue after original 95s
+PASS rolling receipt 111s
+PASS wrong sequence closes
+PASS expired handoff
+PASS watchdog closes stalled worker without new frames
+PASS valid one-use ACK
+PASS replayed ACK closes
+PASS wrong connection invalidates
+PASS clock shift invalidates
+PASS out of order receipt invalidates
+PASS checkpoint gap invalidates
+PASS oversize single frame
+PASS bounded unacknowledged frame count
+PASS bounded unacknowledged bytes
+PASS stale receipt blocks without manufacturing reconnect
+PASS new outstanding checkpoint blocks old receipt
+PASS new exact receipt restores transport proof
+PASS valid clock before minute close
+PASS minute boundary revokes exact old receipt
+PASS cannot extend original attempt deadline
+PASS original 95s capture remains unchanged
+PASS different instance same numeric session rejected
+PASS explicit cancellation clears
+rolling transport checks: 37
+PASS initial 19 reads count against rolling 95s quota
+PASS pair starts away from close boundary
+PASS second request respects original gap and same close
+PASS 80 rolling requests preserve global sliding cap and original spacing
+PASS quota wait cannot extend deadline
+PASS visibility cancellation sends no request
+PASS 5m exact settlement floor at phase 0
+PASS 5m fresh second page, same close
+PASS 5m exact settlement floor at phase 9000
+PASS 5m fresh second page, same close
+PASS 5m exact settlement floor at phase 12500
+PASS 5m fresh second page, same close
+PASS 5m exact settlement floor at phase 21999
+PASS 5m fresh second page, same close
+PASS 5m exact settlement floor at phase 22000
+PASS 5m fresh second page, same close
+PASS 5m exact settlement floor at phase 36000
+PASS 5m fresh second page, same close
+PASS 5m settlement cannot extend response reserve or deadline
+PASS cancel during 5m settling, no permit
+PASS initial raw request order independently rejected
+PASS invalid response dual-clock fails closed
+PASS rolling private decision fresh native clocks
+PASS decision predates exact checkpoint
+PASS future market quote
+PASS private transaction cannot extend handoff
+PASS private transaction must fit original deadline
+PASS clock divergence rejects transaction
+PASS stale quote at transaction
+PASS one async double read while checkpoints continue
+PASS one nonpublishing two-stage evaluation per minute
+PASS incomplete second proof is not an observed decision
+PASS actual completed denial stays distinct
+PASS failed first analysis cannot become a completed observation
+PASS racing raw frame requires new first/second decision before candidate state
+PASS wrong worker sequence rejects before refresh or strategy
+PASS REST error aborts, no partial result or decision
+PASS cancel pending public refresh on foreground loss
+rolling controller/budget checks: 38
+PASS retry 1 conservative increasing quiet interval
+PASS retry 2 conservative increasing quiet interval
+PASS retry 3 conservative increasing quiet interval
+PASS bounded retry count
+PASS terminal evidence fault cannot retry
+PASS exchange rate cooldown extends wait, not gate
+PASS exchange quota wait respected
+PASS unbounded cooldown stops
+PASS early callback consumes opportunity
+PASS background/profile/generation mismatch sends no request
+PASS explicit stop consumes retry
+PASS late callback cannot acquire stale intent
+PASS new rate restriction prevents retry
+PASS new quota restriction prevents retry
+PASS only one fresh acquisition authorized
+PASS explicit read failure class NETWORK
+PASS explicit read failure class RATE_LIMIT
+PASS explicit read failure class QUOTA_WAIT
+PASS explicit read failure class HTTP
+PASS explicit read failure class RESPONSE
+PASS explicit read failure class BOUNDARY
+PASS explicit read failure class DEADLINE
+PASS explicit read failure class CANCELLED
+PASS cancelled REST after explicit wire end can renew
+PASS wire end cannot override malformed response
+rolling reconnect policy checks: 25
+PASS no pending incident
+PASS full five-minute wait
+PASS missing coordinate cannot clear
+PASS duplicate proof cannot clear
+PASS different candle cannot clear
+PASS updated incident rejects stale proof
+PASS second incident not lost
+PASS all exact coordinates accounted for
+PASS coordinate-only persistent restart
+PASS cross-instance old receipt rejects
+PASS current restart proof clears
+PASS corrupt persisted fence fails closed
+PASS duplicate persisted coordinates reject
+PASS unaligned incident fails closed
+PASS bounded overflow blocks; no silent eviction
+PASS persisted terminal marker
+PASS exact known period qualifies only for full fresh attempt
+PASS identical open different periods retained
+PASS 30m must close even after five minutes
+PASS multiperiod persisted on restart
+PASS 1m proof cannot clear 30m
+PASS wrong period with same open rejected
+PASS both period coordinates confirmed
+PASS legacy incident migrates as 1m
+PASS weekly close is mandatory
+PASS weekly wait does not extend automatic retry budget
+rolling volume fence checks: 26
+Historical recovery native routing: 14 assertions passed.
+Historical wall receipt pacing and minute window: 43 checks passed (synthetic).
+Clock diagnostic policy: 45 assertions passed; bounded attempts, cancellation, quota, deadline and no publish.
+REST clock ledger 97 checks passed (synthetic, display only)
+CaptureClockBracket: 7589 checks passed (synthetic, diagnostic only)
+CaptureBracketSession: 917 checks passed (synthetic, no transport)
+BracketWindowPolicy: 7975 checks passed (synthetic scheduling only)
+Rejected prefix clock: 3100 checks passed (synthetic, diagnostic only)
+{
+  "synthetic_only": true,
+  "cases": 61,
+  "passed": 61,
+  "results": [
+    {
+      "case": "original clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "new clean socket with reused instance-local numeric id",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "new socket with reused numeric id but old REST",
+      "ready": false,
+      "reason": "1m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1m new session with old period REST",
+      "ready": false,
+      "reason": "1m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1m old half-pair",
+      "ready": false,
+      "reason": "1m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "5m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "5m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "5m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "5m new session with old period REST",
+      "ready": false,
+      "reason": "5m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "5m old half-pair",
+      "ready": false,
+      "reason": "5m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "5m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "15m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "15m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "15m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "15m new session with old period REST",
+      "ready": false,
+      "reason": "15m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "15m old half-pair",
+      "ready": false,
+      "reason": "15m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "15m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "30m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "30m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "30m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "30m new session with old period REST",
+      "ready": false,
+      "reason": "30m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "30m old half-pair",
+      "ready": false,
+      "reason": "30m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "30m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "1h first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1h new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1h first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1h new session with old period REST",
+      "ready": false,
+      "reason": "1h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1h old half-pair",
+      "ready": false,
+      "reason": "1h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1h appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "4h first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "4h new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "4h first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "4h new session with old period REST",
+      "ready": false,
+      "reason": "4h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "4h old half-pair",
+      "ready": false,
+      "reason": "4h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "4h appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "1d first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1d new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1d first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1d new session with old period REST",
+      "ready": false,
+      "reason": "1d 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1d old half-pair",
+      "ready": false,
+      "reason": "1d 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1d appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "1w first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1w new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1w first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1w new session with old period REST",
+      "ready": false,
+      "reason": "1w 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1w old half-pair",
+      "ready": false,
+      "reason": "1w 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1w appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "old risk contracts",
+      "ready": false,
+      "reason": "contracts 请求时间或业务码异常"
+    },
+    {
+      "case": "old risk premiumIndex",
+      "ready": false,
+      "reason": "premiumIndex 请求时间或业务码异常"
+    },
+    {
+      "case": "old risk fundingRate",
+      "ready": false,
+      "reason": "fundingRate 请求时间或业务码异常"
+    },
+    {
+      "case": "new session missing heartbeat",
+      "ready": false,
+      "reason": "第 29 条WebSocket消息核验失败 · 距上次心跳超过25秒"
+    },
+    {
+      "case": "new session missing forming period",
+      "ready": false,
+      "reason": "实时行情未就绪 · stale"
+    },
+    {
+      "case": "new session missing trade",
+      "ready": false,
+      "reason": "实时行情未就绪 · delayed"
+    },
+    {
+      "case": "new session deadline exceeded",
+      "ready": false,
+      "reason": "采集时间范围或系统时钟异常"
+    },
+    {
+      "case": "new session inconsistent frame clock",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "new session mismatched closed pair",
+      "ready": false,
+      "reason": "1m 收盘双次核验失败"
+    },
+    {
+      "case": "new session missing pair",
+      "ready": false,
+      "reason": "收盘周期不完整"
+    }
+  ]
+}
+History-only fallback: 19 synthetic checks passed; no live readiness or publication.
