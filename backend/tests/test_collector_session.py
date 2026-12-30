@@ -140,6 +140,11 @@ def test_socket_fault_revokes_live_status_before_transport_close(monkeypatch, fa
         assert c.item("price")["state"] == "stale"
         assert c.item("price")["time"] == stamp
         c.publish("price", dict(symbol=SYMBOL, price="10", time=stamp), stamp, "WS")
+        assert not c.status()["valid"]
+        # Equal-time disagreement across generations cannot authorize a new
+        # quote; require a genuinely later exchange timestamp.
+        monkeypatch.setattr(collector, "now", lambda: stamp + 1)
+        c.publish("price", dict(symbol=SYMBOL, price="10", time=stamp + 1), stamp + 1, "WS")
         # New trade and new subscriptions cannot remove a volume incident
         # fence. Non-volume transport recovery keeps its original behavior.
         c.forming_regression = None

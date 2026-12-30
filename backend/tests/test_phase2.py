@@ -200,12 +200,12 @@ def test_snapshot_transaction(db, monkeypatch):
 
 def test_stale_and_clock(db):
     c = Collector(db.engine)
-    c.publish("price", {}, now() - 20000, "WS")
+    c.publish("price", {"price": "9"}, now() - 20000, "WS")
     c.last_ping = now()
     assert c.item("price")["state"] == "stale"
     assert collector.quality(-6000, 30000) == "stale"
     assert collector.quality(25000, 30000) == "delayed"
-    c.publish("price", {}, now(), "WS")
+    c.publish("price", {"price": "9"}, now(), "WS")
     c.cache["price"]["cached"] = True
     assert c.item("price")["state"] == "stale"
     c.close()

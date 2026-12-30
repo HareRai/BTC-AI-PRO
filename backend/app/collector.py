@@ -8,13 +8,15 @@ import os
 import random
 import threading
 import time
-from collections import Counter, deque
+from collections import Counter, OrderedDict
+from decimal import Decimal
 
 import httpx
 
 from .archive import Archive, boundary, candle, equal, now
 from .audit import check_fields
 from .market import STEPS, SYMBOL, Invalid, Market, number, timestamp
+from .quote_order import TradeOrder
 from .stream import TOPIC, URL, connect, decode
 
 TOPICS = [TOPIC, *[SYMBOL + "@kline_" + i for i in STEPS]]
@@ -60,6 +62,7 @@ def disconnect_category(exc, stage):
             "invalid trade type": "trade_shape",
             "invalid trade": "trade_fields",
             "id": "trade_id",
+            "conflicting trade ID": "trade_id_conflict",
             "oversize": "frame_size",
         }
         if type(exc) in (Invalid, ValueError) and len(exc.args) == 1 and type(exc.args[0]) is str:
@@ -90,12 +93,13 @@ class Collector:
         self.stop = threading.Event()
         self.changed = threading.Event()
         self.lock = threading.Lock()
-        self.cache_lock = threading.Lock()
+        self.cache_lock = threading.RLock()
         self.threads: list[threading.Thread] = []
         self.ws = None
         self.cache: dict[str, dict] = {}
         self.forming: dict[str, dict] = {}
-        self.ids: deque = deque(maxlen=2048)
+        self.ids: OrderedDict[str, tuple[int, Decimal, Decimal]] = OrderedDict()
+        self.trade_order = TradeOrder()
         self.stats: Counter = Counter()
         self.state = "connecting"
         self.pending: set[str] = set(STEPS)
@@ -192,17 +196,34 @@ class Collector:
             decode(raw)
             if not msg.get("data"):
                 raise Invalid("empty")
-            for t in msg["data"]:
-                number(t["q"])
-                tid = str(t["t"])
-                if not tid.isdigit():
-                    raise Invalid("id")
-                if tid in self.ids:
-                    self.stats["duplicates"] += 1
-                    continue
-                self.ids.append(tid)
-                self.publish("price", dict(symbol=SYMBOL, price=t["p"], time=t["T"]), t["T"], "WS")
-                self.stats["trades"] += 1
+            # One received batch is a single coherent observation. A strategy
+            # reader cannot see a partial batch before a later equal-time row.
+            with self.cache_lock:
+                try:
+                    for t in msg["data"]:
+                        tid = t["t"]
+                        if not isinstance(tid, str) or not tid.isdigit() or len(tid) > 80:
+                            raise Invalid("id")
+                        record = (t["T"], number(t["p"]), number(t["q"]))
+                        if tid in self.ids:
+                            if self.ids[tid] != record:
+                                raise Invalid("conflicting trade ID")
+                            self.stats["duplicates"] += 1
+                            continue
+                        self.ids[tid] = record
+                        if len(self.ids) > 2048:
+                            self.ids.popitem(last=False)
+                        self.publish(
+                            "price", dict(symbol=SYMBOL, price=t["p"], time=t["T"]), t["T"], "WS"
+                        )
+                        self.stats["trades"] += 1
+                except (ValueError, KeyError, TypeError, IndexError):
+                    # Revoke the quote before releasing the reader lock. The
+                    # surrounding socket loop retains its usual fault teardown.
+                    if "price" in self.cache:
+                        self.cache["price"] = {**self.cache["price"], "cached": True}
+                    self.changed.set()
+                    raise
         else:
             i = channel.split("_")[-1]
             if msg.get("s") != SYMBOL or not msg.get("data"):
@@ -528,7 +549,25 @@ class Collector:
         # one critical section; an older in-flight update must not rewind price.
         # No network or database operations under this lock.
         with self.cache_lock:
-            if self.cache.get(name, {}).get("time", 0) > t:
+            old = self.cache.get(name, {})
+            if name == "price" and source == "WS":
+                was_ambiguous = self.trade_order.ambiguous
+                if not self.trade_order.observe(t, data["price"]):
+                    if self.trade_order.ambiguous and not was_ambiguous:
+                        self.stats["trade_order_conflicts"] += 1
+                        self.changed.set()
+                    return
+            if old.get("time", 0) > t:
+                return
+            if (
+                name == "price"
+                and source == "REST"
+                and old.get("source") == "BingX WS"
+                and old.get("time") == t
+                and not old.get("cached")
+            ):
+                # Equal-time REST cannot replace a current WS witness or
+                # clear a trade ambiguity. No cross-channel ordering inferred.
                 return
             self.cache[name] = dict(
                 name=name, time=t, received=now(), source="BingX " + source, data=data, cached=False
@@ -537,13 +576,17 @@ class Collector:
             self.changed.set()
 
     def item(self, name):
-        x = self.cache.get(name)
-        if not x:
-            return dict(data=None, state="unavailable", reason=self.error.get(name, "等待首次采集"))
-        state = "stale" if x["cached"] else quality(now() - x["time"], TTL[name])
-        if name == "premiumIndex" and x["data"]["nextFundingTime"] <= now():
-            state = "stale"
-        return {**x, "state": state, "reason": self.error.get(name)}
+        with self.cache_lock:
+            x = self.cache.get(name)
+            if not x:
+                return dict(data=None, state="unavailable", reason=self.error.get(name, "等待首次采集"))
+            state = "stale" if x["cached"] else quality(now() - x["time"], TTL[name])
+            reason = self.error.get(name)
+            if name == "price" and self.trade_order.ambiguous:
+                state, reason = "stale", "quote_order_ambiguity"
+            if name == "premiumIndex" and x["data"]["nextFundingTime"] <= now():
+                state = "stale"
+            return {**x, "state": state, "reason": reason}
 
     def snapshot(self, name):
         data = self.rest.get(
