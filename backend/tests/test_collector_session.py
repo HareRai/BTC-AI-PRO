@@ -545,11 +545,7 @@ def test_measured_close_requires_settled_independent_tail(monkeypatch, period, c
     def fetch(*_, **params):
         calls.append(params)
         if len(calls) == 1:
-            page = (
-                [tail, forming]
-                if case != "missing_tail"
-                else [tail | dict(time=end - 2 * step)]
-            )
+            page = [tail, forming] if case != "missing_tail" else [tail | dict(time=end - 2 * step)]
             return page, stamp - (1 if case == "bad_receipt" else 0), stamp + 100
         assert params == dict(startTime=end - step, endTime=end - 1, limit=1)
         second = tail.copy()
