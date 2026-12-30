@@ -175,7 +175,10 @@ class ContinuousObservation:
                 self.next_frame = len(packet["frames"])
                 return True
 
-            result = check_live_recording(packet, periods, inspection=inspect, dual=self.dual)
+            if self.dual:
+                result = check_live_recording(packet, periods, inspection=inspect, dual=True)
+            else:
+                result = check_live_recording(packet, periods, inspection=inspect)
             if not result.get("ready") or result.get("inspection") is not True:
                 return self.fail("initial strict admission failed")
             # Never 'promote' an initial frozen capture to a current strategy.

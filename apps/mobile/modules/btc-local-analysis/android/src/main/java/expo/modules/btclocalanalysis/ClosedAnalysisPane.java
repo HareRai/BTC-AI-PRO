@@ -1048,7 +1048,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     if(live){
                         markAcquisitionStart(start);
                         ui.post(()->{if(id==generation)status.setText(dualMode?"正在连接独立逐笔成交通道，随后严格核对八周期收盘。":"正在连接策略行情九频道，随后核对八周期。");});
-                        observer=new PublicObservationSocket(dualMode);
+                        if(dualMode)observer=new PublicObservationSocket(true);
+                        else observer=new PublicObservationSocket();
                         observer.setVolumeStopListener(regression->rememberVolumeIncident(getContext(),regression));
                         liveSocket=observer;
                         if(id!=generation)return;

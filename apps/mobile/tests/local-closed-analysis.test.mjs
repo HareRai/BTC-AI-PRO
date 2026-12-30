@@ -662,3 +662,24 @@ test("measured 5m/15m/30m/1h settlement is an additional schedule guard, never r
   assert.match(pack,/sources\["closed_settlement_policy.py"\]/);
   assert.match(worker,/const TOP=new Set\(\[[^\]]*"closed_settlement_policy.py"/);
 });
+
+test("explicit dual admission binds only the trade topic to the separate rolling protocol", () => {
+  const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
+  const pane=read(base+"ClosedAnalysisPane.java"), socket=read(base+"PublicObservationSocket.java");
+  const py=read("../../../tools/runtime-risk-proof/dual_observation.py"),
+    rolling=read("../../../tools/runtime-risk-proof/continuous_observation.py"),
+    worker=read("../../../tools/runtime-risk-proof/risk-worker.js");
+  assert.match(pane,/rollingDual=true;poll\(true,null,false,true\)/);
+  assert.match(pane,/if\(dualMode\)observer=new PublicObservationSocket\(true\);\s*else observer=new PublicObservationSocket\(\)/);
+  assert.match(socket,/this.topics=dual\?new String\[\]\{TOPICS\[0\]\}:TOPICS.clone\(\)/);
+  assert.match(socket,/for\(String topic:topics\)/);
+  assert.match(socket,/else if\(dual\)\{rejectDual\(\);return;\}/);
+  assert.match(socket,/else if\(!dual&&Integer.valueOf\(0\).equals\(code\)/);
+  assert.match(pane,/dualMode&&!volumeSnapshot\(\).isEmpty\(\)/);
+  assert.match(pane,/encode\(prefix,new JSONObject\(\),java.util.Collections.emptyList\(\),observer.isDual\(\)\)/);
+  assert.match(pane,/encodeRolling\(batch,update,observer.isDual\(\)\)/);
+  assert.match(py,/require_nested\(self.records, at\)/);
+  assert.match(rolling,/self.dual and "volumeRecovery" in packet/);
+  assert.match(rolling,/if \(not self._mode\(packet\) or packet\["active"\] is not True/);
+  assert.match(worker,/ContinuousObservation\(dual=_d\['packet'\].get\('admissionMode'\)=='closed-dual-v1'\)/);
+});
