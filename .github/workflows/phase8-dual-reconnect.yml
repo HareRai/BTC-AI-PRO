@@ -1,0 +1,76 @@
+name: Phase 8 dual-channel controlled live reconnect (no publication)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-dual-reconnect.yml'
+      - 'tools/runtime-risk-proof/phase8_dual_reconnect.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase8-current-public-soak
+  cancel-in-progress: false
+jobs:
+  recovery:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Original native recovery policy and worker regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          bash tools/android-runtime-lab/verify-closed-pair.sh
+          p="$RUNNER_TEMP/dual-recovery-worker"
+          mkdir "$p"
+          python tools/android-runtime-lab/pack.py backend "$p/base.json"
+          python tools/runtime-risk-proof/prepare_live.py backend "$p/base.json" "$p/live.json"
+          python tools/runtime-risk-proof/prepare_inputs.py backend "$p/live.json" "$p/risk.json"
+          python - "$p" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          for name,source in json.loads((p/"risk.json").read_text()).items():
+              file=p/"pure"/name
+              file.parent.mkdir(parents=True,exist_ok=True)
+              file.write_text(source)
+          PY
+          echo "PYTHONPATH=$p/pure:tools/runtime-risk-proof" >> "$GITHUB_ENV"
+          PYTHONPATH="$p/pure:tools/runtime-risk-proof" python tools/runtime-risk-proof/check_dual_observation.py
+          PYTHONPATH="$p/pure:tools/runtime-risk-proof" python tools/runtime-risk-proof/check_continuous_observation.py --strategy
+      - name: Original real admission, controlled local shutdown, original quiet and entirely new real admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          export RECOVERY_EVIDENCE="$RUNNER_TEMP/dual-recovery"
+          python -u tools/runtime-risk-proof/phase8_dual_reconnect.py | tee "$RUNNER_TEMP/recovery-run.jsonl"
+      - name: Independently recompute both admissions and old-session rejection
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/runtime-risk-proof/phase8_dual_reconnect.py "$RUNNER_TEMP/dual-recovery" | tee "$RUNNER_TEMP/dual-recovery/replay.json"
+      - name: Preserve evidence even on failure
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/dual-recovery"
+          if test -f "$RUNNER_TEMP/recovery-run.jsonl"; then mv "$RUNNER_TEMP/recovery-run.jsonl" "$RUNNER_TEMP/dual-recovery/run.jsonl"; fi
+          cd "$RUNNER_TEMP/dual-recovery"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-dual-reconnect-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dual-recovery/
+          if-no-files-found: warn
+          retention-days: 14
