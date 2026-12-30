@@ -19,7 +19,8 @@ from websockets.sync.client import connect
 from app.archive import boundary
 from app.market import Invalid, STEPS, SYMBOL
 from closed_authority import BUDGET, ClosedAuthority
-from closed_settlement_policy import FIVE_MINUTE_SETTLE_MS, settlement_wait, verify_pair_settlement
+from closed_settlement_policy import MEASURED_SETTLE_MS, MEASURED_SETTLEMENT_PERIODS, settlement_wait, verify_pair_settlement
+from cross_period_coherence import require_nested
 from phase8_authority_soak import EvidenceReader, rolling_order
 from phase8_period_quarantine import PeriodQuarantine
 from phase8_quote_frame_recovery import (ACK, CLOCK_SKEW, FRAME_MAX, HEARTBEAT, TOPICS,
@@ -111,7 +112,8 @@ class Capture:
         w,e=wall(),mono()
         self.book=Book(w,e)
         self.out.write('start',w,e,topics=ALL_TOPICS,max_run=MAX_RUN,
-                       observations=OBSERVATIONS,close_settle_5m_ms=FIVE_MINUTE_SETTLE_MS,live_ready=False,publish=False)
+                       observations=OBSERVATIONS,close_settle_ms=MEASURED_SETTLE_MS,
+                       close_settle_periods=MEASURED_SETTLEMENT_PERIODS,live_ready=False,publish=False)
         self.thread=threading.Thread(target=self.run,daemon=True)
 
     def run(self):
@@ -154,6 +156,26 @@ class Capture:
             state=self.book.state(w,e)
             self.out.write(event,w,e,state=state,**fields)
             return w,e,state
+
+    def observe(self,authority,number,target,assessed_at,result_elapsed,epoch,deadline):
+        # Recheck under the same ledger lock used by the WS receiver, so a
+        # conflict between the result receipt and this observation is not
+        # counted as an eligible observation. This never publishes a strategy.
+        with self.lock:
+            self.check()
+            w,e=wall(),mono()
+            st=self.book.state(w,e)
+            eligible=(st['quote_witness'] and st['quote_epoch']==epoch
+                      and e<=deadline and not authority.missing(w)
+                      and boundary('1m',w)==target)
+            if eligible:
+                self.out.write('observation',w,e,number=number,target=target,
+                               assessed_at=assessed_at,decision_elapsed=result_elapsed,
+                               original_live_ready=False,publish=False,state=st)
+            else:
+                self.out.write('observation_blocked',w,e,number=number,target=target,
+                               reason='observation receipt evidence changed',state=st)
+            return eligible
 
     def check(self):
         if self.error or not self.thread.is_alive():
@@ -243,9 +265,10 @@ def run(directory):
                     q.note('observation_blocked',number=n+1,target=target,reason='quote unavailable')
                     continue
                 w,e,st=before
+                coherence=require_nested(o.records,w)
                 result=o.assess(w,e)
                 w2,e2,last=q.note('decision_result',number=n+1,target=target,assessed_at=w,
-                                   assessed_elapsed=e,result=result,deadline=deadline)
+                                   assessed_elapsed=e,result=result,coherence=coherence,deadline=deadline)
                 eligible=(last['quote_witness'] and last['quote_epoch']==st['quote_epoch']
                           and e2<=deadline and not o.missing(w2)
                           and boundary('1m',w2)==target)
@@ -255,9 +278,8 @@ def run(directory):
                 # This is independent closed research, even when all pairs and
                 # quote are current. A forming incident never authorizes or
                 # releases a live action; the original strict gate is unchanged.
-                q.note('observation',number=n+1,target=target,assessed_at=w,
-                       decision_elapsed=e2,original_live_ready=False,publish=False)
-                passed+=1
+                if q.observe(o,n+1,target,w,e2,st['quote_epoch'],deadline):
+                    passed+=1
             _,_,summary=q.note('summary',completed_observations=passed,required=OBSERVATIONS,
                               http_attempts=read.total,first_end=first_end,last_end=o.ends['1m'])
             if passed!=OBSERVATIONS:

@@ -43,12 +43,14 @@ def compare_page(period,page,one,at):
     return compare("1m",period,one,verified_rows(period,row,at))
 
 
-def windows(raw):
-    if len(raw)!=len(PLAN)*10:
+def windows(raw, plan=PLAN):
+    if plan not in (PLAN, ("1h",)):
+        raise Invalid("unsupported fixed diagnostic plan")
+    if len(raw)!=len(plan)*10:
         raise Invalid("incomplete higher-period recording")
     first_w,first_e=raw[0]["requested"],raw[0]["requestedElapsed"]
     last=None;reads=[];reports=[]
-    for n,period in enumerate(PLAN):
+    for n,period in enumerate(plan):
         group=raw[n*10:(n+1)*10];target=group[0]["end"]
         if boundary(period,target)!=target or (last and target!=boundary(period,last[2])+STEPS[period]):
             raise Invalid("missing distinct natural boundary")
@@ -99,7 +101,7 @@ def windows(raw):
                 live_ready=False,publish=False)
 
 
-def replay(path):
+def replay(path, plan=PLAN):
     raw=[]
     for line in path.open(encoding="utf-8"):
         r=json.loads(line)
@@ -109,14 +111,16 @@ def replay(path):
         if type(body.get("code")) is not int or body["code"]!=0:
             raise Invalid("higher raw business response")
         raw.append({**r,"rows":body["data"]})
-    return windows(raw)
+    return windows(raw, plan)
 
 
-def capture(directory):
+def capture(directory, plan=PLAN):
+    if plan not in (PLAN, ("1h",)):
+        raise Invalid("unsupported fixed diagnostic plan")
     with (httpx.Client(timeout=8,follow_redirects=False) as client,
           (directory/"raw-pages.jsonl").open("x",encoding="utf-8") as out):
         reader=EvidenceReader(client,out)
-        for period in PLAN:
+        for period in plan:
             now=wall();target=boundary(period,now)+STEPS[period]
             print(json.dumps(dict(event="waiting",period=period,target=target,live_ready=False,publish=False)),flush=True)
             delay=target-wall()
@@ -136,7 +140,7 @@ def capture(directory):
                 print(json.dumps(dict(period=name,probe=probe,target=target,
                                       valid=ok is not None,reason=reason,live_ready=False,publish=False),
                                  ensure_ascii=False),flush=True)
-    return replay(directory/"raw-pages.jsonl")
+    return replay(directory/"raw-pages.jsonl", plan)
 
 
 if __name__=="__main__":

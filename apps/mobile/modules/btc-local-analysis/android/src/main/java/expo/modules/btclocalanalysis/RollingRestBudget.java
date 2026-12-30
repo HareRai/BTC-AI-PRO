@@ -10,10 +10,13 @@ final class RollingRestBudget {
     private static final long BUDGET=ClosedPairPolicy.LIVE_BUDGET_MS;
     private static final long GAP=ClosedPairPolicy.REQUEST_GAP_MS;
     private static final long RESPONSE_RESERVE=24000L;
-    // Actual 5m +9/+12.5s pairs disagreed in all three observed boundaries;
-    // +22/+25.5s and +36/+39.5s independently agreed. This is only a minimum,
-    // not an assertion of finality. It does not extend the original budget.
-    static final long FIVE_MINUTE_SETTLE_MS=22000L;
+    // Actual 5m (three), 15m and 30m (one each) boundaries: early
+    // +9/+12.5s pairs disagreed; both independent later pairs agreed.
+    // Only measured periods get the 22s floor; no finality guarantee.
+    static final long MEASURED_SETTLE_MS=22000L;
+    static long settlementFloor(long step,long offset){
+        return offset==0L&&(step==300000L||step==900000L||step==1800000L)?MEASURED_SETTLE_MS:0L;
+    }
     private final ClosedPairPolicy.Clock clock;
     private final long originWall,originElapsed;
     private final ArrayDeque<Long> attempts=new ArrayDeque<>();
@@ -69,7 +72,7 @@ final class RollingRestBudget {
     }
     private static long pairWait(long wall,long step,long offset){
         long phase=wall-boundary(wall,step,offset);
-        long settle=step==300000L&&offset==0L?FIVE_MINUTE_SETTLE_MS:2000L;
+        long settle=Math.max(2000L,settlementFloor(step,offset));
         if(phase<settle)return settle-phase;
         return step-phase<=RESPONSE_RESERVE?step-phase+settle:0L;
     }

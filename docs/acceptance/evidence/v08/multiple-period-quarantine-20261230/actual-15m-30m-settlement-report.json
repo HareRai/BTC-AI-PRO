@@ -1,0 +1,191 @@
+{
+  "windows": [
+    {
+      "period": "15m",
+      "close": 1798613100000,
+      "pairs": {
+        "1m_early": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            2001,
+            5501
+          ]
+        },
+        "15m_early": {
+          "valid": false,
+          "reason": "两次 K 线数据不一致",
+          "requested_after_close_ms": [
+            9001,
+            12502
+          ]
+        },
+        "15m_middle": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            22000,
+            25500
+          ]
+        },
+        "15m_late": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            36000,
+            39500
+          ]
+        },
+        "1m_late": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            44000,
+            47500
+          ]
+        }
+      },
+      "one_minute_agrees": true,
+      "later_pairs_agree": true,
+      "cross_period": {
+        "early_first_page_diagnostic": {
+          "lower": "1m",
+          "higher": "15m",
+          "examined": 33,
+          "matched": 32,
+          "latest_open": 1798612200000,
+          "conflicts": [
+            {
+              "open": 1798612200000,
+              "fields": [
+                "close",
+                "volume"
+              ]
+            }
+          ]
+        },
+        "early_second_page_diagnostic": {
+          "lower": "1m",
+          "higher": "15m",
+          "examined": 33,
+          "matched": 33,
+          "latest_open": 1798612200000,
+          "conflicts": []
+        },
+        "middle_confirmed_pair": {
+          "lower": "1m",
+          "higher": "15m",
+          "examined": 33,
+          "matched": 33,
+          "latest_open": 1798612200000,
+          "conflicts": []
+        },
+        "late_confirmed_pair": {
+          "lower": "1m",
+          "higher": "15m",
+          "examined": 33,
+          "matched": 33,
+          "latest_open": 1798612200000,
+          "conflicts": []
+        }
+      },
+      "observed_later_stable": true
+    },
+    {
+      "period": "30m",
+      "close": 1798614000000,
+      "pairs": {
+        "1m_early": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            2001,
+            5502
+          ]
+        },
+        "30m_early": {
+          "valid": false,
+          "reason": "两次 K 线数据不一致",
+          "requested_after_close_ms": [
+            9002,
+            12502
+          ]
+        },
+        "30m_middle": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            22000,
+            25500
+          ]
+        },
+        "30m_late": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            36000,
+            39500
+          ]
+        },
+        "1m_late": {
+          "valid": true,
+          "reason": null,
+          "requested_after_close_ms": [
+            44000,
+            47501
+          ]
+        }
+      },
+      "one_minute_agrees": true,
+      "later_pairs_agree": true,
+      "cross_period": {
+        "early_first_page_diagnostic": {
+          "lower": "1m",
+          "higher": "30m",
+          "examined": 16,
+          "matched": 15,
+          "latest_open": 1798612200000,
+          "conflicts": [
+            {
+              "open": 1798612200000,
+              "fields": [
+                "close",
+                "volume"
+              ]
+            }
+          ]
+        },
+        "early_second_page_diagnostic": {
+          "lower": "1m",
+          "higher": "30m",
+          "examined": 16,
+          "matched": 16,
+          "latest_open": 1798612200000,
+          "conflicts": []
+        },
+        "middle_confirmed_pair": {
+          "lower": "1m",
+          "higher": "30m",
+          "examined": 16,
+          "matched": 16,
+          "latest_open": 1798612200000,
+          "conflicts": []
+        },
+        "late_confirmed_pair": {
+          "lower": "1m",
+          "higher": "30m",
+          "examined": 16,
+          "matched": 16,
+          "latest_open": 1798612200000,
+          "conflicts": []
+        }
+      },
+      "observed_later_stable": true
+    }
+  ],
+  "raw_pages": 20,
+  "fixed_schedule": true,
+  "all_later_stable": true,
+  "live_ready": false,
+  "publish": false
+}

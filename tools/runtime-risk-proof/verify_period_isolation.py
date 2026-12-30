@@ -9,7 +9,8 @@ import sys
 from app.archive import boundary
 from app.market import Invalid, STEPS
 from closed_authority import ClosedAuthority
-from closed_settlement_policy import FIVE_MINUTE_SETTLE_MS, verify_pair_settlement
+from closed_settlement_policy import MEASURED_SETTLE_MS, MEASURED_SETTLEMENT_PERIODS, verify_pair_settlement
+from cross_period_coherence import require_nested
 from phase8_period_isolation_online import ALL_TOPICS, Book, OBSERVATIONS, SHADOW_TOPICS
 from phase8_quote_frame_recovery import decode
 
@@ -41,7 +42,7 @@ def check(directory):
             raise Invalid('ledger sequence')
         event=row['event']
         if event=='start':
-            if book is not None or row['topics']!=list(ALL_TOPICS) or row['observations']!=OBSERVATIONS or row.get('close_settle_5m_ms')!=FIVE_MINUTE_SETTLE_MS:
+            if book is not None or row['topics']!=list(ALL_TOPICS) or row['observations']!=OBSERVATIONS or row.get('close_settle_ms')!=MEASURED_SETTLE_MS or row.get('close_settle_periods')!=list(MEASURED_SETTLEMENT_PERIODS):
                 raise Invalid('ledger start')
             book=Book(w,e);continue
         if book is None:
@@ -100,6 +101,8 @@ def check(directory):
                 raise Invalid('decision without quote witness')
             if a['deadline']!=row['deadline'] or a['target']!=row['target']:
                 raise Invalid('decision identity')
+            if require_nested(o.records,a['wall'])!=row['coherence']:
+                raise Invalid('cross-period witness replay mismatch')
             result=o.assess(a['wall'],a['elapsed'])
             if result!=row['result'] or result['publish'] or result['live_ready']:
                 raise Invalid('historical engine replay mismatch')
@@ -111,7 +114,11 @@ def check(directory):
                 valid[row['number']]=row
         elif event=='observation':
             d=valid.get(row['number'])
-            if d is None or row['target']!=d['target'] or row['decision_elapsed']!=d['elapsed'] or row['assessed_at']!=d['assessed_at']:
+            if (d is None or row['target']!=d['target'] or row['decision_elapsed']!=d['elapsed']
+                    or row['assessed_at']!=d['assessed_at'] or not row['state']['quote_witness']
+                    or row['state']['quote_epoch']!=d['state']['quote_epoch']
+                    or e>d['deadline'] or o.missing(w) or boundary('1m',w)!=d['target']
+                    or row['original_live_ready'] is not False or row['publish'] is not False):
                 raise Invalid('unsafe observation')
             if row['number']!=len(seen_obs)+1 or (seen_obs and row['target']!=seen_obs[-1]+60000):
                 raise Invalid('nonconsecutive actual observations')

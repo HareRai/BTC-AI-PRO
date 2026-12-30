@@ -1,11 +1,8 @@
 name: Phase 8 natural 15m and 30m settlement research (no admission)
+# Completed targeted study; preserve manual repeatability without starting
+# duplicate provider probes during the next distinct 1h measurement.
 on:
-  push:
-    branches: [feat/phase8-production-release]
-    paths:
-      - '.github/workflows/phase8-higher-settlement.yml'
-      - 'tools/runtime-risk-proof/phase8_higher_settlement.py'
-      - 'tools/runtime-risk-proof/check_higher_settlement.py'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

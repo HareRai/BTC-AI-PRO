@@ -64,17 +64,20 @@ public final class RollingControllerCheck {
         catch(ClosedPairPolicy.Failure f){check(f.reason==ClosedPairPolicy.Reason.CANCELLED,"visibility cancellation sends no request");}
         // Exact 5m settlement floor: 21.999 seconds is not eligible;
         // retain the original 95s budget, reserve, pace and cancellation.
+        for(long step:new long[]{300000L,900000L,1800000L})
         for(long phase:new long[]{0L,9000L,12500L,21999L,22000L,36000L}){
-            Clock settle=new Clock(298000L+phase);
+            Clock settle=new Clock(RollingRestBudget.boundary(WALL,step,0L)+step-WALL+phase);
             RollingRestBudget paced=new RollingRestBudget(settle,WALL,ELAPSED,initial());
             long target=settle.wall()-phase,deadline=settle.elapsed()+95000L;
-            long chosen=paced.before(deadline,()->true,300000L,0L,true);
-            check(chosen==target&&settle.wall()==target+Math.max(phase,22000L),"5m exact settlement floor at phase "+phase);
+            long chosen=paced.before(deadline,()->true,step,0L,true);
+            check(chosen==target&&settle.wall()==target+Math.max(phase,22000L),"measured "+step+" exact settlement floor at phase "+phase);
             long req=settle.t;settle.t+=100L;
             paced.received(entry("5m",req,100),deadline,()->true);
-            long other=paced.before(deadline,()->true,300000L,0L,false);
-            check(other==target&&settle.t-req>=3500L,"5m fresh second page, same close");
+            long other=paced.before(deadline,()->true,step,0L,false);
+            check(other==target&&settle.t-req>=3500L,"measured "+step+" fresh second page, same close");
         }
+        for(long step:new long[]{60000L,3600000L,14400000L,86400000L,604800000L})
+            check(RollingRestBudget.settlementFloor(step,0L)==0L,"unmeasured "+step+" no assumed floor");
         Clock settle=new Clock(298000L+9000L);
         RollingRestBudget paced=new RollingRestBudget(settle,WALL,ELAPSED,initial());
         try{paced.before(settle.elapsed()+35000L,()->true,300000L,0L,true);throw new AssertionError();}
