@@ -70,6 +70,21 @@ def check():
     copyout["quote"]["data"]["price"]="999"
     assert o.capture(sid)["quote"]["data"]["price"]=="100"
     results["snapshot copies"]="ready"
+    # Same-ms conflicting quotes cannot be resolved by receive order; later
+    # fresh exchange time must independently pass all original gates.
+    conflict=json.loads(trade())
+    conflict["data"][0].update(t="2",p="101")
+    assert o.feed(sid,json.dumps(conflict))
+    record("same timestamp conflict revokes quote",o,sid,False)
+    repeat=json.loads(trade())
+    repeat["data"][0].update(t="3")
+    assert o.feed(sid,json.dumps(repeat))
+    record("same timestamp cannot resolve conflict",o,sid,False)
+    clock[0]=AT+1
+    newer=json.loads(trade(AT+1))
+    newer["data"][0].update(t="4",p="102")
+    assert o.feed(sid,json.dumps(newer))
+    record("later trade restores only original strict gate",o,sid,True)
     for p in STEPS:
         o,sid=complete(skip_ack="BTC-USDT@kline_"+p)
         record("missing acknowledgement "+p,o,sid,False)

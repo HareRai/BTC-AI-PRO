@@ -23,6 +23,7 @@ quality = next(ast.get_source_segment(collector,n) for n in tree.body
                if isinstance(n,ast.FunctionDef) and n.name=="quality")
 decode = next(ast.get_source_segment(stream,n) for n in ast.parse(stream).body
               if isinstance(n,ast.FunctionDef) and n.name=="decode")
+sources["app/quote_order.py"] = (backend / "app/quote_order.py").read_text()
 sources["live_core.py"] = (
     "import gzip, io, json, math, time\n"
     "from app.archive import now, boundary, candle\n"

@@ -5,7 +5,7 @@ REST pages in the same foreground connection. This module never opens a socket
 or accepts a caller-provided readiness flag, computed quote or strategy ticket.
 Original collector parsing and readiness predicates are extracted verbatim.
 """
-from collections import Counter, deque
+from collections import Counter, OrderedDict
 from copy import deepcopy
 from types import SimpleNamespace
 import threading
@@ -14,6 +14,7 @@ import zlib
 
 import live_core as core
 from app.market import Invalid, STEPS
+from app.quote_order import TradeOrder
 from app.strategy.config import DEFAULT
 from closed_feed import confirmed_period
 
@@ -30,6 +31,7 @@ _FRAME_ERRORS = {
     "unsubscribed": "消息频道尚未确认订阅",
     "empty": "消息数据为空",
     "id": "成交编号不合法",
+    "conflicting trade ID": "同一成交编号内容冲突",
     "symbol": "K线交易品种或数据不合法",
     "regression": "同一未收盘K线成交量倒退",
     "subscription error": "逐笔成交业务响应异常",
@@ -76,7 +78,8 @@ class Observation(core.Core):
         self.state = "disconnected"
         self.db = SimpleNamespace(disputed_intervals=lambda: sorted(self.disputed))
         self.changed = threading.Event()
-        self.cache_lock = threading.Lock()
+        self.cache_lock = threading.RLock()
+        self.trade_order = TradeOrder()
         self.ws = None
         self.reset()
 
@@ -96,7 +99,7 @@ class Observation(core.Core):
         self.latest = {}
         self.records = {}
         self.disputed = set()
-        self.ids = deque(maxlen=2048)
+        self.ids = OrderedDict()
         self.stats = Counter()
         self.started = 0
         self.last_failure = None
@@ -170,7 +173,10 @@ class Observation(core.Core):
         status = self.status()
         quote = self.item("price")
         if session != self.generation or self.ws is None or not status["valid"]:
-            return {"ready": False, "reason": status["state"], "publish": False}
+            result = {"ready": False, "reason": status["state"], "publish": False}
+            if quote.get("reason") == "quote_order_ambiguity":
+                result["detail"] = "同一成交时间出现不同价格，等待更新的可信成交"
+            return result
         # Preserve the original compound gate exactly. Only expose a bounded,
         # human-readable diagnostic from the same validated inputs.
         if (set(self.records) != set(STEPS)
