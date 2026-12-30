@@ -20,3 +20,6 @@ for fn,source in json.loads(pathlib.Path(sys.argv[1]).read_text()).items():
 PY
 PYTHONPATH="$tmp/pure:tools/runtime-risk-proof" python tools/runtime-risk-proof/check_two_phase.py "$tmp/cases/cases.json"
 PYTHONPATH="$tmp/pure:tools/runtime-risk-proof" python tools/runtime-risk-proof/check_continuous_observation.py --strategy
+
+# Exercise dual acquisition ordering and fail-closed behavior before a real soak.
+PYTHONPATH="$tmp/pure:tools/runtime-risk-proof" python tools/runtime-risk-proof/check_dual_observation.py

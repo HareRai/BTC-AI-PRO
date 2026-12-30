@@ -1,6 +1,7 @@
 """Synthetic regression of the separate dual protocol; never online evidence."""
 from copy import deepcopy
 import json
+from types import SimpleNamespace
 
 import live_core as core
 from app.market import STEPS, SYMBOL
@@ -49,7 +50,33 @@ def step(s, at, frames=None, rest=None, mode=MODE):
     return r
 
 
+def check_rollover_priority():
+    # Synthetic acquisition-order contract at the actual failed UTC
+    # six-period boundary; no generated quote/market readiness.
+    from datetime import datetime, timezone
+    from app.archive import boundary
+    at = int(datetime(2026, 12, 30, 12, tzinfo=timezone.utc).timestamp() * 1000)
+    latest = {k: boundary(k, at - 1) for k in STEPS}
+    for dual in (False, True):
+        s = ContinuousObservation(dual=dual)
+        s.observation = SimpleNamespace(latest=dict(latest), generation=1)
+        s.risk = SimpleNamespace(observed={})
+        due = s.refresh_needs(at)
+        assert set(due) == {"period:" + k for k in ("1m", "5m", "15m", "30m", "1h", "4h")} | {
+            "risk:contracts", "risk:premiumIndex", "risk:fundingRate"}
+        if dual:
+            assert due[:6] == ["period:" + k for k in ("1m", "4h", "1h", "30m", "15m", "5m")]
+            assert due[6:] == ["risk:contracts", "risk:premiumIndex", "risk:fundingRate"]
+        else:
+            assert due[0] == "period:4h" and due[-1] == "period:1m"
+        # Already verified minute is not re-read just for priority.
+        s.observation.latest["1m"] = boundary("1m", at)
+        assert "period:1m" not in s.refresh_needs(at)
+    print("PASS dual six-period rollover priority; original gate order retained")
+
+
 def run():
+    check_rollover_priority()
     p, rows = packet()
     assert check_live_prefix(p)["prefix_ok"]
     wrong=deepcopy(p)

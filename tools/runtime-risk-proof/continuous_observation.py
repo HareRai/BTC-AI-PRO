@@ -15,7 +15,7 @@ from app.archive import boundary, equal
 from app.market import STEPS
 from live_replay import MAX_BYTES, MAX_FRAME, MAX_FRAMES, check_live_recording
 from risk_inputs import FIELDS, RiskInputs
-from closed_settlement_policy import verify_pair_settlement
+from closed_settlement_policy import MEASURED_SETTLEMENT_PERIODS, verify_pair_settlement
 
 GAP = 3500
 READ_BUDGET = 95000
@@ -253,6 +253,21 @@ class ContinuousObservation:
                 due.append("risk:" + name)
         if o.latest.get("1m") != boundary("1m", at):
             due.append("period:1m")
+        if self.dual:
+            # The actual 2026-12-30 12:00 UTC six-period rollover missed
+            # the 1m pair: larger windows consumed its acquisition window.
+            # Read the short-deadline minute first, then unmeasured long
+            # periods while measured periods settle. Stable order within
+            # each group. This changes acquisition order ONLY, not readiness,
+            # expiry, budget, settlement floor, or pair verification.
+            def priority(need):
+                if need == "period:1m":
+                    return 0
+                if need.startswith("risk:"):
+                    return 3
+                return 2 if need.split(":", 1)[1] in MEASURED_SETTLEMENT_PERIODS else 1
+
+            due.sort(key=priority)
         return due
 
     def step(self, packet, observed_wall):
