@@ -9,7 +9,8 @@ import java.util.Map;
  * No accepted/ready value, no interpolation, no retry, no use in strategy calculation.
  */
 public final class FormingVolumeStop {
-    private static long step(String period){
+    static long step(String period){
+        if(period==null)return 0L;
         switch(period){
             case "1m":return 60000L;case "5m":return 300000L;
             case "15m":return 900000L;case "30m":return 1800000L;
@@ -34,6 +35,8 @@ public final class FormingVolumeStop {
             this.period=period;this.previous=previous;this.current=current;
         }
         public long affectedMinuteOpen(){return "1m".equals(period)?current.open:0L;}
+        public String affectedPeriod(){return period;}
+        public long affectedOpen(){return current.open;}
         public long receivedWall(){return current.received;}
         public String receipt(){
             return "BTC-USDT/"+period+" 开盘T="+current.open

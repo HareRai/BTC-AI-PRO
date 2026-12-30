@@ -360,7 +360,7 @@ function startRollingPane(id,profile){
           if(!proof||Object.keys(proof).length!==2||!Array.isArray(proof.confirmed)||!Array.isArray(proof.outside)){failRollingPane(r);return;}
           const values=[...proof.confirmed,...proof.outside];
           if(values.length!==p.recovery.length||new Set(values).size!==values.length||
-             !values.every(n=>Number.isSafeInteger(n)&&p.recovery.includes(n))){failRollingPane(r);return;}
+             !values.every(n=>typeof n==="string"&&p.recovery.includes(n))){failRollingPane(r);return;}
           safe.volume_recovery={confirmed:proof.confirmed.slice(),outside:proof.outside.slice()};
         }else if(Object.hasOwn(v,"volume_recovery")){failRollingPane(r);return;}
         if(p.mode==="rolling_step"){
@@ -421,8 +421,8 @@ window.finishRollingInput=(id,serial)=>{
     if(initial&&activeFeed?.id!==id)throw Error();
     if(Object.hasOwn(packet,"volumeRecovery")){
       if(!initial||!Array.isArray(packet.volumeRecovery)||packet.volumeRecovery.length<1||packet.volumeRecovery.length>16||
-         !packet.volumeRecovery.every(x=>x&&Object.keys(x).length===2&&Number.isSafeInteger(x.open)&&Number.isSafeInteger(x.priorReceipt)))throw Error();
-      p.recovery=packet.volumeRecovery.map(x=>x.open);
+         !packet.volumeRecovery.every(x=>x&&Object.keys(x).length===3&&["1m","5m","15m","30m","1h","4h","1d","1w"].includes(x.period)&&Number.isSafeInteger(x.open)&&Number.isSafeInteger(x.priorReceipt)))throw Error();
+      p.recovery=packet.volumeRecovery.map(x=>x.period+":"+x.open);
       if(new Set(p.recovery).size!==p.recovery.length)throw Error();
     }
     p.chunks=[];p.sent=true;

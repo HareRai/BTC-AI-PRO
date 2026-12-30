@@ -1,0 +1,32 @@
+✔ local candidate mounts only while open and foreground, without a second live ticker (5.149638ms)
+✔ native observer uses bounded public reader and has no publication or JavaScript bridge (3.782645ms)
+✔ local two-stage candidate is a single-use private rollback payload, never DOM strategy (7.643728ms)
+✔ native storage self-test uses a pinned synthetic fixture and isolated DB only (7.067911ms)
+✔ native report header is bound to the terminal live run, not generic closed-feed success (2.805273ms)
+✔ one-shot recovery is foreground-only and restarts the complete evidence flow (4.43047ms)
+✔ new diagnostic run clears old WebView evidence and rejects delayed old callbacks (4.645439ms)
+✔ volume failure receipt comes from bounded native fields, survives one-shot UI, never reaches the strategy bridge (2.730721ms)
+✔ quote hint and immutable evidence snapshot use the same socket record lock (0.858577ms)
+✔ 1m automatic recovery has a separate historical-only lane and original strategy remains blocked (3.630699ms)
+✔ history renderer cannot turn partial recovery or tampered output into live readiness (106.77484ms)
+✔ historical recovery waits for actual wall receipts without changing live sampler pacing (5.384358ms)
+✔ only independent historical 1m uses safe window, original live gate stays strict (11.144475ms)
+✔ future timestamp diagnosis is a separate bounded display-only activity with original snapshot continuity (6.049217ms)
+✔ REST clock ledger records both real clocks, displays only same-capture evidence and never alters the original gate (7.978757ms)
+✔ complete time bracket is opt-in, bound to real socket generation and read-only (3.842324ms)
+✔ frozen bracket capture reaches strict replay before independent post sampling; historical receipt survives delay (13.830519ms)
+✔ strictly denied prefix can finish only a separate bounded clock diagnostic (1.518798ms)
+✔ explicit reference mode preserves original admission and separate bounded historical receipt (1.625207ms)
+✔ explicit independent history entry is REST-only and fails closed without affecting realtime (1.796401ms)
+✔ rolling automatic recovery is foreground-only, bounded and starts from new public evidence (0.955541ms)
+✔ rolling positive candidate can only rehearse a private transaction on current native evidence (2.779554ms)
+✔ known eight-period rollback requires persisted incident coordinates and strict fresh-session proof (0.957174ms)
+✔ rolling incomplete analysis cannot masquerade as a completed decision (0.463679ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 436.699842

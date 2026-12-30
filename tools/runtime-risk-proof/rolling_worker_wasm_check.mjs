@@ -127,13 +127,13 @@ assert.equal(positive.messages.at(-1).decision_completed,false);
 // Actual Python/WASM volume fence proof is sent only with exact native serial.
 const recovery=worker();now=fixture.packet.wall;
 const affected=Math.floor(fixture.packet.startWall/60000)*60000-360000;
-const recoveryPacket={...fixture.packet,volumeRecovery:[{open:affected,priorReceipt:affected+1000}]};
+const recoveryPacket={...fixture.packet,volumeRecovery:[{period:"1m",open:affected,priorReceipt:affected+1000}]};
 await recovery.send({id:506,serial:1,mode:"rolling_start",packet:recoveryPacket,periods:fixture.periods,profile:fixture.profile});
-assert.deepEqual(recovery.messages.at(-1),{id:506,serial:1,stage:"rolling-started",accepted:true,next_frame:fixture.packet.frames.length,ready:false,publish:false,volume_recovery:{confirmed:[affected],outside:[]}});
+assert.deepEqual(recovery.messages.at(-1),{id:506,serial:1,stage:"rolling-started",accepted:true,next_frame:fixture.packet.frames.length,ready:false,publish:false,volume_recovery:{confirmed:["1m:"+affected],outside:[]}});
 await recovery.send({id:506,mode:"rolling_close"});
 const early=worker();
 const tooRecent=Math.floor(fixture.packet.startWall/60000)*60000-60000;
-await early.send({id:507,serial:1,mode:"rolling_start",packet:{...fixture.packet,volumeRecovery:[{open:tooRecent,priorReceipt:tooRecent+1000}]},periods:fixture.periods,profile:fixture.profile});
+await early.send({id:507,serial:1,mode:"rolling_start",packet:{...fixture.packet,volumeRecovery:[{period:"1m",open:tooRecent,priorReceipt:tooRecent+1000}]},periods:fixture.periods,profile:fixture.profile});
 assert.equal(early.closed(),true);
 assert.equal(early.messages.at(-1).stage,"failed");
 assert.equal(early.messages.at(-1).publish,false);

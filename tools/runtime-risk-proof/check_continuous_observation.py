@@ -143,15 +143,15 @@ def check(check_strategy=False):
     opening = boundary("1m", BASE) - 360000
     prior = opening + 12000
     for label, incidents, expected in [
-        ("affected 1m independently closed in new session", [{"open": opening, "priorReceipt": prior}], True),
+        ("affected 1m independently closed in new session", [{"period": "1m", "open": opening, "priorReceipt": prior}], True),
         ("old affected 1m strictly outside complete working window",
-         [{"open": opening-300*60000, "priorReceipt": prior-300*60000}], True),
-        ("two known incidents require both coordinates", [{"open": opening, "priorReceipt": prior},
-         {"open": opening-60000, "priorReceipt": prior-60000}], True),
-        ("duplicate incident", [{"open": opening, "priorReceipt": prior}]*2, False),
-        ("cooldown not elapsed", [{"open": opening+120000, "priorReceipt": prior+120000}], False),
-        ("future/unaligned affected open", [{"open": opening+1, "priorReceipt": prior}], False),
-        ("malformed incident with rejected market data", [{"open": opening, "priorReceipt": prior, "volume": "9"}], False),
+         [{"period": "1m", "open": opening-300*60000, "priorReceipt": prior-300*60000}], True),
+        ("two known incidents require both coordinates", [{"period": "1m", "open": opening, "priorReceipt": prior},
+         {"period": "1m", "open": opening-60000, "priorReceipt": prior-60000}], True),
+        ("duplicate incident", [{"period": "1m", "open": opening, "priorReceipt": prior}]*2, False),
+        ("cooldown not elapsed", [{"period": "1m", "open": opening+120000, "priorReceipt": prior+120000}], False),
+        ("future/unaligned affected open", [{"period": "1m", "open": opening+1, "priorReceipt": prior}], False),
+        ("malformed incident with rejected market data", [{"period": "1m", "open": opening, "priorReceipt": prior, "volume": "9"}], False),
         ("empty explicit incident list", [], False),
     ]:
         s = ContinuousObservation()
@@ -161,13 +161,13 @@ def check(check_strategy=False):
         assert (s.observation is not None) is expected
         if expected:
             proof = out["volume_recovery"]
-            assert set(proof["confirmed"] + proof["outside"]) == {v["open"] for v in incidents}
-            assert all(v < opening for v in proof["outside"])
+            assert set(proof["confirmed"] + proof["outside"]) == {f'{v["period"]}:{v["open"]}' for v in incidents}
+            assert all(int(v.split(":")[1]) < opening for v in proof["outside"])
         else:
             assert "volume_recovery" not in out
     s = ContinuousObservation()
     p, pages = initial()
-    p["volumeRecovery"] = [{"open": opening, "priorReceipt": prior}]
+    p["volumeRecovery"] = [{"period": "1m", "open": opening, "priorReceipt": prior}]
     for row in pages["1m"][1]["rows"]:
         if row["time"] == opening:
             row["volume"] = "11"
@@ -180,10 +180,44 @@ def check(check_strategy=False):
     records = copy.deepcopy(s.observation.records)
     records["1m"] = [r for r in records["1m"] if json.loads(r[1])["time"] != opening]
     try:
-        verify_volume_recovery([{"open": opening, "priorReceipt": prior}], BASE, records)
+        verify_volume_recovery([{"period": "1m", "open": opening, "priorReceipt": prior}], BASE, records)
         raise AssertionError("missing affected coordinate")
     except ValueError:
         results.append(dict(case="missing affected coordinate in working history rejected", ready=False, reason="volume recovery"))
+    # Exact coordinates for all eight periods, including coincident openings.
+    s = ContinuousObservation()
+    p, pages = initial()
+    incidents = []
+    for period, step_ms in STEPS.items():
+        op = boundary(period, BASE) - 6 * step_ms
+        incidents.append({"period": period, "open": op, "priorReceipt": op + 1000})
+    p["volumeRecovery"] = incidents
+    proof = record("all eight affected periods independently confirmed", s.start(p, pages, SETTINGS), False)["volume_recovery"]
+    assert set(proof["confirmed"]) == {f'{row["period"]}:{row["open"]}' for row in incidents}
+    assert not proof["outside"]
+    # Same opening in 1m and 30m must not alias, even after cooldown.
+    op = boundary("30m", BASE) - STEPS["30m"]
+    both = [{"period": q, "open": op, "priorReceipt": op + 1000} for q in ("1m", "30m")]
+    proof = verify_volume_recovery(both, BASE, s.observation.records)
+    assert set(proof["confirmed"]) == {f"1m:{op}", f"30m:{op}"}
+    for incident, at, label in [
+        ({"period": "30m", "open": op, "priorReceipt": op + 1000}, op + 600000, "30m still forming after quiet time"),
+        ({"period": "1w", "open": boundary("1w", BASE), "priorReceipt": boundary("1w", BASE)+1000},
+         boundary("1w", BASE)+300001, "weekly still forming after quiet time"),
+        ({"period": "2m", "open": op, "priorReceipt": op + 1000}, BASE, "non-contract period"),
+    ]:
+        try:
+            verify_volume_recovery([incident], at, s.observation.records)
+            raise AssertionError(label)
+        except ValueError:
+            results.append(dict(case=label, ready=False, reason="volume recovery"))
+    missing = copy.deepcopy(s.observation.records)
+    missing["30m"] = [r for r in missing["30m"] if json.loads(r[1])["time"] != op]
+    try:
+        verify_volume_recovery(both, BASE, missing)
+        raise AssertionError("1m evidence cannot replace missing 30m row")
+    except ValueError:
+        results.append(dict(case="missing 30m despite 1m coordinate rejected", ready=False, reason="volume recovery"))
     s = make()
     step(s, "same session after first receipt", 90000, True)
     step(s, "continuous beyond original bounded capture", 110000, True)

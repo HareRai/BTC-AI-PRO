@@ -131,24 +131,32 @@ test("missing initial profile cannot start",()=>{
 });
 test("volume-recovery receipt accounts for exact one-use incident coordinate",()=>{
   const h=setup(),worker=h.start();
-  const open=1766649240000, packet={wall:1766649602000,frames:[],volumeRecovery:[{open,priorReceipt:open+1000}]};
+  const open=1766649240000, packet={wall:1766649602000,frames:[],volumeRecovery:[{period:"1m",open,priorReceipt:open+1000}]};
   h.send(17,1,"rolling_start",packet);
   assert.deepEqual(worker.messages.at(-1).packet.volumeRecovery,packet.volumeRecovery);
   worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,
-    volume_recovery:{confirmed:[open],outside:[]}});
-  assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)).volume_recovery,{confirmed:[open],outside:[]});
+    volume_recovery:{confirmed:["1m:"+open],outside:[]}});
+  assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)).volume_recovery,{confirmed:["1m:"+open],outside:[]});
   assert.equal(h.w.takeRollingReceipt(17,1),null);
 });
 test("absent, wrong, duplicate, or unauthorized volume proof terminates",()=>{
   const open=1766649240000;
-  for(const proof of [undefined,{confirmed:[open+60000],outside:[]},{confirmed:[open],outside:[open]}]){
+  for(const proof of [undefined,{confirmed:["30m:"+open],outside:[]},{confirmed:["1m:"+(open+60000)],outside:[]},{confirmed:["1m:"+open],outside:["1m:"+open]}]){
     const h=setup(),worker=h.start();
-    h.send(17,1,"rolling_start",{wall:1766649602000,frames:[],volumeRecovery:[{open,priorReceipt:open+1000}]});
+    h.send(17,1,"rolling_start",{wall:1766649602000,frames:[],volumeRecovery:[{period:"1m",open,priorReceipt:open+1000}]});
     worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,volume_recovery:proof});
     assert.equal(worker.terminated,true);
   }
   const h=setup(),worker=h.start();h.send(17,1,"rolling_start");
-  worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,volume_recovery:{confirmed:[open],outside:[]}});
+  worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,volume_recovery:{confirmed:["1m:"+open],outside:[]}});
   assert.equal(worker.terminated,true);
+});
+test("same timestamp in two periods requires both exact proof keys",()=>{
+  const h=setup(),worker=h.start(),open=1766647800000;
+  h.send(17,1,"rolling_start",{wall:1766649602000,frames:[],volumeRecovery:[
+    {period:"1m",open,priorReceipt:open+1000},{period:"30m",open,priorReceipt:open+1000}]});
+  worker.emit({id:17,serial:1,stage:"rolling-started",ready:false,publish:false,accepted:true,next_frame:0,
+    volume_recovery:{confirmed:["30m:"+open,"1m:"+open],outside:[]}});
+  assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)).volume_recovery,{confirmed:["30m:"+open,"1m:"+open],outside:[]});
 });
 console.log("rolling pane checks: "+passed);

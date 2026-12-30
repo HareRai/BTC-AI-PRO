@@ -24,6 +24,8 @@ public final class FormingVolumeStopCheck {
             check(g.failure()!=null&&g.failure().contains(p)&&g.failure().contains("668"),p+" regression");checks++;
             String first=g.failure();
             FormingVolumeStop.Regression evidence=g.regression();
+            check(evidence.affectedPeriod().equals(p)&&evidence.affectedOpen()==b&&evidence.receivedWall()==t,p+" exact affected coordinate");checks++;
+            check(evidence.affectedMinuteOpen()==("1m".equals(p)?b:0L),p+" legacy one-minute diagnostic remains scoped");checks++;
             String receipt=evidence.receipt();
             check(receipt.equals("BTC-USDT/"+p+" 开盘T="+b
                 +"\n前帧 #667 接收ms="+t+" v=10.0001"

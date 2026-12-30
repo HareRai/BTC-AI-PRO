@@ -67,11 +67,11 @@ async function rolling(id,mode,packet,periods,profile,serial){
     }
     let volume_recovery;
     if(start&&Object.hasOwn(packet,"volumeRecovery")){
-      const proof=result.volume_recovery, openings=packet.volumeRecovery.map(x=>x.open);
+      const proof=result.volume_recovery, openings=packet.volumeRecovery.map(x=>x.period+":"+x.open);
       if(!serialMode||!proof||Object.keys(proof).length!==2||!Array.isArray(proof.confirmed)||!Array.isArray(proof.outside))throw Error();
       const values=[...proof.confirmed,...proof.outside];
       if(values.length!==openings.length||new Set(values).size!==values.length||
-         !values.every(n=>Number.isSafeInteger(n)&&openings.includes(n)))throw Error();
+         !values.every(n=>typeof n==="string"&&openings.includes(n)))throw Error();
       volume_recovery={confirmed:proof.confirmed,outside:proof.outside};
     }else if(Object.hasOwn(result,"volume_recovery"))throw Error();
     self.postMessage({id,...serialReceipt,stage:start?"rolling-started":"rolling-batch",accepted:true,

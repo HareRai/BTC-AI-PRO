@@ -607,23 +607,23 @@ test("rolling positive candidate can only rehearse a private transaction on curr
 });
 
 
-test("known 1m rollback requires persisted incident coordinates and strict fresh-session proof",()=>{
+test("known eight-period rollback requires persisted incident coordinates and strict fresh-session proof",()=>{
   const base="../modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/";
   const pane=read(base+"ClosedAnalysisPane.java"),socket=read(base+"PublicObservationSocket.java"),
     fence=read(base+"RollingVolumeFence.java"),worker=read("../../../tools/runtime-risk-proof/risk-worker.js"),
     py=read("../../../tools/runtime-risk-proof/continuous_observation.py");
   assert.match(socket,/close\(\);\s*if\(volumeStopListener!=null\)volumeStopListener.accept\(formingVolumeStop.regression\(\)\)/);
   assert.match(pane,/observer.setVolumeStopListener\(regression->rememberVolumeIncident\(getContext\(\),regression\)\)/);
-  assert.match(pane,/volumeFence.add\(regression.affectedMinuteOpen\(\),regression.receivedWall\(\)\);[\s\S]*?volumeQuietUntil=SystemClock.elapsedRealtime\(\)\+RollingVolumeFence.QUIET_MS;\s*persistVolumeFence/);
-  assert.match(pane,/SystemClock.elapsedRealtime\(\)>=volumeQuietUntil&&volumeFence.ready\(wall\)/);
+  assert.match(pane,/volumeFence.add\(regression.affectedPeriod\(\),regression.affectedOpen\(\),regression.receivedWall\(\)\);[\s\S]*?volumeQuietUntil=SystemClock.elapsedRealtime\(\)\+RollingVolumeFence.QUIET_MS;\s*persistVolumeFence/);
+  assert.match(pane,/volumeWait\(wall,SystemClock.elapsedRealtime\(\)\)==0L/);
   assert.match(pane,/if\(rollingMode&&!volumeReady\(clock.wall\(\)\)\)/);
   assert.match(pane,/packet.put\("volumeRecovery",coordinates\)/);
   assert.match(pane,/observer.continueAfterVerifiedInitial\(snapshot,start\+ClosedPairPolicy.LIVE_BUDGET_MS\)/);
   assert.match(pane,/!observer.readyForReads\(\)\|\|!completeVolumeRecovery\(getContext\(\),incidents,first\)/);
   assert.match(pane,/volumeFence.clear\(incidents,recoveryCoordinates\(proof.getJSONArray\("confirmed"\)\)/);
-  assert.match(pane,/rollingCause=RollingReconnectPolicy.Cause.VOLUME_1M/);
+  assert.match(pane,/rollingCause=RollingReconnectPolicy.Cause.VOLUME/);
   assert.match(fence,/incidents.get\(i\)!=supplied.get\(i\)/);
-  assert.match(fence,/startWall-i.received<QUIET_MS/);
+  assert.match(fence,/Math.max\(open\+step,received\+QUIET_MS\)/);
   assert.match(worker,/if\(start&&Object.hasOwn\(packet,"volumeRecovery"\)\)/);
   assert.match(py,/recovery = verify_volume_recovery\(/);
   assert.match(py,/found\["closed"\] is not True/);
