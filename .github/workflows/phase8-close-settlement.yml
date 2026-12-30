@@ -1,0 +1,60 @@
+name: Phase 8 fixed-offset 5m REST settlement research (no admission)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-close-settlement.yml'
+      - 'tools/runtime-risk-proof/phase8_closed_settlement.py'
+      - 'tools/runtime-risk-proof/check_closed_settlement.py'
+permissions:
+  contents: read
+concurrency:
+  group: phase8-close-settlement
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 19
+    env:
+      PYTHONPATH: backend:tools/android-runtime-lab/assets:tools/runtime-risk-proof
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - run: python tools/runtime-risk-proof/check_closed_settlement.py
+      - name: Fixed probes across three real 5m closes (no admission)
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          export SETTLEMENT_EVIDENCE="$RUNNER_TEMP/close-settlement"
+          test ! -e "$SETTLEMENT_EVIDENCE"
+          python -u tools/runtime-risk-proof/phase8_closed_settlement.py | tee "$RUNNER_TEMP/close-settlement-run.log"
+      - name: Independent raw REST replay
+        run: |
+          set -euo pipefail
+          python tools/runtime-risk-proof/phase8_closed_settlement.py --replay "$RUNNER_TEMP/close-settlement/raw-pages.jsonl" > "$RUNNER_TEMP/close-settlement/replay.json"
+          cmp "$RUNNER_TEMP/close-settlement/report.json" "$RUNNER_TEMP/close-settlement/replay.json"
+      - name: Retain exact evidence even if blocked
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/close-settlement"
+          if test -f "$RUNNER_TEMP/close-settlement-run.log"; then
+            mv "$RUNNER_TEMP/close-settlement-run.log" "$RUNNER_TEMP/close-settlement/run.log"
+          fi
+          cd "$RUNNER_TEMP/close-settlement"
+          if compgen -G '*.jsonl' > /dev/null; then sha256sum *.jsonl > SHA256SUMS; fi
+          if compgen -G '*.json' > /dev/null; then sha256sum *.json >> SHA256SUMS; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-close-settlement-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/close-settlement/
+          if-no-files-found: warn
+          retention-days: 14
