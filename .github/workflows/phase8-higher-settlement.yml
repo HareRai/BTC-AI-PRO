@@ -1,0 +1,62 @@
+name: Phase 8 natural 15m and 30m settlement research (no admission)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-higher-settlement.yml'
+      - 'tools/runtime-risk-proof/phase8_higher_settlement.py'
+      - 'tools/runtime-risk-proof/check_higher_settlement.py'
+permissions:
+  contents: read
+concurrency:
+  group: phase8-higher-settlement
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    env:
+      PYTHONPATH: backend:tools/android-runtime-lab/assets:tools/runtime-risk-proof
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - run: |
+          python tools/runtime-risk-proof/check_cross_period_coherence.py
+          python tools/runtime-risk-proof/check_higher_settlement.py
+      - name: Actual distinct 15m and 30m boundaries; original budget per window
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          export HIGHER_SETTLEMENT_EVIDENCE="$RUNNER_TEMP/higher-settlement"
+          test ! -e "$HIGHER_SETTLEMENT_EVIDENCE"
+          python -u tools/runtime-risk-proof/phase8_higher_settlement.py | tee "$RUNNER_TEMP/higher-settlement-run.log"
+      - name: Independently replay original raw bodies and timing
+        run: |
+          set -euo pipefail
+          python tools/runtime-risk-proof/phase8_higher_settlement.py --replay "$RUNNER_TEMP/higher-settlement/raw-pages.jsonl" > "$RUNNER_TEMP/higher-settlement/replay.json"
+          cmp "$RUNNER_TEMP/higher-settlement/report.json" "$RUNNER_TEMP/higher-settlement/replay.json"
+      - name: Retain exact evidence even on failure
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/higher-settlement"
+          if test -f "$RUNNER_TEMP/higher-settlement-run.log"; then
+            mv "$RUNNER_TEMP/higher-settlement-run.log" "$RUNNER_TEMP/higher-settlement/run.log"
+          fi
+          cd "$RUNNER_TEMP/higher-settlement"
+          if compgen -G '*.jsonl' > /dev/null; then sha256sum *.jsonl > SHA256SUMS; fi
+          if compgen -G '*.json' > /dev/null; then sha256sum *.json >> SHA256SUMS; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-higher-settlement-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/higher-settlement/
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,209 @@
+{
+  "actual": true,
+  "run": 52694633072,
+  "artifact": 18217442457,
+  "sha256": "d7387d4b7910b1b0e56178da9d901ebf47ef62441ed1c9db2947e89fd8413ce0",
+  "elapsed_ms": 201977,
+  "ledger_records": 6462,
+  "raw_pages": 22,
+  "observation_count": 2,
+  "rollbacks": {},
+  "pair_sequences": [
+    21,
+    22
+  ],
+  "requested_after_close_ms": [
+    9003,
+    12503
+  ],
+  "reason": "两次 K 线数据不一致",
+  "closed_differences": [
+    {
+      "open": 1798610400000,
+      "before": {
+        "open": "48656.9",
+        "close": "48730.8",
+        "high": "48853.3",
+        "low": "48647.2",
+        "volume": "409.7371",
+        "time": 1798610400000
+      },
+      "after": {
+        "open": "48656.9",
+        "close": "48737.2",
+        "high": "48853.3",
+        "low": "48647.2",
+        "volume": "409.8483",
+        "time": 1798610400000
+      }
+    }
+  ],
+  "first_single_page_diagnostic": {
+    "lower": "1m",
+    "higher": "30m",
+    "examined": 16,
+    "matched": 15,
+    "latest_open": 1798610400000,
+    "conflicts": [
+      {
+        "open": 1798610400000,
+        "fields": [
+          "close",
+          "volume"
+        ]
+      }
+    ]
+  },
+  "second_single_page_diagnostic": {
+    "lower": "1m",
+    "higher": "30m",
+    "examined": 16,
+    "matched": 16,
+    "latest_open": 1798610400000,
+    "conflicts": []
+  },
+  "actual_confirmed_windows": {
+    "observations": [
+      {
+        "at": 1798612085762,
+        "through_page": 16,
+        "adjacent": [
+          {
+            "lower": "1m",
+            "higher": "5m",
+            "examined": 99,
+            "matched": 99,
+            "latest_open": 1798611600000,
+            "conflicts": []
+          },
+          {
+            "lower": "5m",
+            "higher": "15m",
+            "examined": 165,
+            "matched": 165,
+            "latest_open": 1798610400000,
+            "conflicts": []
+          },
+          {
+            "lower": "15m",
+            "higher": "30m",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798608600000,
+            "conflicts": []
+          },
+          {
+            "lower": "30m",
+            "higher": "1h",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798606800000,
+            "conflicts": []
+          },
+          {
+            "lower": "1h",
+            "higher": "4h",
+            "examined": 124,
+            "matched": 124,
+            "latest_open": 1798588800000,
+            "conflicts": []
+          },
+          {
+            "lower": "4h",
+            "higher": "1d",
+            "examined": 83,
+            "matched": 83,
+            "latest_open": 1798502400000,
+            "conflicts": []
+          },
+          {
+            "lower": "1d",
+            "higher": "1w",
+            "examined": 71,
+            "matched": 71,
+            "latest_open": 1797811200000,
+            "conflicts": []
+          }
+        ],
+        "examined": 1040,
+        "matched": 1040
+      },
+      {
+        "at": 1798612145771,
+        "through_page": 18,
+        "adjacent": [
+          {
+            "lower": "1m",
+            "higher": "5m",
+            "examined": 99,
+            "matched": 99,
+            "latest_open": 1798611600000,
+            "conflicts": []
+          },
+          {
+            "lower": "5m",
+            "higher": "15m",
+            "examined": 165,
+            "matched": 165,
+            "latest_open": 1798610400000,
+            "conflicts": []
+          },
+          {
+            "lower": "15m",
+            "higher": "30m",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798608600000,
+            "conflicts": []
+          },
+          {
+            "lower": "30m",
+            "higher": "1h",
+            "examined": 249,
+            "matched": 249,
+            "latest_open": 1798606800000,
+            "conflicts": []
+          },
+          {
+            "lower": "1h",
+            "higher": "4h",
+            "examined": 124,
+            "matched": 124,
+            "latest_open": 1798588800000,
+            "conflicts": []
+          },
+          {
+            "lower": "4h",
+            "higher": "1d",
+            "examined": 83,
+            "matched": 83,
+            "latest_open": 1798502400000,
+            "conflicts": []
+          },
+          {
+            "lower": "1d",
+            "higher": "1w",
+            "examined": 71,
+            "matched": 71,
+            "latest_open": 1797811200000,
+            "conflicts": []
+          }
+        ],
+        "examined": 1040,
+        "matched": 1040
+      }
+    ],
+    "strict_pair_denials": [
+      {
+        "sequences": [
+          21,
+          22
+        ],
+        "period": "30m",
+        "reason": "两次 K 线数据不一致"
+      }
+    ]
+  },
+  "live_ready": false,
+  "publish": false
+}

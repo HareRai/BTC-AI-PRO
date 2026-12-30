@@ -54,9 +54,13 @@ def verified_rows(period, records, at):
 
 
 def compare(lower, higher, a, b):
-    if (lower, higher) not in ADJACENT:
-        raise Invalid("cross-period adjacency")
+    if lower not in STEPS or higher not in STEPS:
+        raise Invalid("cross-period identity")
     base, wide = STEPS[lower], STEPS[higher]
+    if wide<=base or wide%base or wide//base>60:
+        raise Invalid("cross-period exact nesting")
+    # Full eight-window verification still uses only ADJACENT. A direct
+    # 1m aggregate for 15m/30m/1h is additionally allowed in diagnostics.
     conflicts, examined = [], []
     for t, target in b.items():
         pieces = [a.get(i) for i in range(t, t+wide, base)]
