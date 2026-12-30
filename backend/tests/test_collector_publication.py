@@ -119,7 +119,7 @@ def test_trade_batch_and_conflicting_duplicate_are_fail_closed(monkeypatch):
     import time
 
     from app.collector import TOPIC
-    from app.market import Invalid, SYMBOL
+    from app.market import SYMBOL, Invalid
 
     c = Collector(MagicMock())
     stamp = int(time.time() * 1000)

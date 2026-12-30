@@ -579,7 +579,9 @@ class Collector:
         with self.cache_lock:
             x = self.cache.get(name)
             if not x:
-                return dict(data=None, state="unavailable", reason=self.error.get(name, "等待首次采集"))
+                return dict(
+                    data=None, state="unavailable", reason=self.error.get(name, "等待首次采集")
+                )
             state = "stale" if x["cached"] else quality(now() - x["time"], TTL[name])
             reason = self.error.get(name)
             if name == "price" and self.trade_order.ambiguous:
