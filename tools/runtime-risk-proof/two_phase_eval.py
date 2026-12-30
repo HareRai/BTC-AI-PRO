@@ -125,3 +125,35 @@ class TwoPhase:
                 return withheld("二次风险复核无效")
         result=check_live_recording(packet,periods,inspection=inspect)
         return result.get("inspection",withheld("第二次行情准入未通过"))
+
+
+def analysis_snapshot(prior, receipt, at):
+    """Bounded, read-only explanation of an already completed second decision.
+
+    Does not calculate or modify a strategy/order. Never contains prices,
+    quantities, profile, ticket, or private rollback evidence. The original
+    worker result and admission policy are untouched.
+    """
+    from app.market import STEPS
+    from app.strategy.config import NAMES
+    if (type(receipt.get("independent_candidate")) is not bool or
+            receipt.get("publish") is not False or prior is None):
+        return None
+    a = prior["analysis"]
+    if admit(a, at, DEFAULT, quality_only=True) or not 0 <= at-a["as_of"] <= 8000:
+        return None
+    gate = admit(a, at, DEFAULT)
+    reasons = {"private second decision: 候选通过二次独立校验": "候选通过独立校验，尚未发布",
+               "private second decision: 行情或结构变化": "行情或结构变化",
+               "private second decision: 无合格候选或风控拒绝": "无合格候选或风控拒绝",
+               "private second decision: 独立风控验证未通过": "独立风控验证未通过"}
+    reason = gate or reasons.get(receipt["reason"])
+    if not reason or len(reason)>64:
+        return None
+    found = {s["name"] for s in prior["signals"]}
+    directions = [a["frames"][k]["trend"]["direction"] for k in STEPS]
+    if any(type(d) is not int or d not in [-1,0,1] for d in directions):
+        return None
+    return {"at":at,"as_of":a["as_of"],"reason":reason,
+            "periods":directions,
+            "families":[0 if gate else 1 if name in found else 2 for name in NAMES]}

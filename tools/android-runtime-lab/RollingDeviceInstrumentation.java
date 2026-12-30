@@ -1,0 +1,143 @@
+package org.btcaipro.rollinglab;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.content.Context;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.os.ParcelFileDescriptor;
+import android.net.ConnectivityManager;
+import android.view.View;
+import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.TextView;
+import java.lang.reflect.*;
+import java.io.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import org.json.JSONTokener;
+import org.json.JSONObject;
+
+/** Separate disposable-signed instrumentation; offline fixtures and online evidence are distinct. */
+public final class RollingDeviceInstrumentation extends Instrumentation {
+    private static final String PKG="com.btcaipro.app.previewhistory";
+    private static final String PROFILE="{\"capital\":\"20000\",\"risk\":\"1\",\"cap\":\"150\",\"min_rr\":\"1\",\"notional\":\"30000\",\"leverage\":\"2\",\"fee\":\"0.05\",\"slip\":\"0.02\",\"funding\":\"0.01\",\"max_rank\":\"98\",\"max_active\":2,\"minutes\":15,\"shares\":[50,30,20],\"enabled\":[\"趋势跟随\",\"趋势回调\",\"结构突破\",\"震荡区间\",\"假突破反转\",\"多周期共振\"]}";
+    private Object pane;
+    private Class<?> type;
+    private Activity a;
+    private int checks;
+    private boolean online;
+    @Override public void onCreate(Bundle b){super.onCreate(b);online="true".equals(b.getString("online"));start();}
+    interface Work {void run() throws Exception;}
+    void main(Work w)throws Exception{
+        AtomicReference<Throwable> error=new AtomicReference<>();
+        runOnMainSync(()->{try{w.run();}catch(Throwable t){error.set(t);}});
+        if(error.get()!=null)throw new Exception(error.get());
+    }
+    Object field(String n)throws Exception{Field f=type.getDeclaredField(n);f.setAccessible(true);return f.get(pane);}
+    void check(boolean v,String n){if(!v)throw new AssertionError(n);checks++;System.out.println("ROLLING_CHECK "+n);}
+    String status()throws Exception{
+        AtomicReference<String> r=new AtomicReference<>();main(()->r.set(((TextView)field("status")).getText().toString()));return r.get();
+    }
+    String js(String expression)throws Exception{
+        CompletableFuture<String> r=new CompletableFuture<>();
+        main(()->((WebView)field("web")).evaluateJavascript(expression,r::complete));
+        return r.get(30,TimeUnit.SECONDS);
+    }
+    String strategy()throws Exception{
+        Object v=new JSONTokener(js("typeof strategy==='undefined'?'':strategy.textContent")).nextValue();
+        return v instanceof String?(String)v:"";
+    }
+    void waitStatus(String label,long ms)throws Exception{
+        long end=SystemClock.elapsedRealtime()+ms;
+        while(SystemClock.elapsedRealtime()<end){if(status().contains(label))return;Thread.sleep(200);}
+        throw new AssertionError("missing "+label+"; actual "+status());
+    }
+    String waitSnapshot(String previous,long ms)throws Exception{
+        long end=SystemClock.elapsedRealtime()+ms;String last="";
+        while(SystemClock.elapsedRealtime()<end){
+            last=strategy();
+            if(last.contains("本分钟独立实时分析快照")&&last.contains("1w")&&last.contains("多周期共振")&&!last.equals(previous)){
+                System.out.println("ROLLING_REAL_SNAPSHOT wall="+System.currentTimeMillis()+" mono="+SystemClock.elapsedRealtime()+" "+last.replace('\n','|'));
+                return last;
+            }
+            Thread.sleep(250);
+        }
+        throw new AssertionError("real snapshot absent: "+status()+" "+last);
+    }
+    String shell(String command)throws Exception{
+        try(ParcelFileDescriptor fd=getUiAutomation().executeShellCommand(command);
+            InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd);
+            ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[2048];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+            return out.toString("UTF-8");
+        }
+    }
+    void offline()throws Exception{
+        js("window.beginClosedFeed(901);window.beginLiveEvidence(901,"+JSONObject.quote(PROFILE)+",false,false,true);true");
+        String create="(()=>{const at=Date.now();return {at,as_of:at-100,reason:'关键周期冲突',periods:[-1,0,1,1,0,0,-1,0],families:[0,0,0,0,0,0]}})()";
+        js("window.rollingAnalysis(902,"+create+");true");
+        check(!strategy().contains("关键周期冲突"),"wrong_run");
+        js("window.rollingAnalysis(901,"+create+");true");
+        String shown=strategy();
+        check(shown.contains("关键周期冲突")&&shown.contains("1w")&&shown.contains("多周期共振")&&shown.contains("非可执行策略"),"actual_webview_bounded_summary_fixture");
+        js("window.rollingDisplay(901,'checking');true");
+        check(!strategy().contains("关键周期冲突"),"actual_webview_gate_revokes");
+        js("window.rollingAnalysis(901,{..."+create+",ticket:'DO_NOT_RENDER'});true");
+        check(!strategy().contains("DO_NOT_RENDER")&&!strategy().contains("关键周期冲突"),"actual_webview_extra_field_block");
+        js("window.rollingAnalysis(901,{..."+create+",at:Date.now()-3000,as_of:Date.now()-3100});true");
+        check(!strategy().contains("关键周期冲突"),"actual_webview_old_receipt_block");
+        js("window.rollingAnalysis(901,"+create+");window.clearRollingAnalysis(901);true");
+        check(!strategy().contains("关键周期冲突"),"actual_webview_native_invalidation");
+        js("window.endRollingRun(901);true");
+        check(!strategy().contains("关键周期冲突"),"actual_webview_end_run");
+    }
+    void online(ConnectivityManager cm)throws Exception{
+        main(()->{type.getMethod("setRiskDraft",String.class).invoke(pane,PROFILE);
+            Button b=(Button)field("dualRefresh");check(b.isEnabled(),"actual_native_dual_button_enabled");b.performClick();});
+        String first=waitSnapshot(null,240000L);
+        String second=waitSnapshot(first,130000L);
+        check(!first.equals(second),"two_distinct_current_minute_snapshots");
+        // Actual OS network loss, not an injected socket or strategy receipt.
+        long fault=SystemClock.elapsedRealtime();
+        shell("cmd connectivity airplane-mode enable");shell("svc wifi disable");shell("svc data disable");
+        try{
+            long end=SystemClock.elapsedRealtime()+30000L;
+            while(SystemClock.elapsedRealtime()<end&&cm.getActiveNetwork()!=null)Thread.sleep(250);
+            check(cm.getActiveNetwork()==null,"actual_network_lost");
+            long revokeEnd=SystemClock.elapsedRealtime()+15000L;
+            while(strategy().contains("本分钟独立实时分析快照")&&SystemClock.elapsedRealtime()<revokeEnd)Thread.sleep(150);
+            check(!strategy().contains("本分钟独立实时分析快照"),"old_snapshot_revoked_on_actual_network_loss");
+            Thread.sleep(10000L);
+            check(!strategy().contains("本分钟独立实时分析快照"),"no_snapshot_during_offline");
+        }finally{shell("cmd connectivity airplane-mode disable");shell("svc wifi enable");shell("svc data enable");}
+        long restored=SystemClock.elapsedRealtime();
+        String after=waitSnapshot(second,600000L);
+        check(!after.equals(first)&&!after.equals(second),"fresh_snapshot_after_actual_network_return");
+        check(status().contains("已重新独立准入")&&status().contains("中断"),"native_recovery_evidence_visible");
+        System.out.println("ROLLING_REAL_INTERRUPT fault_elapsed="+fault+" radios_restored_elapsed="+restored+" first_recovered_snapshot_elapsed="+SystemClock.elapsedRealtime()+" "+status());
+        main(()->((Button)field("dualRefresh")).performClick());
+        check(!strategy().contains("本分钟独立实时分析快照"),"explicit_stop_revokes");
+    }
+    @Override public void onStart(){
+        Bundle out=new Bundle();
+        try{
+            Context ctx=getTargetContext();
+            check(PKG.equals(ctx.getPackageName()),"target_identity");
+            check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==17,"actual_version_17");
+            ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            check((cm.getActiveNetwork()!=null)==online,"actual_network_state");
+            Intent i=ctx.getPackageManager().getLaunchIntentForPackage(PKG);if(i==null)throw new AssertionError("launcher");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);a=startActivitySync(i);waitForIdleSync();
+            type=Class.forName("expo.modules.btclocalanalysis.ClosedAnalysisPane",true,ctx.getClassLoader());
+            main(()->{pane=type.getConstructor(Context.class).newInstance(a);a.setContentView((View)pane);});
+            waitStatus("本地观察，需等待行情核对",30000);
+            if(online)online(cm);else offline();
+            out.putString("stream","\n"+(online?"ROLLING_ANDROID_ONLINE_PASS":"ROLLING_WEBVIEW_OFFLINE_PASS")+" checks="+checks+"\n");
+            finish(Activity.RESULT_OK,out);
+        }catch(Throwable e){
+            e.printStackTrace();out.putString("stream","\nROLLING_DEVICE_FAIL "+e+"\n");
+            finish(Activity.RESULT_CANCELED,out);
+        }
+    }
+}

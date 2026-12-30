@@ -22,6 +22,8 @@ final class RollingForegroundController<T> {
         Decision finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt receipt,long deadline)throws Exception;
         Future<T> refresh(String name);
         void display(String state);
+        default void completed(Decision decision,RollingFrameBuffer.Batch batch,
+                               RollingFrameBuffer.Receipt receipt,long deadline){}
     }
     static final class Step{
         final long next;
@@ -74,7 +76,10 @@ final class RollingForegroundController<T> {
                         // A native raw frame racing the final computation
                         // revokes the result even if the independent check passed.
                         if(port.elapsed()<=decisionDeadline&&port.current(ack)){
-                            evaluatedMinute=minute;
+                            if(decision!=Decision.INCOMPLETE){
+                                evaluatedMinute=minute;
+                                port.completed(decision,batch,ack,decisionDeadline);
+                            }
                             state=switch(decision){
                                 case INCOMPLETE->"incomplete";
                                 case WITHHELD->"observed";
@@ -86,7 +91,6 @@ final class RollingForegroundController<T> {
                         if(port.prepare(until)){
                             prepared=true;beforeFrame=step.next;preparedUntil=start+8000L;
                         }else if(port.current(ack)){
-                            evaluatedMinute=minute;
                             state="incomplete";
                         }else state="checking";
                     }

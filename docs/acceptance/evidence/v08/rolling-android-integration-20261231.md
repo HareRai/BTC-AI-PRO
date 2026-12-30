@@ -1,0 +1,45 @@
+# Rolling Android integration, candidate v17 (not release)
+
+The Android native controller now only marks a minute evaluated after an actual completed
+second decision and an exact current native ACK. Incomplete computation can retry within
+the same current minute; no missing minute is replayed. No cooldown, public quota, timeout,
+freshness, historical verification or original risk parameter was relaxed.
+
+The actual bundled Python worker projects a bounded, non-executable current-minute
+explanation from the original completed decision: eight period directions, six family
+structural/risk statuses, whitelisted reason and two timestamps only. Native validates the
+schema/current evidence, then the WebView renders it; native invalidation, missing readiness,
+minute boundary, page loss, cancellation and new session clear it. The original journal
+positive-candidate rehearsal still rolls back and the executable publication toggle remains
+closed. No price/size/ticket or real funds are exposed. Recovery display records monotonic
+time from socket invalidation to next completed verified decision and missing complete
+minutes between those decisions; it is not an uninterrupted service claim.
+
+## Already verified locally
+- Replayed the recorded first actual decision against the original analysis: gate
+  `关键周期冲突`, 8 directions [0,0,0,1,1,0,-1,-1], all six family statuses blocked,
+  unchanged original withheld result.
+- Real bridge source, synthetic transport: 19 checks passed, including native ACK handoff,
+  current session, bounded schema, expired receipt and incomplete-decision rejection.
+- Native policy/controller suite passed locally. Genuine online 120-minute safety evidence
+  is separate, recorded in [dual-safe-soak-20261231.md](dual-safe-soak-20261231.md).
+
+## Candidate verification (not yet run at writing)
+The dedicated workflow performs package build, original mobile regressions, bundled actual
+WASM, byte-for-byte asset verification, offline actual Android v16→v17 same-disposable-signer
+upgrade, theme preference retention, actual WebView synthetic safety tests, then genuine
+BingX Android online two current minute snapshots, real OS network interruption, revocation
+and bounded fresh recovery. Each test must pass; failed steps remain failures. Synthetic
+test inputs are explicitly not online evidence. No evidence of a user phone result.
+
+## Signature blocking delivery
+User-delivered v16 APK SHA256
+`50d95ef6317524c819a6a54ae5bcce1fca0d53f48661f9a7d5ef08af675ce904`,
+package `com.btcaipro.app.previewhistory`; certificate SHA256
+`8c156aaa867ab014b2dd6f310109244bfd0fccf1d9e352dc5be0409b5bfc2311`.
+No matching private signing key recovered in current task workspace. GitHub's verified
+v16 payload used a different disposable certificate. Re-signing its exact unchanged
+non-signature ZIP contents under a new disposable CI key only proves update mechanics,
+not compatibility with the user's v16 installation. Candidate CI APK is NOT a user
+delivery. Never instruct uninstall or claim user upgrade until actual certificate and
+upgrade retention are verified. No release, main merge, trading or added service fees.

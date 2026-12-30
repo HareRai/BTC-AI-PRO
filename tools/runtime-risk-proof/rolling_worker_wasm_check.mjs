@@ -98,7 +98,13 @@ assert.deepEqual(decision.messages.at(-1),{id:id2,serial:3,stage:"rolling-prepar
 now=privateFixture.second.wall;
 await decision.send({id:id2,serial:4,mode:"rolling_step",packet:privateFixture.second});
 await decision.send({id:id2,serial:5,mode:"rolling_finalize"});
-assert.deepEqual(decision.messages.at(-1),{id:id2,serial:5,stage:"rolling-finalized",decision_completed:true,independent_candidate:false,ready:false,publish:false});
+const {analysis:summary,...negativeEnvelope}=decision.messages.at(-1);
+assert.deepEqual(negativeEnvelope,{id:id2,serial:5,stage:"rolling-finalized",decision_completed:true,independent_candidate:false,ready:false,publish:false});
+assert.deepEqual(Object.keys(summary).sort(),["as_of","at","families","periods","reason"]);
+assert.equal(summary.at,now);assert.ok(summary.as_of<=summary.at);
+assert.equal(summary.periods.length,8);assert.equal(summary.families.length,6);
+assert.ok(summary.periods.every(x=>[-1,0,1].includes(x)));
+assert.ok(summary.families.every(x=>[0,1,2].includes(x)));
 await decision.send({id:id2,serial:6,mode:"rolling_finalize"});
 assert.deepEqual(decision.messages.at(-1),{id:id2,serial:6,stage:"rolling-finalized",decision_completed:false,independent_candidate:false,ready:false,publish:false});
 now+=2001;
@@ -119,7 +125,8 @@ await positive.send({id:505,serial:4,mode:"rolling_step",packet:privateFixture.s
 py.runPython("import two_phase_eval\n_original_rolling_decision=two_phase_eval.decision_on_fresh_observation\ntwo_phase_eval.decision_on_fresh_observation=lambda a,s,f,r,at:dict(state='候选通过二次独立校验',publish=False,ticket={'fixture':'synthetic'},limits={'max_active':2},quote={'symbol':'BTC-USDT'},at=at)");
 try{
   await positive.send({id:505,serial:5,mode:"rolling_finalize"});
-  assert.deepEqual(positive.messages.at(-1),{id:505,serial:5,stage:"rolling-finalized",decision_completed:true,independent_candidate:true,ready:false,publish:false,
+  const {analysis:positiveSummary,...positiveEnvelope}=positive.messages.at(-1);
+  assert.deepEqual(positiveEnvelope,{id:505,serial:5,stage:"rolling-finalized",decision_completed:true,independent_candidate:true,ready:false,publish:false,
     rehearsal:{ticket:{fixture:"synthetic"},limits:{max_active:2},quote:{symbol:"BTC-USDT"},at:now}});
 }finally{py.runPython("two_phase_eval.decision_on_fresh_observation=_original_rolling_decision\ndel _original_rolling_decision");}
 await positive.send({id:505,serial:6,mode:"rolling_finalize"});

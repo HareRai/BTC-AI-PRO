@@ -159,4 +159,31 @@ test("same timestamp in two periods requires both exact proof keys",()=>{
     volume_recovery:{confirmed:["30m:"+open,"1m:"+open],outside:[]}});
   assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)).volume_recovery,{confirmed:["30m:"+open,"1m:"+open],outside:[]});
 });
+const safeAnalysis={at:1766649602000,as_of:1766649601900,reason:"关键周期冲突",periods:[-1,0,1,0,1,0,-1,0],families:[0,0,0,0,0,0]};
+test("summary is native-ack display only, exact bounded scope and revoked by gate",()=>{
+  const h=setup(),worker=h.initial();
+  h.w.rollingAction(17,2,"rolling_finalize");
+  worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,decision_completed:true,independent_candidate:false,analysis:safeAnalysis});
+  assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,2)).analysis,safeAnalysis);
+  assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
+  h.w.rollingAnalysis(17,safeAnalysis);
+  assert.match(h.ctx.strategy.textContent,/关键周期冲突/);
+  assert.match(h.ctx.strategy.textContent,/1w/);
+  h.w.rollingDisplay(17,"checking");
+  assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
+});
+test("wrong run, expired or extra-fields summary cannot appear",()=>{
+  const h=setup();h.initial();
+  h.w.rollingAnalysis(18,safeAnalysis);
+  assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
+  h.w.rollingAnalysis(17,{...safeAnalysis,ticket:"secret"});
+  assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突|secret/);
+  h.advance(2001);h.w.rollingAnalysis(17,safeAnalysis);
+  assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
+});
+test("incomplete worker decision cannot carry analysis",()=>{
+ const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_finalize");
+ worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,decision_completed:false,independent_candidate:false,analysis:safeAnalysis});
+ assert.equal(worker.terminated,true);
+});
 console.log("rolling pane checks: "+passed);

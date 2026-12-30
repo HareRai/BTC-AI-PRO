@@ -157,7 +157,7 @@ public final class RollingControllerCheck {
         final RollingFrameBuffer roll=new RollingFrameBuffer();
         final CompletableFuture<String> read=new CompletableFuture<>();
         final List<String> displays=new ArrayList<>();
-        int tick,refreshes,applied,prepares,finalizes;
+        int tick,refreshes,applied,prepares,finalizes,completedDecisions;
         boolean wrong,failRead,cancelWithPending,wrongCurrent,stopped,prepareDenied;
         RollingForegroundController.Decision result=RollingForegroundController.Decision.CANDIDATE;
         TestPort(){
@@ -195,6 +195,7 @@ public final class RollingControllerCheck {
         }
         public Future<String> refresh(String name){if(!"period:1m".equals(name))throw new AssertionError();refreshes++;return read;}
         public void display(String state){displays.add(state);}
+        public void completed(RollingForegroundController.Decision d,RollingFrameBuffer.Batch b,RollingFrameBuffer.Receipt r,long deadline){completedDecisions++;}
     }
     public static void main(String[] args)throws Exception{
         budgets();
@@ -210,13 +211,13 @@ public final class RollingControllerCheck {
         check(!RollingDecisionGuard.current(b,b.wall+20,b.elapsed+20,at,b.wall-10000,due),"stale quote at transaction");
         TestPort p=new TestPort();new RollingForegroundController<>(p).run();
         check(p.refreshes==1&&p.applied==1&&p.tick>=10,"one async double read while checkpoints continue");
-        check(p.prepares==1&&p.finalizes==1&&p.displays.contains("candidate"),"one nonpublishing two-stage evaluation per minute");
+        check(p.prepares==1&&p.finalizes==1&&p.completedDecisions==1&&p.displays.contains("candidate"),"one nonpublishing two-stage evaluation per minute");
         p=new TestPort();p.result=RollingForegroundController.Decision.INCOMPLETE;new RollingForegroundController<>(p).run();
-        check(p.finalizes==1&&p.displays.contains("incomplete")&&!p.displays.contains("observed")&&!p.displays.contains("candidate"),"incomplete second proof is not an observed decision");
+        check(p.finalizes>1&&p.completedDecisions==0&&p.displays.contains("incomplete")&&!p.displays.contains("observed")&&!p.displays.contains("candidate"),"incomplete second proof is not an observed decision");
         p=new TestPort();p.result=RollingForegroundController.Decision.WITHHELD;new RollingForegroundController<>(p).run();
         check(p.finalizes==1&&p.displays.contains("observed")&&!p.displays.contains("candidate"),"actual completed denial stays distinct");
         p=new TestPort();p.prepareDenied=true;new RollingForegroundController<>(p).run();
-        check(p.prepares==1&&p.finalizes==0&&p.displays.contains("incomplete")&&!p.displays.contains("observed"),"failed first analysis cannot become a completed observation");
+        check(p.prepares>1&&p.finalizes==0&&p.displays.contains("incomplete")&&!p.displays.contains("observed"),"failed first analysis cannot become a completed observation");
         p=new TestPort();p.wrongCurrent=true;new RollingForegroundController<>(p).run();
         check(p.finalizes==2&&p.displays.contains("candidate"),"racing raw frame requires new first/second decision before candidate state");
         p=new TestPort();p.wrong=true;

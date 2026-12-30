@@ -60,6 +60,12 @@ final class PublicObservationSocket implements AutoCloseable {
     private volatile boolean opened,closed;
     private boolean wireEnded; // only explicit remote transport failure after exact rolling activation
     private java.util.function.Consumer<FormingVolumeStop.Regression> volumeStopListener;
+    private Runnable rollingInvalidated;
+    synchronized boolean onRollingInvalidated(Runnable listener){
+        if(rolling==null||!rolling.active()||closed)return false;
+        if(rollingInvalidated!=null)throw new IllegalStateException("duplicate rolling listener");
+        rollingInvalidated=listener;return true;
+    }
     synchronized void setVolumeStopListener(java.util.function.Consumer<FormingVolumeStop.Regression> listener){
         if(socket!=null||session!=0||closed)throw new IllegalStateException("volume listener must precede start");
         volumeStopListener=listener;
@@ -298,6 +304,8 @@ final class PublicObservationSocket implements AutoCloseable {
         if(closed)return;
         closed=true;opened=false;buffer.invalidate(session);
         if(rolling!=null)rolling.invalidate();
+        Runnable invalidated=rollingInvalidated;rollingInvalidated=null;
+        try{if(invalidated!=null)invalidated.run();}catch(RuntimeException ignored){} // UI callback must not prevent socket cleanup
         if(socket!=null)socket.cancel();
         timer.shutdownNow();
         client.dispatcher().cancelAll();

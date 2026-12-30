@@ -167,6 +167,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
     private final Button refresh, liveRefresh, storageCheck, bracketRefresh, rollingRefresh, dualRefresh;
     private boolean rollingRunning; // UI-thread only
     private int rollingRetries;
+    private long rollingOutageStart=-1L,rollingLastDecisionMinute=Long.MIN_VALUE;
+    private String rollingRecoveryNote="";
+    private void resetRollingMetrics(){
+        rollingOutageStart=-1L;rollingLastDecisionMinute=Long.MIN_VALUE;rollingRecoveryNote="";
+    }
     private boolean rollingDual; // explicit UI selection, never inferred from failed data
     private RollingReconnectPolicy.Plan pendingRollingRecovery;
     private volatile PublicObservationSocket liveSocket;
@@ -212,17 +217,17 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 if(rollingDual)return;
                 rollingRunning=false;cancelPendingRollingRecovery();generation++;closeLive();send("window.cancelClosedFeed?.()");
                 enable(ready);status.setText("持续会话已停止；所有实时结果失效，不发布策略。");
-            }else if(!riskDraft.isEmpty()){rollingRetries=0;rollingDual=false;poll(true,null,false,true);}
+            }else if(!riskDraft.isEmpty()){rollingRetries=0;resetRollingMetrics();rollingDual=false;poll(true,null,false,true);}
         });
         dualRefresh=new Button(context);
-        dualRefresh.setText("双通道持续实时核验（不发布）");
+        dualRefresh.setText("双通道持续实时分析（不发布策略单）");
         dualRefresh.setEnabled(false);
         dualRefresh.setOnClickListener(v->{
             if(rollingRunning){
                 if(!rollingDual)return;
                 rollingRunning=false;cancelPendingRollingRecovery();generation++;closeLive();send("window.cancelClosedFeed?.()");
                 enable(ready);status.setText("双通道持续会话已停止；全部实时结果失效，不发布策略。");
-            }else if(!riskDraft.isEmpty()){rollingRetries=0;rollingDual=true;poll(true,null,false,true);}
+            }else if(!riskDraft.isEmpty()){rollingRetries=0;resetRollingMetrics();rollingDual=true;poll(true,null,false,true);}
         });
         bracketRefresh=new Button(context);
         bracketRefresh.setText("完整时钟证据核验（不发布）");
@@ -359,7 +364,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
             rollingRefresh.setEnabled((rollingRunning&&!rollingDual||!rollingRunning&&value&&!riskDraft.isEmpty()&&pendingRecovery==null&&clockProbe==null&&bracketProbe==null)&&getWindowVisibility()==VISIBLE&&isAttachedToWindow());
         }
         if(dualRefresh!=null){
-            dualRefresh.setText(rollingRunning&&rollingDual?"停止双通道持续核验":riskDraft.isEmpty()?"双通道持续分析（请先选择参考方案）":"双通道持续实时核验（不发布）");
+            dualRefresh.setText(rollingRunning&&rollingDual?"停止双通道持续分析":riskDraft.isEmpty()?"双通道持续分析（请先选择参考方案）":"双通道持续实时分析（不发布策略单）");
             dualRefresh.setEnabled((rollingRunning&&rollingDual||!rollingRunning&&value&&!riskDraft.isEmpty()&&pendingRecovery==null&&clockProbe==null&&bracketProbe==null)&&getWindowVisibility()==VISIBLE&&isAttachedToWindow());
         }
         if(rollingRunning){
@@ -776,6 +781,25 @@ public final class ClosedAnalysisPane extends LinearLayout {
             return fresh.getAsBoolean()&&denial==null;
         }finally{journal.close();}
     }
+    private static JSONObject checkedAnalysis(JSONObject view,RollingFrameBuffer.Batch batch,long now)throws Exception{
+        if(view.length()!=5||view.toString().length()>2048)throw new IllegalStateException("analysis receipt size");
+        long at=receiptInteger(view,"at"),asOf=receiptInteger(view,"as_of");
+        if(at<batch.wall||at>now||now-at>2000L||asOf>at||at-asOf>8000L||
+            Math.floorDiv(at,60000L)!=Math.floorDiv(batch.wall,60000L))
+            throw new IllegalStateException("analysis receipt time");
+        String reason=view.getString("reason");
+        if(!java.util.Arrays.asList("关键周期冲突","行情或结构变化","无合格候选或风控拒绝","独立风控验证未通过",
+            "候选通过独立校验，尚未发布","1m 极端波动","5m 极端波动","15m 极端波动","30m 极端波动",
+            "1h 极端波动","4h 极端波动","1d 极端波动","1w 极端波动").contains(reason))
+            throw new IllegalStateException("analysis receipt reason");
+        JSONArray periods=view.getJSONArray("periods"),families=view.getJSONArray("families");
+        if(periods.length()!=8||families.length()!=6)throw new IllegalStateException("analysis receipt coverage");
+        for(int n=0;n<8;n++)if(!(periods.get(n) instanceof Integer)||periods.getInt(n)<-1||periods.getInt(n)>1)
+            throw new IllegalStateException("analysis trend");
+        for(int n=0;n<6;n++)if(!(families.get(n) instanceof Integer)||families.getInt(n)<0||families.getInt(n)>2)
+            throw new IllegalStateException("analysis family");
+        return view;
+    }
     private RollingOutcome continueRolling(int id,int run,ClosedPairPolicy.Clock clock,long start,PublicObservationSocket observer,
             LiveFrameBuffer.Snapshot snapshot,String initialEncoded,java.util.List<RestClockLedger.Entry> initial,String selectedRisk,
             java.util.List<RollingVolumeFence.Incident> incidents)throws Exception{
@@ -792,12 +816,23 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 status.setText("异常会话已隔离；新会话八周期双读、受影响历史纳入或排除核验完成，等待当前实时检查。");
         });
         final long session=snapshot.session;
+        if(!observer.onRollingInvalidated(()->{
+            final long ended=SystemClock.elapsedRealtime();
+            ui.post(()->{
+                if(id!=generation||run!=job||!rollingRunning||web==null)return;
+                if(observer.networkEnded()&&rollingOutageStart<0L)rollingOutageStart=ended;
+                send("window.clearRollingAnalysis?.("+run+")");
+                status.setText("实时会话已失效；所有当前分析已撤销，不发布策略单。");
+            });
+        }))return new RollingOutcome("实时会话在独立核验交接时已失效",observer.networkEnded()?
+            RollingReconnectPolicy.Cause.WIRE_ENDED:RollingReconnectPolicy.Cause.TERMINAL);
         java.util.function.BooleanSupplier active=()->id==generation&&observer.currentSession()==session&&observer.readyForReads();
         RollingPublicReader reader=new RollingPublicReader(clock,snapshot.startWall,snapshot.startElapsed,initial,active);
         ExecutorService restPool=Executors.newSingleThreadExecutor();
         try{
             RollingForegroundController<JSONObject> controller=new RollingForegroundController<>(new RollingForegroundController.Port<>(){
                 int serial=1;
+                JSONObject decisionView;
                 public boolean active(){return active.getAsBoolean();}
                 public long wall(){return clock.wall();}
                 public long elapsed(){return clock.elapsed();}
@@ -829,6 +864,11 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     if(!Boolean.FALSE.equals(r.opt("ready"))||!(r.opt("independent_candidate") instanceof Boolean)||
                         !(r.opt("decision_completed") instanceof Boolean))throw new IllegalStateException("rolling finalize");
                     boolean complete=Boolean.TRUE.equals(r.opt("decision_completed"));
+                    decisionView=null;
+                    if(r.has("analysis")){
+                        if(!complete)throw new IllegalStateException("analysis without completed decision");
+                        decisionView=checkedAnalysis(r.getJSONObject("analysis"),batch,clock.wall());
+                    }
                     if(!Boolean.TRUE.equals(r.opt("independent_candidate"))){
                         if(r.has("rehearsal"))throw new IllegalStateException("unexpected private payload");
                         return complete?RollingForegroundController.Decision.WITHHELD:RollingForegroundController.Decision.INCOMPLETE;
@@ -836,6 +876,30 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     if(!complete)throw new IllegalStateException("incomplete candidate");
                     return rehearseRolling(id,r.getJSONObject("rehearsal"),selectedRisk,observer,batch,ack,deadline,clock)
                         ?RollingForegroundController.Decision.CANDIDATE:RollingForegroundController.Decision.WITHHELD;
+                }
+                public void completed(RollingForegroundController.Decision decision,RollingFrameBuffer.Batch batch,
+                        RollingFrameBuffer.Receipt ack,long deadline){
+                    final JSONObject view=decisionView;decisionView=null;
+                    final long minute=Math.floorDiv(batch.wall,60000L);
+                    final long finished=clock.elapsed();
+                    ui.post(()->{
+                        if(id!=generation||run!=job||!rollingRunning||web==null)return;
+                        // The original controller already checked the exact native acknowledgement
+                        // after finalization. This display is a frozen closed-bar explanation,
+                        // not a current quote or executable ticket.
+                        if(rollingOutageStart>=0L){
+                            long gap=Math.max(0L,finished-rollingOutageStart);
+                            long missed=rollingLastDecisionMinute==Long.MIN_VALUE?0L:
+                                Math.max(0L,minute-rollingLastDecisionMinute-1L);
+                            rollingRecoveryNote=" · 已重新独立准入，中断 "+(gap/1000L)+" 秒，两次决策间未复核 "+missed+" 个完整分钟";
+                            rollingOutageStart=-1L;
+                        }
+                        rollingLastDecisionMinute=minute;
+                        if(getWindowVisibility()!=VISIBLE||!observer.readyForReads()||
+                           observer.currentSession()!=session||clock.elapsed()>deadline||
+                           Math.floorDiv(clock.wall(),60000L)!=minute)return;
+                        if(view!=null)send("window.rollingAnalysis?.("+run+","+view.toString()+")");
+                    });
                 }
                 public java.util.concurrent.Future<JSONObject> refresh(String key){
                     return restPool.submit(()->{
@@ -849,14 +913,17 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 public void display(String state){
                     ui.post(()->{
                         if(id!=generation||run!=job||!rollingRunning||web==null)return;
+                        if(!observer.readyForReads()){
+                            send("window.clearRollingAnalysis?.("+run+")");return;
+                        }
                         send("window.rollingDisplay?.("+run+","+JSONObject.quote(state)+")");
-                        status.setText("持续实时内部核验中（不发布） · "+switch(state){
+                        status.setText("持续实时独立分析（不发布策略单） · "+switch(state){
                             case "admitted"->"最近一次行情核验通过";
                             case "observed"->"最近一次独立决策核验结束";
                             case "incomplete"->"两阶段证据不足或核验未完成";
                             case "candidate"->"候选已完成独立校验与本地事务回滚";
                             default->"等待当前行情/风险证据";
-                        });
+                        }+rollingRecoveryNote);
                     });
                 }
             });

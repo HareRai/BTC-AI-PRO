@@ -53,3 +53,16 @@ naturally occurring network fault or actual Android device test.
 No change to prior strict workflow or runtime safety gates, no production
 resource, no paid API, no account or execution. No release claim until the
 new live run and independent replay really pass.
+
+## Independently retrieved completed evidence
+
+[Actual safe soak and independent replay](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52787141445), commit `78b94121f4f39813d6f287544ac671339b3f97a2`.
+Artifact 18263834250: `phase8-dual-safe-soak-78b9412.zip`, SHA256
+`6a2adee8dfd2155b6f8a91093edafed59f55048e8c6f4bd2169fc1c0dcdad71c`.
+Archive and internal checksums independently verified; saved in Library.
+Replay reported 7,200.176 s, 115 completed decisions, 370.424 s interruption,
+6 missed complete minutes, 6,830 quote samples (5,646 joint-ready, 1,154
+quote-only, 30 blocked), one actual ConnectionClosedError, final joint admission.
+All 115 completed decisions were withheld by the original decision path.
+No strategy was published; original uninterrupted availability test is NOT passed.
+This is host-based genuine online evidence, not Android emulator or phone evidence.

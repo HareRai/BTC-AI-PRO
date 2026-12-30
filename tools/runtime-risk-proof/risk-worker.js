@@ -26,6 +26,14 @@ function fail(id){
 // only an exact serial-native finalization can return a private rollback
 // payload; all other replies contain bounded state and public refresh names.
 const needsAllowed=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w","risk:contracts","risk:premiumIndex","risk:fundingRate"]);
+const analysisReasons=new Set(["关键周期冲突","行情或结构变化","无合格候选或风控拒绝","独立风控验证未通过","候选通过独立校验，尚未发布",
+  ...["1m","5m","15m","30m","1h","4h","1d","1w"].map(k=>k+" 极端波动")]);
+function validAnalysis(v,at){
+  return v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===5&&
+    Number.isSafeInteger(v.at)&&v.at===at&&Number.isSafeInteger(v.as_of)&&v.at-v.as_of>=0&&v.at-v.as_of<=8000&&
+    analysisReasons.has(v.reason)&&Array.isArray(v.periods)&&v.periods.length===8&&v.periods.every(d=>[-1,0,1].includes(d))&&
+    Array.isArray(v.families)&&v.families.length===6&&v.families.every(d=>[0,1,2].includes(d));
+}
 async function rolling(id,mode,packet,periods,profile,serial){
   if(mode==="rolling_close"){
     self.close();return;
@@ -49,7 +57,9 @@ async function rolling(id,mode,packet,periods,profile,serial){
   else {
     const method={rolling_shadow:"shadow",rolling_prepare:"prepare_private",rolling_finalize:"finalize_private"}[mode];
     if(!method)throw Error();
-    code="import json\n_d=json.loads(_rolling_input)\njson.dumps(_roll."+method+"(_d['at']),ensure_ascii=False,allow_nan=False,default=str)";
+    code=mode==="rolling_finalize"&&serialMode
+      ?"import json\nfrom two_phase_eval import analysis_snapshot\n_d=json.loads(_rolling_input)\n_prior=_roll.prepared\n_r=_roll.finalize_private(_d['at'])\n_view=analysis_snapshot(_prior,_r,_d['at'])\ndel _prior\njson.dumps(dict(_r,analysis=_view) if _view is not None else _r,ensure_ascii=False,allow_nan=False,default=str)"
+      :"import json\n_d=json.loads(_rolling_input)\njson.dumps(_roll."+method+"(_d['at']),ensure_ascii=False,allow_nan=False,default=str)";
   }
   py.globals.set("_rolling_input",JSON.stringify({packet,periods,profile,at}));
   let result;
@@ -88,6 +98,8 @@ async function rolling(id,mode,packet,periods,profile,serial){
       self.postMessage({id,...serialReceipt,stage:"rolling-prepared",prepared:result.prepared,ready:false,publish:false});
     }else{
       const passed=result.independent_candidate;
+      const analysis=result.analysis;
+      if(analysis!==undefined&&(!serialMode||typeof passed!=="boolean"||!validAnalysis(analysis,at)))throw Error();
       if(passed!==undefined&&typeof passed!=="boolean")throw Error();
       let rehearsal;
       if(passed===true&&serialMode){
@@ -98,7 +110,7 @@ async function rolling(id,mode,packet,periods,profile,serial){
         rehearsal={ticket:v.ticket,limits:v.limits,quote:v.quote,at:v.at};
       }
       self.postMessage({id,...serialReceipt,stage:"rolling-finalized",decision_completed:typeof passed==="boolean",independent_candidate:passed===true,ready:false,publish:false,
-        ...(rehearsal?{rehearsal}:{})});
+        ...(rehearsal?{rehearsal}:{}),...(analysis?{analysis}:{})});
     }
   }
   stage="rolling";
