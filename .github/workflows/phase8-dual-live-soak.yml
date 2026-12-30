@@ -6,6 +6,8 @@ on:
       - '.github/workflows/phase8-dual-live-soak.yml'
       - 'tools/runtime-risk-proof/phase8_dual_live_soak.py'
       - 'tools/runtime-risk-proof/replay_dual_live_soak.py'
+      - 'tools/runtime-risk-proof/continuous_observation.py'
+      - 'tools/runtime-risk-proof/check_dual_observation.py'
   workflow_dispatch:
 permissions:
   contents: read

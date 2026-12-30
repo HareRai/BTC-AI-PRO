@@ -27,6 +27,54 @@ public final class RollingControllerCheck {
         for(int i=0;i<19;i++)v.add(entry("initial",5000L+i*3500L,100L));
         return v;
     }
+    /** Simulated pacing with actual native budget, not an online response. */
+    static long readPair(Clock c,RollingRestBudget b,long step,long offset,List<Long> requests)throws Exception{
+        long deadline=c.elapsed()+95000L;
+        long end=b.before(deadline,()->true,step,offset,true);
+        long start=c.t;requests.add(start);c.t+=500L;
+        b.received(entry("period",start,500L),deadline,()->true);
+        if(b.before(deadline,()->true,step,offset,false)!=end)throw new AssertionError("pair crossed close");
+        start=c.t;requests.add(start);c.t+=500L;
+        b.received(entry("period",start,500L),deadline,()->true);
+        return end;
+    }
+    static void coincidentClose(long target,long[] steps,boolean minuteFirst)throws Exception{
+        Clock c=new Clock(target-WALL-118000L);
+        RollingRestBudget b=new RollingRestBudget(c,WALL,ELAPSED,initial());
+        List<Long> requests=new ArrayList<>();
+        // Model an established rolling session's recent load, mirroring the
+        // observed prior two minute pairs and premiumIndex before 12:00 UTC.
+        readPair(c,b,60000L,0L,requests);
+        c.t=target-WALL-58000L;
+        readPair(c,b,60000L,0L,requests);
+        c.t=target-WALL-28176L;
+        long due=c.elapsed()+95000L;
+        b.before(due,()->true,0L,0L,false);
+        long risk=c.t;requests.add(risk);c.t+=500L;
+        b.received(entry("premiumIndex",risk,500L),due,()->true);
+        c.t=target-WALL;
+        long minuteEnd=-1;
+        boolean allCurrent=true;
+        for(long step:steps){
+            long offset=step==604800000L?345600000L:0L;
+            long end=readPair(c,b,step,offset,requests);
+            if(step==60000L)minuteEnd=end;
+            allCurrent &= end==target;
+        }
+        for(int i=0;i<requests.size();i++){
+            long at=requests.get(i);
+            int count=0;
+            for(long x:requests)if(x<=at&&at-x<95000L)count++;
+            if(count>19||i>0&&at-requests.get(i-1)<3500L)throw new AssertionError("quota/pace");
+        }
+        if(minuteFirst){
+            check(allCurrent&&minuteEnd==target&&c.wall()<target+60000L,
+                "minute-first native serial budget completes "+steps.length+" independent pairs within target minute");
+        }else{
+            check(minuteEnd==target+60000L&&!allCurrent,
+                "old largest-first reproduces skipped 1m at coincident close");
+        }
+    }
     static void budgets()throws Exception{
         Clock c=new Clock(73000);
         RollingRestBudget b=new RollingRestBudget(c,WALL,ELAPSED,initial());
@@ -56,6 +104,11 @@ public final class RollingControllerCheck {
             if(i>0&&at-requests.get(i-1)<3500)throw new AssertionError("pace");
         }
         check(true,"80 rolling requests preserve global sliding cap and original spacing");
+        long four=RollingRestBudget.boundary(WALL,14400000L,0L)+14400000L;
+        coincidentClose(four,new long[]{14400000L,3600000L,1800000L,900000L,300000L,60000L},false);
+        coincidentClose(four,new long[]{60000L,14400000L,3600000L,1800000L,900000L,300000L},true);
+        long week=RollingRestBudget.boundary(WALL,604800000L,345600000L)+604800000L;
+        coincidentClose(week,new long[]{60000L,604800000L,86400000L,14400000L,3600000L,1800000L,900000L,300000L},true);
         Clock d=new Clock(73000);
         b=new RollingRestBudget(d,WALL,ELAPSED,initial());
         try{b.before(d.elapsed()+20000,()->true,0,0,false);throw new AssertionError();}

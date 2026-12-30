@@ -1,6 +1,7 @@
 """Synthetic regression of the separate dual protocol; never online evidence."""
 from copy import deepcopy
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import live_core as core
@@ -75,6 +76,50 @@ def check_rollover_priority():
     print("PASS dual six-period rollover priority; original gate order retained")
 
 
+def check_coincident_close(target, expected):
+    """Simulate the exact serial request order (not actual BingX evidence).
+    Preserve original 3.5 s pace, measured 22s floors, 24s minute reserve,
+    complete two-page overlap, and current checkpoint/heartbeat gates.
+    """
+    import check_continuous_observation as fixtures
+    from closed_settlement_policy import settlement_wait
+    from app.archive import boundary
+    old = fixtures.BASE
+    t=int(target.timestamp()*1000)
+    fixtures.BASE=t-90000
+    try:
+        s=make()
+        assert step(s,85000)["ready"]
+        r=step(s,90000)
+        assert not r["ready"] and r["needs"]==["period:"+p for p in expected],r
+        prior=85000
+        # The 1m close is read at +2/+5.5s; no high period may consume its
+        # original safe window. Other periods retain their settlement floor.
+        request=90002
+        for index, period in enumerate(expected):
+            request=max(request,92000)
+            request+=settlement_wait(period,fixtures.BASE+request)
+            if period=="1m":
+                assert 2000<=request-90000<36000
+            cutoff=request+3600
+            # Keep real-like rolling checkpoints while REST is pending.
+            for at in range(prior+1000,cutoff,1000):
+                if at<=90000:
+                    continue
+                v=step(s,at)
+                assert not v["ready"],(period,v)
+            update=dict(kind="period",name=period,pair=pair(period,request,closed_bars))
+            r=step(s,cutoff,rest=[update])
+            assert r["ready"] is (index==len(expected)-1),(period,r)
+            assert r["needs"]==["period:"+p for p in expected[index+1:]],(period,r)
+            prior=cutoff
+            request+=7000
+        assert prior<150000
+        assert s.observation.latest["1m"]==boundary("1m",t)
+    finally:
+        fixtures.BASE=old
+
+
 def run():
     check_rollover_priority()
     p, rows = packet()
@@ -142,6 +187,11 @@ def run():
     assert not step(s,124000,rest=[dict(kind="period",name="1m",pair=revised)])["ready"]
     assert s.observation is None
     print("PASS previous verified close revision destroys session")
+    check_coincident_close(datetime(2026,12,30,12,tzinfo=timezone.utc),
+                           ["1m","4h","1h","30m","15m","5m"])
+    check_coincident_close(datetime(2027,1,4,0,tzinfo=timezone.utc),
+                           ["1m","1w","1d","4h","1h","30m","15m","5m"])
+    print("PASS simultaneous 4h and weekly close: 1m first, 8-window gate still blocks until all verified")
     print("dual admission synthetic regression PASS (not online or device acceptance)")
 
 
