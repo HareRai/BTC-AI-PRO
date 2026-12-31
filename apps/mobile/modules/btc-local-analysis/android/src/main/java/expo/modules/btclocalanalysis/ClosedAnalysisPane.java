@@ -770,7 +770,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     // The original one-shot private transaction remains unchanged. The rolling
     // path additionally binds its transaction to the exact incremental native
     // batch and current acknowledgement, not merely a previous ready flag.
-    private boolean rehearseRolling(int id,JSONObject out,String selectedRisk,PublicObservationSocket observer,
+    private LocalStrategyJournal.Rehearsal rehearseRolling(int id,JSONObject out,String selectedRisk,PublicObservationSocket observer,
             RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt ack,long deadline,ClosedPairPolicy.Clock clock)throws Exception{
         if(out.toString().length()>120000||out.length()!=4)throw new IllegalStateException("invalid rolling rollback payload");
         JSONObject ticket=out.getJSONObject("ticket"),quote=out.getJSONObject("quote"),claimed=out.getJSONObject("limits");
@@ -790,14 +790,14 @@ public final class ClosedAnalysisPane extends LinearLayout {
         java.util.function.BooleanSupplier fresh=()->id==generation&&
             RollingDecisionGuard.current(batch,clock.wall(),clock.elapsed(),at,marketTime,deadline)&&
             observer.currentRollingAcknowledgement(ack,batch.session);
-        if(!fresh.getAsBoolean())return false;
+        if(!fresh.getAsBoolean())return LocalStrategyJournal.Rehearsal.STALE;
         LocalPublicationGate.Limits limits=new LocalPublicationGate.Limits(budget,notional,maxActive);
         LocalStrategyJournal journal=new LocalStrategyJournal(getContext());
+        final LocalStrategyJournal.Rehearsal result;
         try{
-            if(!fresh.getAsBoolean())return false;
-            String denial=journal.rehearseAfterIndependentValidation(ticket.toString(),limits,at);
-            return fresh.getAsBoolean()&&denial==null;
+            result=journal.rehearseCurrent(ticket.toString(),limits,at,fresh);
         }finally{journal.close();}
+        return fresh.getAsBoolean()?result:LocalStrategyJournal.Rehearsal.STALE;
     }
     private static JSONObject checkedAnalysis(JSONObject view,RollingFrameBuffer.Batch batch,long now)throws Exception{
         if(view.length()!=5||view.toString().length()>2048)throw new IllegalStateException("analysis receipt size");
@@ -892,8 +892,17 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         return complete?RollingForegroundController.Decision.WITHHELD:RollingForegroundController.Decision.INCOMPLETE;
                     }
                     if(!complete)throw new IllegalStateException("incomplete candidate");
-                    return rehearseRolling(id,r.getJSONObject("rehearsal"),selectedRisk,observer,batch,ack,deadline,clock)
-                        ?RollingForegroundController.Decision.CANDIDATE:RollingForegroundController.Decision.WITHHELD;
+                    LocalStrategyJournal.Rehearsal result=rehearseRolling(id,r.getJSONObject("rehearsal"),
+                        selectedRisk,observer,batch,ack,deadline,clock);
+                    if(result==LocalStrategyJournal.Rehearsal.STALE){
+                        decisionView=null;
+                        return RollingForegroundController.Decision.INCOMPLETE;
+                    }
+                    if(result==LocalStrategyJournal.Rehearsal.DENIED){
+                        if(decisionView!=null)decisionView.put("reason","无合格候选或风控拒绝");
+                        return RollingForegroundController.Decision.WITHHELD;
+                    }
+                    return RollingForegroundController.Decision.CANDIDATE;
                 }
                 public void completed(RollingForegroundController.Decision decision,RollingFrameBuffer.Batch batch,
                         RollingFrameBuffer.Receipt ack,long deadline){

@@ -2,7 +2,7 @@ name: Phase 8 rolling Android preview and offline upgrade
 on:
   push:
     branches: [feat/phase8-production-release]
-    paths: ['.github/workflows/phase8-rolling-preview.yml', 'tools/runtime-risk-proof/live-pane.js', 'tools/runtime-risk-proof/risk-worker.js', 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/RollingRequestPacer.java', 'apps/mobile/tests/local-risk-draft.test.mjs']
+    paths: ['.github/workflows/phase8-rolling-preview.yml', 'tools/runtime-risk-proof/live-pane.js', 'tools/runtime-risk-proof/risk-worker.js', 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/RollingRequestPacer.java', 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/LocalStrategyJournal.java', 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/NativeJournalSelfTest.java', 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/ClosedAnalysisPane.java', 'tools/android-runtime-lab/RollingDeviceInstrumentation.java', 'apps/mobile/tests/local-risk-draft.test.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -325,8 +325,11 @@ jobs:
           "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/rolling-instrument/rollinglab.apk"
           "$ADB" shell am instrument -w org.btcaipro.rollinglab/.RollingDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/rolling-device.txt"
-          grep -q 'ROLLING_WEBVIEW_OFFLINE_PASS checks=' "$RUNNER_TEMP/upgrade-evidence/rolling-device.txt"
+          "$ADB" logcat -d -v threadtime -s BTCObservation:I System.out:I > "$RUNNER_TEMP/upgrade-evidence/rolling-offline-log.txt"
+          grep -q 'ROLLING_WEBVIEW_OFFLINE_PASS checks=16' "$RUNNER_TEMP/upgrade-evidence/rolling-device.txt"
           ! grep -q 'ROLLING_DEVICE_FAIL' "$RUNNER_TEMP/upgrade-evidence/rolling-device.txt"
+          grep -q 'ROLLING_CHECK actual_native_sqlite_guarded_atomic_rollback' "$RUNNER_TEMP/upgrade-evidence/rolling-offline-log.txt"
+          grep -q 'ROLLING_CHECK actual_native_isolated_database_cleanup' "$RUNNER_TEMP/upgrade-evidence/rolling-offline-log.txt"
           "$ADB" uninstall org.btcaipro.rollinglab
           "$ADB" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'
           "$ADB" shell 'ip6tables -w -C OUTPUT ! -o lo -j REJECT'

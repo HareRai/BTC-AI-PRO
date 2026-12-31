@@ -313,3 +313,63 @@ actual Android sustained strategy recovery, original signer continuity or
 user APK delivery. The separate authorized host controlled-reconnect long test
 remains a 7200.176s safety pass with 370.424s recorded interruption, not an
 uninterrupted or Android pass.
+
+### Seventh candidate result and independent journal hardening
+
+[Android run 52929772957](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52929772957)
+at `3e44a10182fd38bc61f3518191066f90eda7ca37` **passed actual x86_64
+Android emulator online (13 checks)**, offline WebView (12 checks), and
+independent actual initial public input replay. Original artifact
+[18316915306](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52929772957/artifacts/18316915306)
+SHA256 `08afd3b868cb3d09bb07bc9c7c25ef58a3366631e87e059852d4ddc1f9e66789`
+is already saved in Library; independently materialized, SHA verified against
+GitHub digest and ZIP integrity verified. The captured initial packet (last
+recovered session, 382 frames) SHA256
+`0b6cc7950c55b11eab6c23f6f0d811494f8334cfda8be24ad896639940ae500d`
+matches the original receipt; bundled WASM replay accepted it with
+`ready=false, publish=false` pending the independent current checkpoint.
+
+Raw device timeline (UTC, add 9h for JST): actual first and second distinct
+minute snapshots at 08:31:34.067 and 08:32:12.766; actual OS network fault
+elapsed 233223ms, socket closed as WIRE_SOCKET; old snapshot revoked at
+08:32:13.177, no snapshot during offline interval; radios restored elapsed
+243668ms, fresh independently admitted snapshot elapsed 606213ms
+(08:38:25.756). Test fault-to-recovery 372.990s, UI reports 372s (truncated)
+and 5 full unreviewed minutes. Explicit stop revoked. All 3 snapshots were
+withheld due to key-period conflict, not executable strategies. This does
+not prove a positive candidate nor actual-phone or Android 120-minute
+completion. Prior failed run is preserved. Core 52929780485, AI 52929780508
+and isolated runtime lab 52929772915 succeeded. Disposable upgrade retained
+UID 10209, first install timestamp and dark preference; actual user signer
+unverified. No APK for user delivery. Prior host long safety pass remains
+separate; no zero-outage claim.
+
+Subsequent candidate strengthens the native rolling private transaction,
+with exact original independent decision/quote/pinned local-risk limits and
+current acknowledged batch/time/deadline checks both outside and **inside**
+the existing SQLite transaction: after lock acquisition, after aggregate
+risk and duplicate calculation, after ticket insert, after event insert,
+after rollback and after close. A lost current receipt returns STALE,
+not completed WITHHELD; it clears the candidate summary and leaves the
+minute eligible for the original in-minute retry. A current actual cumulative
+risk denial stays WITHHELD. Positive real candidates remain rollback only.
+No changes to strategies, thresholds, REST/WS, time budget or reconnect
+eligibility. The one-shot legacy rehearsal retains its original behavior.
+
+Extend existing native storage self-test in its isolated synthetic DB with
+6 stale rollback coordinates and 5 stale isolated commit coordinates,
+including between the atomic row writes, rejection at cumulative risk
+assessment, positive current rollback, fresh isolated commit and unchanged
+restart/duplicate/expiry/integrity checks. No real publication entry point
+is enabled. Actual offline emulator must run the self-test through the real
+native button, verify its result and isolated cleanup, with named log
+evidence preserved before the online log clear. This is a synthetic
+transaction/atomicity proof, not proof of a durable real publication permit
+or full live lifecycle. Final real commit/display, original lifecycle
+continuity on reconnect, and actual signer are not yet complete.
+
+Local updated mobile static contract: 26/26 passed; retained pure native
+rolling and original independent replay/fresh-recovery/history suites passed.
+Actual Android
+SQLite, build, offline firewall and fresh online recovery require the new
+CI run. No production deployment or expense.

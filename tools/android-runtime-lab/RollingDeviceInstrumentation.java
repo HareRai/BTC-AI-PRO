@@ -159,6 +159,20 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
         check(!strategy().contains("关键周期冲突"),"actual_webview_native_invalidation");
         js("window.endRollingRun(901);true");
         check(!strategy().contains("关键周期冲突"),"actual_webview_end_run");
+        // Exercise the actual candidate's pinned synthetic SQLite self-test,
+        // using its real native button and worker, under the offline firewall.
+        main(()->{
+            Button b=(Button)field("storageCheck");
+            check(b.isEnabled(),"actual_native_storage_selftest_enabled");
+            check(b.performClick(),"actual_native_storage_selftest_clicked");
+        });
+        waitStatus("存储自检通过（模拟）",60000L);
+        check(status().contains("6个回滚时序与5个隔离提交时序断点均拒绝")&&
+            status().contains("独立测试数据库已清理")&&status().contains("未发布真实策略"),
+            "actual_native_sqlite_guarded_atomic_rollback");
+        File dbdir=getTargetContext().getDatabasePath("btc-local-selftest-probe.db").getParentFile();
+        File[] files=dbdir.listFiles((dir,name)->name.startsWith("btc-local-selftest-"));
+        check(files!=null&&files.length==0,"actual_native_isolated_database_cleanup");
     }
     void installEvidenceHook()throws Exception{
         File old=new File(getTargetContext().getFilesDir(),"rolling-public-initial.json");

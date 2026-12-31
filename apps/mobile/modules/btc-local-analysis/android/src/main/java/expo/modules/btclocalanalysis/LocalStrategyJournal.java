@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.json.JSONObject;
 import org.json.JSONException;
 
@@ -103,7 +104,42 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
     String rehearseAfterIndependentValidation(String source,LocalPublicationGate.Limits limits,long at) throws JSONException {
         return write(source,limits,at,false);
     }
+    enum Rehearsal { ACCEPTED, DENIED, STALE }
+    private static final class StaleEvidence extends RuntimeException {}
+    private static void requireCurrent(BooleanSupplier current) {
+        if(!current.getAsBoolean())throw new StaleEvidence();
+    }
+    /**
+     * Rolling-only transaction proof. The exact native checkpoint must
+     * survive the entire SQLite read/write/rollback, including the time
+     * spent waiting for a transaction. STALE is not a completed decision.
+     * This path has no commit option and never exposes a ticket.
+     */
+    Rehearsal rehearseCurrent(String source,LocalPublicationGate.Limits limits,long at,
+                               BooleanSupplier current) throws JSONException {
+        if(current==null)return Rehearsal.STALE;
+        try {
+            String denial=write(source,limits,at,false,current);
+            requireCurrent(current); // after endTransaction/rollback
+            return denial==null?Rehearsal.ACCEPTED:Rehearsal.DENIED;
+        } catch(StaleEvidence e){return Rehearsal.STALE;}
+    }
+    // Deliberately isolated test-only commit path. This proves rollback for
+    // a changing guard inside actual SQLite; it is NOT a real publication permit.
+    Rehearsal storeSyntheticCurrentForSelfTest(String source,LocalPublicationGate.Limits limits,long at,
+                                               BooleanSupplier current) throws JSONException {
+        if(!testOnly)throw new IllegalStateException("synthetic commit forbidden in real journal");
+        if(current==null)return Rehearsal.STALE;
+        try {
+            return write(source,limits,at,true,current)==null?Rehearsal.ACCEPTED:Rehearsal.DENIED;
+        }catch(StaleEvidence e){return Rehearsal.STALE;}
+    }
     private String write(String source,LocalPublicationGate.Limits limits,long at,boolean commit) throws JSONException {
+        return write(source,limits,at,commit,()->true);
+    }
+    private String write(String source,LocalPublicationGate.Limits limits,long at,boolean commit,
+                         BooleanSupplier current) throws JSONException {
+        requireCurrent(current);
         if(limits==null) return "风险参数未核实";
         JSONObject json=new JSONObject(source);
         if(json.has("published") || !"BTC-USDT".equals(json.optString("symbol")) ||
@@ -113,6 +149,7 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
+            requireCurrent(current); // after SQLite obtains the write transaction
             // Detect orphan/partial data, including an externally damaged journal.
             try(Cursor c=db.rawQuery("SELECT count(*) FROM strategy_ticket t WHERE NOT EXISTS(SELECT 1 FROM strategy_event e WHERE e.ticket=t.id)",null)){
                 if(!c.moveToFirst()||c.getLong(0)!=0) throw new IllegalStateException("策略记录缺失");
@@ -125,11 +162,14 @@ final class LocalStrategyJournal extends SQLiteOpenHelper {
                 while(c.moveToNext()) active.add(plan(new JSONObject(c.getString(0))));
             }
             String denial=LocalPublicationGate.reject(candidate,active,seen,limits,at);
+            requireCurrent(current); // after cumulative checks, including a denial
             if(denial!=null) return denial;
             json.put("published",at);
             db.execSQL("INSERT INTO strategy_ticket VALUES(?,?,?,?)",
                 new Object[]{candidate.id,candidate.signal,candidate.expires,json.toString()});
+            requireCurrent(current); // a raced partial write must roll back
             event(db,candidate.id,at,"等待入场","发布原始快照，尚未成交");
+            requireCurrent(current); // both rows present inside transaction only
             if(commit)db.setTransactionSuccessful();
             return null;
         } finally {db.endTransaction();}

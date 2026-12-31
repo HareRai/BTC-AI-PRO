@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -96,7 +97,34 @@ final class NativeJournalSelfTest {
             JSONObject first=cases.getJSONObject(0),ticket=first.getJSONObject("ticket");
             long at=first.getLong("at"),signal=ticket.getLong("signal"),expires=ticket.getLong("expires");
             String id=ticket.getString("id"),body=ticket.toString();
-            require(journal.storeSyntheticForSelfTest(body,limits(first),at)==null,"synthetic commit");
+            // Exact same real SQLite write path, but never the real journal.
+            // Lose the native checkpoint at each internal boundary, including
+            // between ticket/event inserts and after both inserts. The last
+            // rehearsal boundary is after the actual transaction rollback.
+            for(int rejectAt=1;rejectAt<=6;rejectAt++){
+                AtomicInteger calls=new AtomicInteger();
+                final int failAt=rejectAt;
+                require(journal.rehearseCurrent(body,limits(first),at,
+                    ()->calls.incrementAndGet()!=failAt)==LocalStrategyJournal.Rehearsal.STALE,
+                    "stale rolling rehearsal "+rejectAt);
+                require(calls.get()==rejectAt,"stale rehearsal stops at checkpoint "+rejectAt);
+                empty(journal.getReadableDatabase());
+            }
+            for(int rejectAt=1;rejectAt<=5;rejectAt++){
+                AtomicInteger calls=new AtomicInteger();
+                final int failAt=rejectAt;
+                require(journal.storeSyntheticCurrentForSelfTest(body,limits(first),at,
+                    ()->calls.incrementAndGet()!=failAt)==LocalStrategyJournal.Rehearsal.STALE,
+                    "stale isolated atomic commit "+rejectAt);
+                require(calls.get()==rejectAt,"stale atomic write stops at checkpoint "+rejectAt);
+                empty(journal.getReadableDatabase());
+            }
+            AtomicInteger fresh=new AtomicInteger();
+            require(journal.rehearseCurrent(body,limits(first),at,()->{fresh.incrementAndGet();return true;})
+                ==LocalStrategyJournal.Rehearsal.ACCEPTED&&fresh.get()==6,"current transaction rollback");
+            empty(journal.getReadableDatabase());
+            require(journal.storeSyntheticCurrentForSelfTest(body,limits(first),at,()->true)
+                ==LocalStrategyJournal.Rehearsal.ACCEPTED,"current isolated synthetic commit");
             SQLiteDatabase db=journal.getReadableDatabase();
             require(count(db,"strategy_ticket")==1&&count(db,"strategy_event")==1,"atomic pair");
             String frozen=single(db,"SELECT body FROM strategy_ticket WHERE id=?",id);
@@ -106,6 +134,11 @@ final class NativeJournalSelfTest {
             db=journal.getWritableDatabase();
             require(frozen.equals(single(db,"SELECT body FROM strategy_ticket WHERE id=?",id)),"restart snapshot");
             require("重复或过期信号".equals(journal.storeSyntheticForSelfTest(body,limits(first),at)),"duplicate");
+            require(journal.rehearseCurrent(body,limits(first),at,()->true)
+                ==LocalStrategyJournal.Rehearsal.DENIED,"current cumulative denial");
+            AtomicInteger deniedCalls=new AtomicInteger();
+            require(journal.rehearseCurrent(body,limits(first),at,()->deniedCalls.incrementAndGet()!=3)
+                ==LocalStrategyJournal.Rehearsal.STALE&&deniedCalls.get()==3,"stale cumulative denial is incomplete");
             require(count(db,"strategy_ticket")==1&&count(db,"strategy_event")==1,"duplicate no mutation");
             denied(db,"UPDATE strategy_ticket SET body='{}'");
             denied(db,"DELETE FROM strategy_ticket");
@@ -137,6 +170,6 @@ final class NativeJournalSelfTest {
             }
         }
         require(complete,"execution");
-        return "存储自检通过（模拟）\n12组合成策略回滚后0记录；保存、重启、去重、只追加暂停/过期、不可变、完整性与外键通过。独立测试数据库已清理。未发布真实策略。";
+        return "存储自检通过（模拟）\n12组合成策略回滚后0记录；6个回滚时序与5个隔离提交时序断点均拒绝并保留原记录；保存、重启、去重、只追加暂停/过期、不可变、完整性与外键通过。独立测试数据库已清理。未发布真实策略。";
     }
 }
