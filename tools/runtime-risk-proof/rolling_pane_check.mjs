@@ -223,4 +223,13 @@ test("unknown, wrong serial, or publication-bearing denial cannot inject diagnos
     assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)),{failed:true,reason:"PANE_PROTOCOL"});
   }
 });
+test("strict gate preserves only fixed first-cause and exact serial",()=>{
+  for(const [diagnostic,expected] of [["PAIR_1m_MISMATCH","PAIR_1m_MISMATCH"],
+      ["MARKET_COHERENCE","MARKET_COHERENCE"],["INSPECTION_PROFILE","INSPECTION_PROFILE"],["leak private","UNKNOWN"],["MARKET_COHERENCE\n","UNKNOWN"]]){
+    const h=setup(),w=h.start();h.send(17,1,"rolling_start");
+    w.emit({id:17,serial:1,stage:"failed",publish:false,reason:"INITIAL_STRICT_GATE",diagnostic,profile:"private"});
+    assert.equal(w.terminated,true);
+    assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)),{failed:true,reason:"INITIAL_STRICT_GATE",diagnostic:expected});
+  }
+});
 console.log("rolling pane checks: "+passed);

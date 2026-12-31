@@ -151,17 +151,22 @@ class ContinuousObservation:
                     self._read(page, self.wall, self.elapsed)
 
             recovery = None
+            inspection_stage = "INSPECTION"
 
             def inspect(observation, sid, raw, clock):
-                nonlocal recovery
+                nonlocal recovery, inspection_stage
+                inspection_stage = "INSPECTION_VOLUME"
                 if "volumeRecovery" in packet:
                     recovery = verify_volume_recovery(
                         packet["volumeRecovery"], self.identity[1], observation.records)
+                inspection_stage = "INSPECTION_PROFILE"
                 risk = RiskInputs()
                 risk.configure(profile)
                 end = clock[0]
                 try:
                     for name in ("contracts", "premiumIndex", "fundingRate"):
+                        inspection_stage = {"contracts":"INSPECTION_CONTRACTS","premiumIndex":"INSPECTION_PREMIUM",
+                                            "fundingRate":"INSPECTION_FUNDING"}[name]
                         value = raw[name]
                         clock[0] = value["received"]
                         if not risk.accept(observation, sid, name, value["requested"],
@@ -169,6 +174,7 @@ class ContinuousObservation:
                             raise ValueError("initial risk evidence")
                 finally:
                     clock[0] = end
+                inspection_stage = "INSPECTION_VIEW"
                 if not risk.view(observation, sid)["ready"]:
                     raise ValueError("initial risk/profile")
                 self.observation, self.risk = observation, risk
@@ -180,7 +186,9 @@ class ContinuousObservation:
             else:
                 result = check_live_recording(packet, periods, inspection=inspect)
             if not result.get("ready") or result.get("inspection") is not True:
-                return self.fail("initial strict admission failed")
+                detail=result.get("diagnostic","UNKNOWN")
+                return dict(self.fail("initial strict admission failed"),
+                            diagnostic=inspection_stage if detail=="INSPECTION" else detail)
             # Never 'promote' an initial frozen capture to a current strategy.
             return self.receipt("awaiting current same-session checkpoint",
                                 **({"volume_recovery": recovery} if recovery is not None else {}))

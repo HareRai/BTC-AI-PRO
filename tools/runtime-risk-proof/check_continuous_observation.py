@@ -145,6 +145,23 @@ def check(check_strategy=False):
     record("both original 3500ms floors satisfied", accepted.start(p, pairs, SETTINGS), False)
     assert accepted.observation is not None
 
+    # The exact first failing gate must survive the rolling inspection without
+    # exposing market data, private profile, payload or any positive result.
+    p, pairs = initial()
+    pairs["1m"][1]["rows"][-1]["volume"]="11"
+    rejected=ContinuousObservation()
+    result=record("first closed pair mismatch is typed",rejected.start(p,pairs,SETTINGS),False)
+    assert result["diagnostic"]=="PAIR_1m_MISMATCH" and rejected.observation is None
+    p,pairs=initial()
+    rejected=ContinuousObservation()
+    result=record("explicit malformed profile remains typed denial",rejected.start(p,pairs,{"private":"not exported"}),False)
+    assert result["diagnostic"]=="INSPECTION_PROFILE" and rejected.observation is None
+    p,pairs=initial()
+    p["riskInputs"]["premiumIndex"]["raw"]["data"]["nextFundingTime"]=p["wall"]
+    rejected=ContinuousObservation()
+    result=record("premium rollover remains typed denial",rejected.start(p,pairs,SETTINGS),False)
+    assert result["diagnostic"]=="RISK_PREMIUM" and rejected.observation is None
+
     def make():
         s = ContinuousObservation()
         p, pairs = initial()

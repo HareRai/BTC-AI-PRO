@@ -105,6 +105,7 @@ class Observation(core.Core):
         self.stats = Counter()
         self.started = 0
         self.last_failure = None
+        self.last_closed_failure = None
 
     def opened(self, send):
         self.reset()
@@ -144,6 +145,7 @@ class Observation(core.Core):
             return False
 
     def reconciled(self, session, period, pair):
+        self.last_closed_failure = None
         if (session != self.generation or self.state != "connected" or self.ws is None
             or period not in STEPS):
             return False
@@ -152,7 +154,18 @@ class Observation(core.Core):
             if any(page["requested"] < self.started for page in pair):
                 raise Invalid("previous session")
             records = confirmed_period(period, pair, at)
-        except (ValueError, KeyError, TypeError, ArithmeticError):
+        except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            # Fixed diagnostics only, never raw exception or market rows.
+            codes = {"缺少双次观察":"SHAPE", "收盘边界已变化或请求时间无效":"CLOCK",
+                     "K 线数量不足或异常":"COUNT", "未收盘、重复、缺口或最新 K 线未确认":"ROWS",
+                     "两次 K 线数据不一致":"MISMATCH", "previous session":"CLOCK",
+                     "invalid request timing":"CLOCK", "crossed close":"CLOCK",
+                     "timestamp":"BOUNDARY", "boundary":"BOUNDARY", "gap":"GAP",
+                     "conflicting duplicate":"ROWS", "no closed candles":"ROWS",
+                     "shape":"SHAPE", "empty":"COUNT", "numeric":"NUMBER", "range":"NUMBER",
+                     "OHLC":"NUMBER", "abnormal range":"NUMBER"}
+            tag = exc.args[0] if isinstance(exc, Invalid) and len(exc.args)==1 else None
+            self.last_closed_failure = codes.get(tag,"OTHER") if isinstance(tag,str) else "OTHER"
             self.records.pop(period, None)
             self.latest.pop(period, None)
             self.pending.add(period)

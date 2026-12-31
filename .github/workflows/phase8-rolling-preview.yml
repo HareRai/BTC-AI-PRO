@@ -167,9 +167,12 @@ jobs:
           cp "$apk" "$RUNNER_TEMP/preview/disposable-preview-$version.apk"
           sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p' "$RUNNER_TEMP/manifest" > "$RUNNER_TEMP/preview/apk-info-$version.txt"
           "$sdk" verify --print-certs "$apk" >> "$RUNNER_TEMP/preview/apk-info-$version.txt"
-          # Separate offline WebView test APK, never in the candidate.
+          # Separate offline WebView and online evidence test APK, never in the candidate.
+          ! grep -Fq 'rolling-public-evidence-hook.js' "$RUNNER_TEMP/contents"
           testdir="$RUNNER_TEMP/rolling-instrument"
-          mkdir -p "$testdir/classes" "$testdir/dex"
+          mkdir -p "$testdir/classes" "$testdir/dex" "$testdir/assets"
+          cp "$GITHUB_WORKSPACE/tools/android-runtime-lab/rolling-public-evidence-hook.js" "$testdir/assets/"
+          node "$GITHUB_WORKSPACE/tools/android-runtime-lab/rolling-public-evidence-hook-check.mjs" "$testdir/assets/rolling-public-evidence-hook.js"
           platform="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
           toolsdir="$(dirname "$sdk")"
           javac --release 8 -cp "$platform" -d "$testdir/classes" "$GITHUB_WORKSPACE/tools/android-runtime-lab/RollingDeviceInstrumentation.java" "$GITHUB_WORKSPACE/tools/android-runtime-lab/StableNetworkWindow.java"
@@ -181,7 +184,7 @@ jobs:
             <instrumentation android:name="org.btcaipro.rollinglab.RollingDeviceInstrumentation" android:targetPackage="com.btcaipro.app.previewhistory"/>
           </manifest>
           XML
-          "$toolsdir/aapt" package -f -M "$testdir/AndroidManifest.xml" -I "$platform" -F "$testdir/raw.apk"
+          "$toolsdir/aapt" package -f -M "$testdir/AndroidManifest.xml" -I "$platform" -A "$testdir/assets" -F "$testdir/raw.apk"
           (cd "$testdir/dex"; zip -q -j "$testdir/raw.apk" classes.dex)
           "$toolsdir/zipalign" -f 4 "$testdir/raw.apk" "$testdir/aligned.apk"
           "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$testdir/rollinglab.apk" "$testdir/aligned.apk"
@@ -355,8 +358,18 @@ jobs:
           "$ADB" logcat -c
           "$ADB" shell am instrument -w -e online true org.btcaipro.rollinglab/.RollingDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"
           "$ADB" logcat -d -v threadtime -s BTCObservation:I System.out:I ConnectivityService:D > "$RUNNER_TEMP/upgrade-evidence/rolling-online-log.txt"
+          # Only the disposable instrumentation sees public inputs. Collect
+          # after verdict, not during the original 95-second admission.
+          public_file="$RUNNER_TEMP/upgrade-evidence/rolling-public-initial.json"
+          if "$ADB" shell test -f /data/user/0/com.btcaipro.app.previewhistory/files/rolling-public-initial.json; then
+            "$ADB" pull /data/user/0/com.btcaipro.app.previewhistory/files/rolling-public-initial.json "$public_file"
+            sha256sum "$public_file" > "$RUNNER_TEMP/upgrade-evidence/rolling-public-initial.sha256"
+            node "$GITHUB_WORKSPACE/tools/runtime-risk-proof/replay_android_initial.mjs" "$GITHUB_WORKSPACE/apps/mobile/modules/btc-local-analysis/android/src/main/assets/btc-local" "$public_file" "$GITHUB_WORKSPACE/tools/runtime-risk-proof/check_continuous_observation.py" "$RUNNER_TEMP/upgrade-evidence/rolling-public-replay.json"
+          fi
           grep -q 'ROLLING_ANDROID_ONLINE_PASS checks=' "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"
           ! grep -q 'ROLLING_DEVICE_FAIL' "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"
+          test -s "$public_file"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["accepted"] is True and r["publish"] is False' "$RUNNER_TEMP/upgrade-evidence/rolling-public-replay.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

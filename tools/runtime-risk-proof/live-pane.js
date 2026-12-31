@@ -364,10 +364,11 @@ function stopRollingPane(){
   if(rollingRun)resetRollingAnalysis(rollingRun);
   rollingRun=undefined;
 }
+const rollingGateDetail=/^(?:PACKET|FRAME|PERIODS|ACK|PAIR_(?:1m|5m|15m|30m|1h|4h|1d|1w)_(?:SHAPE|CLOCK|COUNT|ROWS|MISMATCH|BOUNDARY|NUMBER|GAP|OTHER|ACK|ROLLOVER)|RISK_(?:MISSING|CONTRACTS|PREMIUM|FUNDING)|MARKET_(?:COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|QUOTE_AMBIGUITY|OTHER)|INSPECTION(?:_(?:VOLUME|PROFILE|CONTRACTS|PREMIUM|FUNDING|VIEW))?|UNKNOWN)$/;
 const rollingFailureCodes=new Set(["INITIAL_REST_PACING","INITIAL_REST_CLOCK","INITIAL_STRICT_GATE","INITIAL_CLOCK","INITIAL_MODE","INITIAL_PROTOCOL"]);
-function failRollingPane(r,reason="PANE_PROTOCOL"){
+function failRollingPane(r,reason="PANE_PROTOCOL",diagnostic){
   if(rollingRun!==r)return;
-  r.failed=true;r.failure=reason;r.pending=null;r.receipt=null;resetRollingAnalysis(r);
+  r.failed=true;r.failure=reason;r.failureDiagnostic=diagnostic;r.pending=null;r.receipt=null;resetRollingAnalysis(r);
   if(r.worker){r.worker.terminate();r.worker=null;}
   livePanel.textContent="持续会话核验已停止；行情和风险结果不可用。";
   riskPanel.textContent="本次持续核验未完成，不发布策略。";
@@ -386,7 +387,8 @@ function startRollingPane(id,profile){
       const v=e.data,p=r.pending;
       if(p?.sent&&p.mode==="rolling_start"&&v?.id===id&&v.serial===p.serial&&
          v.stage==="failed"&&v.publish===false&&rollingFailureCodes.has(v.reason)){
-        failRollingPane(r,v.reason);return;
+        const diagnostic=v.reason==="INITIAL_STRICT_GATE"?(typeof v.diagnostic==="string"&&v.diagnostic.trim()===v.diagnostic&&rollingGateDetail.test(v.diagnostic)?v.diagnostic:"UNKNOWN"):undefined;
+        failRollingPane(r,v.reason,diagnostic);return;
       }
       if(!p||!p.sent||v?.id!==id||v.serial!==p.serial||v.stage!==rollingStages[p.mode]||
           v.publish!==false||typeof v.ready!=="boolean"){failRollingPane(r);return;}
@@ -486,7 +488,7 @@ window.rollingAction=(id,serial,mode)=>{
 };
 window.takeRollingReceipt=(id,serial)=>{
   const r=rollingRun;
-  if(r?.id!==id||r.failed)return JSON.stringify({failed:true,reason:r?.id===id?r.failure:"PANE_PROTOCOL"});
+  if(r?.id!==id||r.failed)return JSON.stringify({failed:true,reason:r?.id===id?r.failure:"PANE_PROTOCOL",...(r?.id===id&&r.failureDiagnostic?{diagnostic:r.failureDiagnostic}:{})});
   if(r.receipt?.serial!==serial)return null;
   const v=r.receipt;r.receipt=null;return JSON.stringify(v);
 };

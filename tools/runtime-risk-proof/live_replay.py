@@ -109,8 +109,13 @@ def check_live_recording(packet, periods, profile=None, inspection=None, *, dual
 
 
 def _check_live_recording(packet, periods, profile=None, inspection=None, *, prefix_only=False, dual=False):
-    def fail(reason):
+    stage="PACKET"
+    def fail(reason, diagnostic=None):
         result={"ready":False,"reason":reason,"publish":False}
+        # The rolling inspection path keeps an exact bounded first gate.
+        # Historical/prefix callers retain their original result contract.
+        if inspection is not None:
+            result["diagnostic"]=diagnostic or stage
         if prefix_only:
             result["prefix_ok"]=False
         if profile is not None:
@@ -151,11 +156,12 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             return fail("采集身份异常")
         if not 0<=elapsed-mono<95000 or not 0<=end-start<=95000 or abs((end-start)-(elapsed-mono))>500:
             return fail("采集时间范围或系统时钟异常")
+        stage="FRAME"
         frames=packet["frames"]
         if not isinstance(frames,list) or not 0<len(frames)<=MAX_FRAMES:
             return fail("实时消息数量异常")
         if not prefix_only and (not isinstance(periods,dict) or set(periods)!=set(STEPS)):
-            return fail("收盘周期不完整")
+            return fail("收盘周期不完整","PERIODS")
         clock=[start]
         core.now=lambda: clock[0]
         core.time=SimpleNamespace(time=lambda:clock[0]/1000)
@@ -192,7 +198,7 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
                 ack_at=wall
             wall_prev,mono_prev=wall,offset
         if ack_at is None:
-            return fail("逐笔成交通道订阅未确认" if dual else "九频道订阅未全部确认")
+            return fail("逐笔成交通道订阅未确认" if dual else "九频道订阅未全部确认","ACK")
         isolated=getattr(o,"early_count",0)
         if getattr(o,"early_open",None) is not None or getattr(o,"early_confirmed",0)!=isolated:
             return fail("1m过早帧尚未获得独立合法更新")
@@ -206,18 +212,21 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             return {"prefix_ok":True,"ready":False,"publish":False,
                     "reason":"初始消息核验通过，仅允许继续读取"}
         for period in STEPS:
+            stage="PAIR_"+period+"_OTHER"
             pair=periods[period]
             if not isinstance(pair,list) or len(pair)!=2 or any(page["requested"]<ack_at for page in pair):
-                return fail(period+" 收盘双次读取早于订阅确认或缺失")
+                return fail(period+" 收盘双次读取早于订阅确认或缺失","PAIR_"+period+"_ACK")
             if any(page.get("end") != boundary(period,end) for page in pair):
-                return fail(period+" 采集期间已出现新收盘，旧K线不可用于当前策略")
+                return fail(period+" 采集期间已出现新收盘，旧K线不可用于当前策略","PAIR_"+period+"_ROLLOVER")
             if not o.reconciled(sid,period,pair):
-                return fail(period+" 收盘双次核验失败")
+                return fail(period+" 收盘双次核验失败","PAIR_"+period+"_"+(o.last_closed_failure or "OTHER"))
+        stage="RISK_MISSING"
         inputs=packet.get("riskInputs")
         required={"contracts","premiumIndex","fundingRate"}
         if not isinstance(inputs,dict) or set(inputs)!=required:
             return fail("同会话合约或资金费证据缺失")
         for name in sorted(required):
+            stage={"contracts":"RISK_CONTRACTS","premiumIndex":"RISK_PREMIUM","fundingRate":"RISK_FUNDING"}[name]
             row=inputs[name]
             requested,received,raw=(row[k] for k in ("requested","received","raw"))
             if (type(requested) is not int or type(received) is not int or
@@ -243,9 +252,14 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
                     or len({r["fundingTime"] for r in data})!=len(data)
                     or not 0<=end-received<=core.TTL[name]):
                     return fail("资金费历史时间或重复异常")
+        stage="MARKET_OTHER"
         result=o.capture(sid)
         if not result["ready"]:
-            return fail("实时行情未就绪 · "+result.get("detail",result["reason"]))
+            market={"closed_coherence":"MARKET_COHERENCE","stale":"MARKET_STALE",
+                    "gap":"MARKET_GAP","recovering":"MARKET_RECOVERING",
+                    "quote/history gate":"MARKET_QUOTE_HISTORY","limited":"MARKET_LIMITED"}
+            detail = "MARKET_QUOTE_AMBIGUITY" if o.item("price").get("reason")=="quote_order_ambiguity" else market.get(result["reason"],"MARKET_OTHER")
+            return fail("实时行情未就绪 · "+result.get("detail",result["reason"]),detail)
         output={"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
                 "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,
                 "as_of":end,"publish":False}
@@ -253,6 +267,7 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             output["isolated_1m_frames"]=o.early_discarded
             output["reason"]+=f"；已隔离{o.early_discarded}条提前到达的1m帧，并取得独立合法更新"
         if inspection is not None:
+            stage="INSPECTION"
             # Trusted local module callback only, never an input-provided callable.
             output["inspection"]=inspection(o,sid,inputs,clock)
             return output

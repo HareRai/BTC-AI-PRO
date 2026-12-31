@@ -25,6 +25,7 @@ function fail(id){
 // Foreground continuation protocol. The worker never publishes a strategy;
 // only an exact serial-native finalization can return a private rollback
 // payload; all other replies contain bounded state and public refresh names.
+const initialGateDetail=/^(?:PACKET|FRAME|PERIODS|ACK|PAIR_(?:1m|5m|15m|30m|1h|4h|1d|1w)_(?:SHAPE|CLOCK|COUNT|ROWS|MISMATCH|BOUNDARY|NUMBER|GAP|OTHER|ACK|ROLLOVER)|RISK_(?:MISSING|CONTRACTS|PREMIUM|FUNDING)|MARKET_(?:COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|QUOTE_AMBIGUITY|OTHER)|INSPECTION(?:_(?:VOLUME|PROFILE|CONTRACTS|PREMIUM|FUNDING|VIEW))?|UNKNOWN)$/;
 const needsAllowed=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w","risk:contracts","risk:premiumIndex","risk:fundingRate"]);
 const analysisReasons=new Set(["关键周期冲突","行情或结构变化","无合格候选或风控拒绝","独立风控验证未通过","候选通过独立校验，尚未发布",
   ...["1m","5m","15m","30m","1h","4h","1d","1w"].map(k=>k+" 极端波动")]);
@@ -72,7 +73,8 @@ async function rolling(id,mode,packet,periods,profile,serial){
         "initial strict admission failed":"INITIAL_STRICT_GATE","initial clock":"INITIAL_CLOCK",
         "admission mode mismatch":"INITIAL_MODE","initial protocol":"INITIAL_PROTOCOL"};
       const reason=Object.hasOwn(codes,result.reason)?codes[result.reason]:"INITIAL_PROTOCOL";
-      self.postMessage({id,serial,stage:"failed",reason,publish:false});
+      const diagnostic=reason==="INITIAL_STRICT_GATE"?(typeof result.diagnostic==="string"&&result.diagnostic.trim()===result.diagnostic&&initialGateDetail.test(result.diagnostic)?result.diagnostic:"UNKNOWN"):undefined;
+      self.postMessage({id,serial,stage:"failed",reason,publish:false,...(diagnostic?{diagnostic}:{})});
       self.close();return;
     }
     const next=start?packet.frames.length:packet.first+packet.frames.length;

@@ -722,7 +722,13 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     if(!java.util.Set.of("INITIAL_REST_PACING","INITIAL_REST_CLOCK","INITIAL_STRICT_GATE",
                         "INITIAL_CLOCK","INITIAL_MODE","INITIAL_PROTOCOL","PANE_PROTOCOL").contains(reason))
                         reason="PANE_PROTOCOL";
-                    android.util.Log.i("BTCObservation","rolling_worker_failure mode="+mode+" serial="+serial+" reason="+reason);
+                    String diagnostic=receipt.optString("diagnostic","");
+                    if(!"INITIAL_STRICT_GATE".equals(reason))diagnostic="";
+                    else if(!diagnostic.matches("^(?:PACKET|FRAME|PERIODS|ACK|PAIR_(?:1m|5m|15m|30m|1h|4h|1d|1w)_(?:SHAPE|CLOCK|COUNT|ROWS|MISMATCH|BOUNDARY|NUMBER|GAP|OTHER|ACK|ROLLOVER)|RISK_(?:MISSING|CONTRACTS|PREMIUM|FUNDING)|MARKET_(?:COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|QUOTE_AMBIGUITY|OTHER)|INSPECTION(?:_(?:VOLUME|PROFILE|CONTRACTS|PREMIUM|FUNDING|VIEW))?|UNKNOWN)$"))diagnostic="UNKNOWN";
+                    android.util.Log.i("BTCObservation","rolling_worker_failure mode="+mode+" serial="+serial+" reason="+reason+
+                        (diagnostic.isEmpty()?"":" diagnostic="+diagnostic));
+                    if("rolling_start".equals(mode)&&reason.startsWith("INITIAL_"))
+                        throw new RollingInitialGateDenied(reason,diagnostic);
                     throw new IllegalStateException("rolling receipt rejected");
                 }
                 if(receiptInteger(receipt,"id")!=run||
@@ -751,6 +757,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
         return Base64.encodeToString(bytes,Base64.NO_WRAP);
     }
     private static final class RollingWireEnded extends Exception {}
+    private static final class RollingInitialGateDenied extends Exception {
+        final String code;
+        RollingInitialGateDenied(String reason,String detail){code=reason+(detail.isEmpty()?"":" / "+detail);}
+    }
     private static final class RollingOutcome{
         final String reason;
         final RollingReconnectPolicy.Cause cause;
@@ -1316,6 +1326,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         else liveReason="实时会话中断或采集超时";
                     }
                 } catch(InterruptedException e){Thread.currentThread().interrupt();}
+                catch(RollingInitialGateDenied denied){liveReason="首次独立核验未通过 · "+denied.code;}
                 catch(Exception e){liveReason="实时证据读取异常";}
                 finally {
                     final RollingReconnectPolicy.Cause priorRollingCause=rollingCause;

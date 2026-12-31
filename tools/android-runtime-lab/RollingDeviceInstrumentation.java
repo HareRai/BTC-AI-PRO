@@ -31,6 +31,7 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
     private boolean online;
     private ConnectivityManager connectivity;
     private String lastTrace="";
+    private boolean evidenceHook;
     @Override public void onCreate(Bundle b){super.onCreate(b);online="true".equals(b.getString("online"));start();}
     interface Work {void run() throws Exception;}
     void main(Work w)throws Exception{
@@ -159,7 +160,43 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
         js("window.endRollingRun(901);true");
         check(!strategy().contains("关键周期冲突"),"actual_webview_end_run");
     }
+    void installEvidenceHook()throws Exception{
+        File old=new File(getTargetContext().getFilesDir(),"rolling-public-initial.json");
+        if(old.exists()&&!old.delete())throw new IOException("old fixture");
+        String source;
+        try(InputStream in=getContext().getAssets().open("rolling-public-evidence-hook.js");
+            ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] bytes=new byte[4096];int n;
+            while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
+            source=out.toString("UTF-8");
+        }
+        check("true".equals(js(source)),"actual_public_evidence_observer");
+        evidenceHook=true;
+    }
+    void savePublicEvidence()throws Exception{
+        if(!evidenceHook)return;
+        // This is AFTER online verdict/stop, never inside an admission deadline.
+        int size=Integer.parseInt(js("window.rollingLabEvidenceSize()"));
+        if(size==0){System.out.println("ROLLING_PUBLIC_EVIDENCE absent (initial worker message not reached)");return;}
+        if(size<0||size>16*1024*1024)throw new IOException("public evidence size");
+        File dest=new File(getTargetContext().getFilesDir(),"rolling-public-initial.json");
+        File tmp=new File(dest.getParentFile(),dest.getName()+".tmp");
+        StringBuilder body=new StringBuilder(size);
+        for(int from=0;from<size;from+=32768){
+            int end=Math.min(size,from+32768);
+            Object value=new JSONTokener(js("window.rollingLabEvidenceChunk("+from+","+end+")")).nextValue();
+            if(!(value instanceof String)||((String)value).length()!=end-from)throw new IOException("public evidence chunk");
+            body.append((String)value);
+        }
+        try(FileOutputStream out=new FileOutputStream(tmp)){
+            out.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        if(!tmp.renameTo(dest))throw new IOException("public evidence commit");
+        js("window.rollingLabEvidenceClear()");
+        System.out.println("ROLLING_PUBLIC_EVIDENCE captured bytes="+dest.length());
+    }
     void online(ConnectivityManager cm)throws Exception{
+        installEvidenceHook();
         stableNetworkBeforeClick();
         String first=waitSnapshot(null,240000L);
         String second=waitSnapshot(first,130000L);
@@ -204,10 +241,13 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
             type=Class.forName("expo.modules.btclocalanalysis.ClosedAnalysisPane",true,ctx.getClassLoader());
             main(()->{pane=type.getConstructor(Context.class).newInstance(a);a.setContentView((View)pane);});
             waitStatus("本地观察，需等待行情核对",30000);
-            if(online)online(cm);else offline();
+            if(online){online(cm);savePublicEvidence();}else offline();
             out.putString("stream","\n"+(online?"ROLLING_ANDROID_ONLINE_PASS":"ROLLING_WEBVIEW_OFFLINE_PASS")+" checks="+checks+"\n");
             finish(Activity.RESULT_OK,out);
         }catch(Throwable e){
+            if(online&&evidenceHook){
+                try{savePublicEvidence();}catch(Throwable diagnostic){System.out.println("ROLLING_PUBLIC_EVIDENCE export failed: "+diagnostic.getClass().getSimpleName());}
+            }
             e.printStackTrace();out.putString("stream","\nROLLING_DEVICE_FAIL "+e+"\n");
             finish(Activity.RESULT_CANCELED,out);
         }

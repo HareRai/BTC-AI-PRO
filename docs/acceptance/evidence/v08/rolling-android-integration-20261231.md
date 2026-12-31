@@ -260,3 +260,56 @@ build requires the actual CI SDK. Static mobile and bridge regressions passed
 26/26 and 22/22. No real online Android acceptance or actual-user signer yet;
 no APK for user delivery. The already validated host safety test remains
 distinct from the unfinished device test.
+
+### Seventh candidate: first independent strict gate rejection (7828ff7)
+
+[Actual Android run 52911283984](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52911283984)
+passed APK compilation, disposable upgrade, offline WebView (12/12), and the
+actual validated network preflight. On the first online acquisition, 19/19
+public REST reads finished; eight independent closed-bar pairs were requested
+and both measured inter-request clock gaps met the existing 3500ms minimum.
+The app logged 430 frames, ACK 1/1, no buffer or native gate error, acquisition
+age 73055ms, and `rolling_worker_failure mode=rolling_start serial=1
+reason=INITIAL_STRICT_GATE`. Native wire eligibility was false. OWNER_CLOSE
+followed that failure as owner cleanup, not proof of an exchange-initiated
+disconnect. No first validated real snapshot and no strategy publication.
+[Raw artifact 18309356236](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52911283984/artifacts/18309356236)
+was independently downloaded, checked and ZIP-tested (SHA256
+`71d41947e0ac48d16d3663757180b6ec5a18ccf62c8f8b5a1c1b7f6939a38a7a`).
+The preflight and pacing defect did not recur in this recording. However,
+the previous receipt collapsed several strict rejection paths and the archive
+lacks the exact public REST bodies/WS frames passed to the independent Worker.
+It cannot yet prove which inner condition denied admission.
+
+Next candidate therefore preserves the first fixed rejection category from the
+actual pair validator and inspection stages through the bundled Worker,
+WebView and native terminal receipt. It distinguishes explicit period/pair
+failures, market consistency/freshness, public risk input and configuration
+failures; unknown or malformed categories do not become valid receipts. No
+change to acceptance thresholds, check order, market inputs, strategy,
+risk controls, budgets or reconnect rules. Owner cleanup remains fail-closed.
+
+Add an instrumentation-APK-only observer forwarding the original initial
+Worker message unchanged, retaining the exact public packet and eight
+period pairs from the most recent initial request, excluding the synthetic
+reference profile and any private user input. Serialize/export only after a
+test verdict; the observer is explicitly excluded from the candidate APK.
+Archive the exact public evidence and SHA256; separately replay it with the
+same bundled WASM and existing explicit instrumentation reference profile.
+A successful online CI verdict still requires two different real minute
+snapshots, actual OS network loss, revocation, fresh recovery after the
+original cooldown and fresh independent admission; now it additionally
+requires independent initial replay. Denied real input remains denied and the
+run fails. If no initial message reached the Worker, a blank recording is
+not accepted as evidence. This is initial-admission evidence, not a complete
+continuous recording.
+
+Local bundled-source continuous protocol/strategy regressions 157/157,
+static mobile 26/26, bridge 23/23, dual and original replay/native regression
+suites and test-only observer fixture passed. These are not device-online
+evidence. Actual bundled WASM and Android build/replay still require CI;
+the exact inner market failure is not yet established or fixed. No claim of
+actual Android sustained strategy recovery, original signer continuity or
+user APK delivery. The separate authorized host controlled-reconnect long test
+remains a 7200.176s safety pass with 370.424s recorded interruption, not an
+uninterrupted or Android pass.

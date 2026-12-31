@@ -167,9 +167,15 @@ def run():
     for page in rows["5m"]:
         page["rows"][-1]["volume"]="6"
     assert not check_live_recording(p,rows,dual=True)["ready"]
+    rejected=ContinuousObservation(dual=True)
+    result=rejected.start(p,rows,SETTINGS)
+    assert result["diagnostic"]=="MARKET_COHERENCE" and rejected.observation is None
     p,rows=packet()
     rows["1m"][1]["rows"][-1]["volume"]="2"
     assert not check_live_recording(p,rows,dual=True)["ready"]
+    rejected=ContinuousObservation(dual=True)
+    result=rejected.start(p,rows,SETTINGS)
+    assert result["diagnostic"]=="PAIR_1m_MISMATCH" and rejected.observation is None
     print("PASS exact cross-period disagreement and independent pair mismatch blocked")
     s=make()
     # At next minute, quote cannot make previous windows current.
