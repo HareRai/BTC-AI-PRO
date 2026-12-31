@@ -7,7 +7,7 @@ const path=require("node:path");
 const file=path.join(__dirname,"nts-rolling-worker.js");
 const src=fs.readFileSync(file,"utf8").replace('import {loadPyodide} from "./pyodide.mjs";','const loadPyodide=mockLoad;');
 assert(!/JSON\.parse\(raw\)/.test(src),"native raw JSON is never parsed numerically in JS");
-const expected=["reference_clock.py","interval_study.py","receipt_replay.py","projection_study.py","market_projection_study.py","native_capture_replay.py","fixed_envelope_study.py","dual_continuous_study.py","rolling_native_receipt_study.py","rolling_reference_chain.py","web_monotonic_mapping_study.py","rolling_worker_protocol.py",
+const expected=["reference_clock.py","interval_study.py","receipt_replay.py","projection_study.py","market_projection_study.py","native_capture_replay.py","fixed_envelope_study.py","dual_continuous_study.py","rolling_native_receipt_study.py","rolling_reference_chain.py","web_monotonic_mapping_study.py","rolling_worker_protocol.py","exact_closed_cache.py",
  "closed_feed.py","live_core.py","live_observation.py","dual_observation.py","cross_period_coherence.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py","closed_settlement_policy.py"];
 const globals=new Map(),calls=[],responses=[];
 const py={FS:{mkdirTree(){},writeFile(){}},loadPackage:async()=>{},globals:{set:(k,v)=>globals.set(k,v),delete:k=>globals.delete(k)},
