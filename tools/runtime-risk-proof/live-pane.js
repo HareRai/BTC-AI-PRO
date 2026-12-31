@@ -333,40 +333,40 @@ function boundedRollingAnalysis(v){
     rollingAnalysisReasons.has(v.reason)&&Array.isArray(v.periods)&&v.periods.length===8&&v.periods.every(d=>[-1,0,1].includes(d))&&
     Array.isArray(v.families)&&v.families.length===6&&v.families.every(d=>[0,1,2].includes(d));
 }
-function clearRollingAnalysis(r){
+function resetRollingAnalysis(r){
   if(r?.analysisTimer)clearTimeout(r.analysisTimer);
   if(r){r.analysis=null;r.analysisTimer=null;}
   strategy.textContent="未开放真实策略单。";
 }
 function renderRollingAnalysis(r){
   const v=r.analysis;
-  if(!v||Date.now()<v.at||Math.floor(Date.now()/60000)!==Math.floor(v.at/60000)){clearRollingAnalysis(r);return;}
+  if(!v||Date.now()<v.at||Math.floor(Date.now()/60000)!==Math.floor(v.at/60000)){resetRollingAnalysis(r);return;}
   const time=new Date(v.at).toLocaleTimeString("zh-CN",{hour12:false});
   const trends=v.periods.map((d,i)=>analysisPeriods[i]+" "+({"-1":"下行","0":"中性","1":"上行"}[d]));
   const families=v.families.map((d,i)=>analysisFamilies[i]+"："+["风险门阻断","结构条件存在（不代表可执行）","结构条件不足"][d]);
   strategy.textContent="本分钟独立实时分析快照（"+time+"；非可执行策略）\n"+
     "决策："+v.reason+"\n"+trends.join(" · ")+"\n"+families.join(" · ");
 }
-window.clearRollingAnalysis=id=>{if(rollingRun?.id===id)clearRollingAnalysis(rollingRun);};
+window.clearRollingAnalysis=id=>{if(rollingRun?.id===id)resetRollingAnalysis(rollingRun);};
 window.rollingAnalysis=(id,v)=>{
   const r=rollingRun;
   if(r?.id!==id||r.failed)return;
   if(!boundedRollingAnalysis(v)||Date.now()<v.at||Date.now()-v.at>2000||
-     Math.floor(Date.now()/60000)!==Math.floor(v.at/60000)){clearRollingAnalysis(r);return;}
-  clearRollingAnalysis(r);r.analysis=v;
+     Math.floor(Date.now()/60000)!==Math.floor(v.at/60000)){resetRollingAnalysis(r);return;}
+  resetRollingAnalysis(r);r.analysis=v;
   renderRollingAnalysis(r);
-  r.analysisTimer=setTimeout(()=>{if(rollingRun===r)clearRollingAnalysis(r);},60000-Date.now()%60000);
+  r.analysisTimer=setTimeout(()=>{if(rollingRun===r)resetRollingAnalysis(r);},60000-Date.now()%60000);
 };
 const rollingNeeds=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w",
   "risk:contracts","risk:premiumIndex","risk:fundingRate"]);
 function stopRollingPane(){
   if(rollingRun?.worker)rollingRun.worker.terminate();
-  if(rollingRun)clearRollingAnalysis(rollingRun);
+  if(rollingRun)resetRollingAnalysis(rollingRun);
   rollingRun=undefined;
 }
 function failRollingPane(r){
   if(rollingRun!==r)return;
-  r.failed=true;r.pending=null;r.receipt=null;clearRollingAnalysis(r);
+  r.failed=true;r.pending=null;r.receipt=null;resetRollingAnalysis(r);
   if(r.worker){r.worker.terminate();r.worker=null;}
   livePanel.textContent="持续会话核验已停止；行情和风险结果不可用。";
   riskPanel.textContent="本次持续核验未完成，不发布策略。";
@@ -502,7 +502,7 @@ window.rollingDisplay=(id,state)=>{
   livePanel.textContent=labels[state];
   closed.textContent="持续模式：已收盘证据由独立 Worker 核对，历史冻结结果不作为实时依据。";
   riskPanel.textContent="明确选择的参考方案，仅持续内部核验。";
-  if(state==="checking"||state==="incomplete"||state==="waiting")clearRollingAnalysis(r);
+  if(state==="checking"||state==="incomplete"||state==="waiting")resetRollingAnalysis(r);
   else renderRollingAnalysis(r);
 };
 window.endRollingRun=(id)=>{

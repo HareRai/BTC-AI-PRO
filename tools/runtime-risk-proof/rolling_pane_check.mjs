@@ -21,7 +21,12 @@ function setup(){
     }};
   ctx.window.beginClosedFeed=id=>{ctx.activeFeed={id,periods:{one:"frozen test input"}};};
   ctx.window.cancelClosedFeed=()=>{ctx.activeFeed=undefined;};
-  vm.createContext(ctx);vm.runInContext(source,ctx);
+  vm.createContext(ctx);
+  // Browser classic scripts share the Window global with function declarations.
+  // A separate mock window hid the real WebView name collision.
+  vm.runInContext("Object.assign(globalThis,window);window=globalThis",ctx);
+  assert.equal(vm.runInContext("window===globalThis",ctx),true);
+  vm.runInContext(source,ctx);
   const w=ctx.window;
   function start(id=17){
     w.beginClosedFeed(id);
@@ -185,5 +190,22 @@ test("incomplete worker decision cannot carry analysis",()=>{
  const h=setup(),worker=h.initial();h.w.rollingAction(17,2,"rolling_finalize");
  worker.emit({id:17,serial:2,stage:"rolling-finalized",ready:false,publish:false,decision_completed:false,independent_candidate:false,analysis:safeAnalysis});
  assert.equal(worker.terminated,true);
+});
+test("all blocked display states and native explicit clear revoke actual global summary",()=>{
+  const h=setup();h.initial();
+  for(const state of ["checking","incomplete","waiting"]){
+    h.w.rollingAnalysis(17,safeAnalysis);
+    assert.match(h.ctx.strategy.textContent,/关键周期冲突/);
+    h.w.rollingDisplay(17,state);
+    assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
+  }
+  h.w.rollingAnalysis(17,safeAnalysis);
+  h.w.clearRollingAnalysis(18);
+  assert.match(h.ctx.strategy.textContent,/关键周期冲突/);
+  h.w.clearRollingAnalysis(17);
+  assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
+  h.w.rollingAnalysis(17,safeAnalysis);
+  h.w.endRollingRun(17);
+  assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
 });
 console.log("rolling pane checks: "+passed);

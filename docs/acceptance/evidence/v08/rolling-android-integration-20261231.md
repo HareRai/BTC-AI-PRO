@@ -71,3 +71,30 @@ unset before confirmation and invalidate a pending confirmation on leaving the
 screen. The production lifecycle, original risk gates, and release prohibition
 are unchanged. Trigger the full build gates on this exact correction.
 
+
+### Third candidate: real WebView revocation failure and minimal correction
+
+[Run 52824704567](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52824704567)
+at 0f191a4: full mobile tests, bundled WASM, APK build and temporary-signer
+offline emulator upgrade passed (same UID, firstInstallTime, retained dark
+theme, one launcher). Core CI 52824712182 and AI CI 52824712184 passed.
+Actual Android WebView then failed at `actual_webview_gate_revokes` after
+rendering a synthetic bounded summary. Online Android verification did not
+run. Preserve [original device artifact 18273155577](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52824704567/artifacts/18273155577)
+SHA256 7814b5e0cf6ee98b9cedc981af1fc61f3aeb32f98f446aa4a205cb3b519995c9
+(verified ZIP; already in Library). The built disposable APK is not for user
+delivery; the actual user's signing key remains unverified.
+
+Root cause: classic script global function `clearRollingAnalysis` was
+overwritten by the same-named Window bridge callback. Internal calls with the
+session object then silently did not clear the UI. The previous VM mock used
+a separate window object, masking the real browser failure. A minimal local
+Node VM reproduction with Window=globalThis demonstrates stale text before
+and clearing after renaming the internal function. Rename it to
+`resetRollingAnalysis` while retaining the native external bridge name;
+exercise the shared global in the existing bridge test and add explicit
+checking/incomplete/waiting, wrong/current generation clear and end-run
+checks. No market, strategy, risk, time or quota changes. Full bridge suite
+and actual Android offline/online gates must rerun; the isolated reproduction
+does not constitute device acceptance. Do not repeat the passed 120-minute
+worker soak or distribute a mismatched signer.
