@@ -11,7 +11,7 @@ jobs:
   isolated-nts:
     if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -49,17 +49,45 @@ jobs:
           fi
           echo "$rc" > "$RUNNER_TEMP/nts-evidence/host-exit.txt"
           exit 0 # retain evidence and independently try Android; terminal check below
-      - name: Build and execute isolated Android guest-shell time series (not actual app)
-        timeout-minutes: 16
+      - name: Build and execute isolated Android guest-shell and disposable app-process time series
+        timeout-minutes: 22
         run: |
           set -euo pipefail
           e="$RUNNER_TEMP/nts-evidence"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'ndk;27.2.12479018'
+          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'ndk;27.2.12479018' 'platforms;android-35' 'build-tools;35.0.0'
           ndk="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
           cd "$GITHUB_WORKSPACE/tools/nts-authority-lab/nts-host-lab"
           GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC="$ndk/x86_64-linux-android35-clang" go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/nts-android" .
           sha256sum "$RUNNER_TEMP/nts-android" > "$e/android-binary-sha256.txt"
+          # Build a separate disposable Android instrumentation APK loading
+          # the same authenticated-time Go probe as a JNI shared library.
+          p="$RUNNER_TEMP/nts-app"
+          lab="$GITHUB_WORKSPACE/tools/nts-authority-lab/app-lab"
+          mkdir -p "$p/source" "$p/classes" "$p/dex" "$p/payload/lib/x86_64" "$p/payload/lib/arm64-v8a"
+          cp main.go go.mod go.sum "$p/source/"
+          cp "$lab/nts_jni.go" "$lab/nts_jni_bridge.c" "$p/source/"
+          cd "$p/source"
+          GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC="$ndk/x86_64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$p/payload/lib/x86_64/libntsauthoritylab.so" .
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$ndk/aarch64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$p/payload/lib/arm64-v8a/libntsauthoritylab.so" .
+          for abi in x86_64 arm64-v8a; do
+            "$ndk/llvm-nm" -D "$p/payload/lib/$abi/libntsauthoritylab.so" | grep 'Java_org_btcaipro_ntslab_NtsInstrumentation_nativeSeries' > "$e/jni-$abi-symbol.txt"
+            sha256sum "$p/payload/lib/$abi/libntsauthoritylab.so" > "$e/jni-$abi-sha256.txt"
+          done
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac --release 8 -cp "$platform" -d "$p/classes" "$lab/NtsInstrumentation.java"
+          "$sdk/d8" --min-api 33 --lib "$platform" --output "$p/dex" $(find "$p/classes" -name '*.class')
+          "$sdk/aapt" package -f -M "$lab/AndroidManifest.xml" -I "$platform" -F "$p/raw.apk"
+          (cd "$p/dex"; zip -q -j "$p/raw.apk" classes.dex)
+          (cd "$p/payload"; zip -q "$p/raw.apk" lib/x86_64/libntsauthoritylab.so lib/arm64-v8a/libntsauthoritylab.so)
+          "$sdk/zipalign" -f 4 "$p/raw.apk" "$p/aligned.apk"
+          keytool -genkeypair -keystore "$p/disposable.jks" -storepass disposable-lab -keypass disposable-lab -alias lab -keyalg RSA -keysize 2048 -validity 10 -dname 'CN=Disposable NTS App Research Only'
+          "$sdk/apksigner" sign --ks "$p/disposable.jks" --ks-key-alias lab --ks-pass pass:disposable-lab --v4-signing-enabled false --out "$p/lab.apk" "$p/aligned.apk"
+          "$sdk/apksigner" verify --print-certs "$p/lab.apk" > "$e/disposable-lab-cert.txt"
+          "$sdk/aapt" dump badging "$p/lab.apk" > "$e/disposable-lab-badging.txt"
+          sha256sum "$p/lab.apk" > "$e/disposable-lab-apk-sha256.txt"
+          rm "$p/disposable.jks"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
           test -c /dev/kvm
@@ -99,6 +127,12 @@ jobs:
           test "$rc" = 0
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/series_replay.py" "$e/android-raw.jsonl" android | tee "$e/android-conditional.json"
           test "$(cat "$e/host-exit.txt")" = 0
+          # Avoid a second session burst. The prior shell series completed,
+          # then wait at least 20s before the separate app-process experiment.
+          sleep 20
+          "$adb" install "$p/lab.apk"
+          timeout 145 "$adb" shell am instrument -w org.btcaipro.ntslab/.NtsInstrumentation | tee "$e/app-raw.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/app_replay.py" "$e/app-raw.txt" | tee "$e/app-conditional.json"
       - name: Archive evidence including host/Android refusal
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

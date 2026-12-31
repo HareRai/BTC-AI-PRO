@@ -14,6 +14,7 @@ import (
 	"github.com/beevik/ntp"
 	"github.com/beevik/nts"
 	"golang.org/x/sys/unix"
+	"io"
 	"net"
 	"os"
 	"runtime"
@@ -21,15 +22,6 @@ import (
 )
 
 const host = "time.cloudflare.com"
-
-var origin = time.Now()
-
-func emit(v map[string]any) { _ = json.NewEncoder(os.Stdout).Encode(v) }
-func mono() int64           { return time.Since(origin).Nanoseconds() }
-func fail(stage string, e error) {
-	emit(map[string]any{"stage": stage, "error": e.Error(), "conditional": true, "ready": false, "publish": false})
-	os.Exit(1)
-}
 
 // NTP runs response extensions in reverse order: the NTS extension added
 // by QueryWithOptions authenticates the packet BEFORE this observer.
@@ -128,11 +120,30 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--series" {
 		count = 5
 	} else if len(os.Args) != 1 {
-		fail("ARGS", errors.New("unsupported mode"))
+		fmt.Fprintln(os.Stderr, "unsupported mode")
+		os.Exit(1)
+	}
+	if err := runProbe(count, os.Stdout); err != nil {
+		os.Exit(1)
+	}
+}
+
+// Nonpublishing reusable probe. No process exit or system clock mutation.
+// Each invocation owns a fresh native session and uniquely generated scope.
+func runProbe(count int, out io.Writer) error {
+	origin := time.Now()
+	mono := func() int64 { return time.Since(origin).Nanoseconds() }
+	emit := func(v map[string]any) { _ = json.NewEncoder(out).Encode(v) }
+	fail := func(stage string, e error) error {
+		emit(map[string]any{"stage": stage, "error": e.Error(), "conditional": true, "ready": false, "publish": false})
+		return e
+	}
+	if count != 1 && count != 5 {
+		return fail("ARGS", errors.New("unsupported mode"))
 	}
 	generationBytes := make([]byte, 16)
 	if _, e := rand.Read(generationBytes); e != nil {
-		fail("GENERATION", e)
+		return fail("GENERATION", e)
 	}
 	generation := hex.EncodeToString(generationBytes)
 	emit(map[string]any{"kind": "start", "host": host, "scope": "isolated process, nonpublishing", "os": runtime.GOOS, "arch": runtime.GOARCH, "count": count, "generation": generation, "ready": false, "publish": false})
@@ -168,10 +179,10 @@ func main() {
 		}}
 	session, e := nts.NewSessionWithOptions(host, opts)
 	if e != nil {
-		fail("KEY_EXCHANGE", e)
+		return fail("KEY_EXCHANGE", e)
 	}
 	if !allowedNTPDestination(session.Address()) {
-		fail("DESTINATION", fmt.Errorf("unexpected NTP destination %q", session.Address()))
+		return fail("DESTINATION", fmt.Errorf("unexpected NTP destination %q", session.Address()))
 	}
 	var priorBoot, priorMono, priorWall int64
 	seen := map[string]bool{}
@@ -179,7 +190,7 @@ func main() {
 		ev := &evidence{}
 		b0, err := bootTime()
 		if err != nil {
-			fail("BOOT_CLOCK", err)
+			return fail("BOOT_CLOCK", err)
 		}
 		m0, w0 := mono(), time.Now().UnixNano()
 		if count == 5 {
@@ -189,40 +200,41 @@ func main() {
 		m1, w1 := mono(), time.Now().UnixNano()
 		b1, err := bootTime()
 		if err != nil {
-			fail("BOOT_CLOCK", err)
+			return fail("BOOT_CLOCK", err)
 		}
 		if e != nil {
-			fail("QUERY", e)
+			return fail("QUERY", e)
 		}
 		if e = r.Validate(); e != nil {
-			fail("VALIDATE", e)
+			return fail("VALIDATE", e)
 		}
 		if ev.header == "" || ev.uid == "" || r.Version != 4 || r.Leap != 0 || r.Stratum == 0 || r.Stratum > 15 || dialCount != 1 {
-			fail("RESPONSE", errors.New("response rejected"))
+			return fail("RESPONSE", errors.New("response rejected"))
 		}
 		emit(map[string]any{"kind": "authenticated_sample", "index": index, "generation": generation, "boot0_ns": b0, "boot1_ns": b1, "poll_ns": int64(r.Poll), "authenticated": true, "source": host, "ntp_destination": session.Address(), "m0_ns": m0, "m1_ns": m1, "w0_ns": w0, "w1_ns": w1, "t1_ns": r.Timestamps.ClientXmit.UnixNano(), "t2_ns": r.Timestamps.ServerRecv.UnixNano(), "t3_ns": r.Timestamps.ServerXmit.UnixNano(), "t4_ns": r.Timestamps.ClientRecv.UnixNano(), "reference_ns": r.ReferenceTime.UnixNano(), "root_delay_ns": int64(r.RootDelay), "root_dispersion_ns": int64(r.RootDispersion), "precision_ns": int64(r.Precision), "round_trip_ns": int64(r.RTT), "stratum": r.Stratum, "leap": r.Leap, "public_header_hex": ev.header, "uid_sha256": ev.uid, "ready": false, "publish": false, "utc_authority_established": false})
 		if count == 5 {
 			d := m1 - m0
 			rd, dp, prec := int64(r.RootDelay), int64(r.RootDispersion), int64(r.Precision)
 			if d <= 0 || d > 300_000_000 || abs((b1-b0)-d) > 5_000_000 || abs((w1-w0)-d) > 5_000_000 || rd < 0 || dp < 0 || prec < 0 || d-(r.Timestamps.ServerXmit.UnixNano()-r.Timestamps.ServerRecv.UnixNano())+rd+2*(dp+prec+28_000_000) > 300_000_000 {
-				fail("SERIES_BOUND", errors.New("sample outside conditional research bounds"))
+				return fail("SERIES_BOUND", errors.New("sample outside conditional research bounds"))
 			}
 			if priorBoot != 0 && (abs((b0-priorBoot)-(m0-priorMono)) > 5_000_000 || abs((w0-priorWall)-(m0-priorMono)) > 10_000_000) {
-				fail("SERIES_CONTINUITY", errors.New("suspend or wall discontinuity"))
+				return fail("SERIES_CONTINUITY", errors.New("suspend or wall discontinuity"))
 			}
 			priorBoot, priorMono, priorWall = b0, m0, w0
 			if seen[ev.uid] {
-				fail("SERIES_UID", errors.New("duplicate receipt UID"))
+				return fail("SERIES_UID", errors.New("duplicate receipt UID"))
 			}
 			seen[ev.uid] = true
 			if index+1 < count {
 				gap, e := seriesGap(r.Poll)
 				if e != nil {
-					fail("SERIES_POLL", e)
+					return fail("SERIES_POLL", e)
 				}
 				time.Sleep(gap)
 			}
 		}
 	}
 
+	return nil
 }

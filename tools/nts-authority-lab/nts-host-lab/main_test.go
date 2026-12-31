@@ -84,3 +84,13 @@ func TestSeriesPoll(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeInvalidModeFailsWithoutExiting(t *testing.T) {
+	var out bytes.Buffer
+	if err := runProbe(0, &out); err == nil {
+		t.Fatal("invalid count accepted")
+	}
+	if !bytes.Contains(out.Bytes(), []byte(`"stage":"ARGS"`)) || !bytes.Contains(out.Bytes(), []byte(`"ready":false`)) {
+		t.Fatal(out.String())
+	}
+}

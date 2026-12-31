@@ -25,6 +25,10 @@ def synthetic_stream():
 
 def encode(rows):return '\n'.join(map(json.dumps,rows))
 class SeriesReplay(unittest.TestCase):
+    def test_real_sanitized_dual_series(self):
+        for platform,width in [('linux',77),('android',78)]:
+            raw=(BASE.parent/f'{platform}-series-53024222112.jsonl').read_text()
+            r=replay_series(raw,platform);self.assertEqual(r['series'][-1]['width_ms'],width);self.assertFalse(r['ready'])
     def test_all_five_synthetic(self):
         r=replay_series(encode(synthetic_stream()),'linux');self.assertEqual(r['series'][-1]['fresh_samples'],3);self.assertFalse(r['ready']);self.assertFalse(r['publish'])
     def test_missing_attempt(self):
