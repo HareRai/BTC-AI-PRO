@@ -2,11 +2,18 @@
   // Explicit isolated instrumentation controls this worker. No DOM strategy,
   // no account/profile and no ordinary worker protocol is installed.
   const worker=new Worker("risk-worker.js",{type:"module"});let id=0,active=null,result=null,failed=false;
+  const refuse=reason=>{
+    if(failed)return;
+    const pending=active?.id;failed=true;active=null;result=null;
+    if(pending!==undefined)result={id:pending,result:{ready:false,publish:false,refused:true,reason}};
+    worker.onmessage=null;worker.onerror=null;worker.terminate();
+  };
   worker.onmessage=e=>{
-    if(failed||!active||e.data?.id!==active.id||!e.data.result){failed=true;worker.terminate();return;}
+    if(failed)return;
+    if(!active||e.data?.id!==active.id||!e.data.result){refuse("worker receipt identity");return;}
     result=e.data;active=null;
   };
-  worker.onerror=()=>{failed=true;worker.terminate();};
+  worker.onerror=()=>refuse("worker load/runtime error");
   window.ntsRollingBegin=(n,mode)=>{
     if(failed||active||n!==id+1)return false;
     id=n;result=null;active={id:n,mode,parts:[],size:0};return true;
@@ -22,6 +29,6 @@
     catch(_){failed=true;worker.terminate();return false;}
     worker.postMessage({id:n,mode:active.mode,raw,before,wall_before});return true;
   };
-  window.ntsRollingReceipt=n=>result?.id===n?result.result:null;
-  window.ntsRollingStop=()=>{failed=true;worker.terminate();return true;};
+  window.ntsRollingReceipt=n=>result?.id===n&&(!failed||result.result?.refused===true)?result.result:null;
+  window.ntsRollingStop=()=>{failed=true;active=null;result=null;worker.onmessage=null;worker.onerror=null;worker.terminate();return true;};
 })();

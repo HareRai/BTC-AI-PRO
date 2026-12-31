@@ -83,11 +83,12 @@ public final class NtsRollingMarketInstrumentation extends Instrumentation {
         final long elapsed,wall;final String value;
         Event(String v){elapsed=micros();wall=System.currentTimeMillis();value=v;}
     }
-    Event jsEvent(String source,long deadline)throws Exception{
+    Event jsEvent(String source,long deadline)throws Exception{return jsEvent(source,deadline,1000L);}
+    Event jsEvent(String source,long deadline,long callbackBudget)throws Exception{
         CompletableFuture<Event> f=new CompletableFuture<>();
         main(()->{if(!owner()||SystemClock.elapsedRealtime()>=deadline){f.complete(null);return;}
             ((WebView)field(cls,"web").get(pane)).evaluateJavascript(source,v->f.complete(new Event(v)));});
-        return f.get(Math.min(1000L,Math.max(1L,deadline-SystemClock.elapsedRealtime())),TimeUnit.MILLISECONDS);
+        return f.get(Math.min(callbackBudget,Math.max(1L,deadline-SystemClock.elapsedRealtime())),TimeUnit.MILLISECONDS);
     }
     synchronized void audit(JSONObject record)throws Exception{
         byte[] bytes=(record.toString()+"\n").getBytes(StandardCharsets.UTF_8);
@@ -101,7 +102,9 @@ public final class NtsRollingMarketInstrumentation extends Instrumentation {
         String encoded=Base64.encodeToString(raw.getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);
         final int count=(encoded.length()+32767)/32768;
         check(count<=512,"worker raw cap");
-        check("true".equals(js("window.ntsRollingBegin("+id+","+JSONObject.quote(mode)+")",until)),"worker begin");
+        String begin="window.ntsRollingBegin("+id+","+JSONObject.quote(mode)+")";
+        Event begun="warm".equals(mode)?jsEvent(begin,until,10000L):null;
+        check("true".equals("warm".equals(mode)?begun==null?null:begun.value:js(begin,until)),"worker begin");
         // Native raw envelope is staged in exact serial chunks. The prior
         // observation dispatch bracket begins AFTER staging, before worker
         // sees any of the newly issued input.
@@ -114,22 +117,39 @@ public final class NtsRollingMarketInstrumentation extends Instrumentation {
             }
         });
         long before=micros(),wall=System.currentTimeMillis();
-        Event dispatch=jsEvent("window.ntsRollingDispatch("+id+","+count+","+before+","+wall+")",until);
+        Event dispatch=jsEvent("window.ntsRollingDispatch("+id+","+count+","+before+","+wall+")",until,"warm".equals(mode)?10000L:1000L);
         check(dispatch!=null&&"true".equals(dispatch.value),"actual worker dispatch");
-        Event receipt=null;JSONObject result=null;
-        while(owner()&&SystemClock.elapsedRealtime()<until){
-            Event current=jsEvent("window.ntsRollingReceipt("+id+")",until);
-            if(current!=null&&current.value!=null&&!"null".equals(current.value)){
-                Object value=new JSONTokener(current.value).nextValue();
-                if(value instanceof JSONObject){receipt=current;result=(JSONObject)value;break;}
+        Event receipt=null;JSONObject result=null;int warmPollTimeouts=0;
+        Exception pollFailure=null;
+        try{
+            while(owner()&&SystemClock.elapsedRealtime()<until){
+                Event current;
+                try{
+                    // Warm-up is BEFORE the native clock source, socket,
+                    // any public market request and any original market
+                    // deadline. Allow the original 90s warm-up limit to
+                    // absorb renderer start-up; retry ONLY a read of the
+                    // same serial receipt, NEVER a worker dispatch.
+                    current=jsEvent("window.ntsRollingReceipt("+id+")",until,"warm".equals(mode)?10000L:1000L);
+                }catch(TimeoutException timeout){
+                    if(!"warm".equals(mode)||!owner()||SystemClock.elapsedRealtime()>=until)throw timeout;
+                    warmPollTimeouts++;
+                    continue;
+                }
+                if(current!=null&&current.value!=null&&!"null".equals(current.value)){
+                    Object value=new JSONTokener(current.value).nextValue();
+                    if(value instanceof JSONObject){receipt=current;result=(JSONObject)value;break;}
+                }
+                Thread.sleep(2L);
             }
-            Thread.sleep(2L);
-        }
+        }catch(Exception e){pollFailure=e;}
         JSONObject e=new JSONObject().put("id",id).put("mode",mode).put("raw",raw)
             .put("before_us",before).put("wall_before",wall)
             .put("after_us",receipt==null?micros():receipt.elapsed).put("wall_after",receipt==null?System.currentTimeMillis():receipt.wall)
-            .put("result",result==null?JSONObject.NULL:result);
+            .put("warm_poll_timeouts",warmPollTimeouts).put("result",result==null?JSONObject.NULL:result);
+        if(pollFailure!=null)e.put("poll_failure",pollFailure.getClass().getSimpleName());
         audit(e);
+        if(pollFailure!=null)throw pollFailure;
         check(result!=null&&receipt!=null&&SystemClock.elapsedRealtime()<=until,"actual worker response expired");
         return e;
     }

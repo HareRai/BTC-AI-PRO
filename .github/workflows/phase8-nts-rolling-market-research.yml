@@ -8,6 +8,7 @@ on:
       - 'tools/android-runtime-lab/NtsRollingPortLab.java'
       - 'tools/android-runtime-lab/nts-rolling-worker.js'
       - 'tools/android-runtime-lab/nts-rolling-page.js'
+      - 'tools/android-runtime-lab/test_nts_rolling_page.cjs'
       - 'tools/nts-rolling-study/rolling_worker_protocol.py'
 permissions:
   contents: read
@@ -39,6 +40,7 @@ jobs:
       - run: bash scripts/prepare-local-analysis.sh
       - run: bash scripts/verify-local-analysis.sh
       - run: npm run check && npm test
+      - run: node ../../tools/android-runtime-lab/test_nts_rolling_page.cjs
       - name: Build exact independent clock JNI libraries for disposable app only
         run: |
           set -euo pipefail
