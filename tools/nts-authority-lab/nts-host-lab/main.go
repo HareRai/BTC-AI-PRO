@@ -81,6 +81,20 @@ func allowedNTPDestination(addr string) bool {
 		return false
 	}
 }
+
+// Single, predeclared Android guest transport experiment. The official
+// Cloudflare IPv4 address is fixed before the attempt; TLS still authenticates
+// the original DNS identity. No retry, no source substitution, no trust of IP
+// as identity. Host remains the DNS-path control.
+func keyExchangeDestination(goos, addr string) (string, error) {
+	if addr != host+":4460" {
+		return "", errors.New("unexpected key exchange address")
+	}
+	if goos == "android" {
+		return "162.159.200.1:4460", nil
+	}
+	return addr, nil
+}
 func main() {
 	emit(map[string]any{"kind": "start", "host": host, "scope": "isolated process, nonpublishing", "os": runtime.GOOS, "arch": runtime.GOARCH, "ready": false, "publish": false})
 	dialCount := 0
@@ -92,7 +106,11 @@ func main() {
 			}
 			d := net.Dialer{Timeout: 8 * time.Second}
 			a := mono()
-			conn, err := tls.DialWithDialer(&d, network, addr, c)
+			target, err := keyExchangeDestination(runtime.GOOS, addr)
+			if err != nil || c.ServerName != host {
+				return nil, errors.New("unapproved KE target or TLS identity")
+			}
+			conn, err := tls.DialWithDialer(&d, network, target, c)
 			if err != nil {
 				return nil, err
 			}
@@ -106,7 +124,7 @@ func main() {
 				return nil, errors.New("key exchange identity/ALPN rejected")
 			}
 			cert := sha256.Sum256(st.PeerCertificates[0].Raw)
-			emit(map[string]any{"kind": "tls", "duration_ns": mono() - a, "server": addr, "verified": true, "alpn": st.NegotiatedProtocol, "cert_sha256": hex.EncodeToString(cert[:])})
+			emit(map[string]any{"kind": "tls", "duration_ns": mono() - a, "server": addr, "dial_target": target, "verified": true, "alpn": st.NegotiatedProtocol, "cert_sha256": hex.EncodeToString(cert[:])})
 			return conn, nil
 		}}
 	session, e := nts.NewSessionWithOptions(host, opts)

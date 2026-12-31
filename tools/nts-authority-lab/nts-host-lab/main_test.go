@@ -55,3 +55,17 @@ func TestApprovedNTPDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestPredeclaredKeyExchangeTarget(t *testing.T) {
+	for os, expected := range map[string]string{"linux": "time.cloudflare.com:4460", "android": "162.159.200.1:4460"} {
+		g, e := keyExchangeDestination(os, "time.cloudflare.com:4460")
+		if e != nil || g != expected {
+			t.Fatal(os, g, e)
+		}
+	}
+	for _, addr := range []string{"example.invalid:4460", "162.159.200.123:4460", "time.cloudflare.com:123"} {
+		if _, e := keyExchangeDestination("android", addr); e == nil {
+			t.Fatal(addr)
+		}
+	}
+}

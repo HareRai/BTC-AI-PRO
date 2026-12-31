@@ -43,6 +43,10 @@ jobs:
           set -o pipefail
           timeout 25 "$RUNNER_TEMP/nts-host" | tee "$RUNNER_TEMP/nts-evidence/host-raw.jsonl"
           rc=$?
+          if [ "$rc" = 0 ]; then
+            PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/receipt_replay.py" "$RUNNER_TEMP/nts-evidence/host-raw.jsonl" --platform linux | tee "$RUNNER_TEMP/nts-evidence/host-conditional.json"
+            rc=$?
+          fi
           echo "$rc" > "$RUNNER_TEMP/nts-evidence/host-exit.txt"
           exit 0 # retain evidence and independently try Android; terminal check below
       - name: Build and execute isolated Android guest-shell time query (not actual app)
@@ -86,6 +90,7 @@ jobs:
           echo "$rc" > "$e/android-exit.txt"
           "$adb" shell rm -f /data/local/tmp/btc-nts-research
           test "$rc" = 0
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/receipt_replay.py" "$e/android-raw.jsonl" --platform android | tee "$e/android-conditional.json"
           test "$(cat "$e/host-exit.txt")" = 0
       - name: Archive evidence including host/Android refusal
         if: always()
