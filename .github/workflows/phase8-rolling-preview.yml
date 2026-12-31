@@ -253,33 +253,34 @@ jobs:
           fi
           "$EMULATOR" -list-avds | tee "$RUNNER_TEMP/avd-list.txt"
           grep -Fx "$name" "$RUNNER_TEMP/avd-list.txt"
-          "$ADB" start-server
-          "$EMULATOR" -avd btc-preview-upgrade-retry -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          emu=$!
-          trap '"$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
-          timeout 180 "$ADB" wait-for-device || { tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          for n in $(seq 1 90); do
-            if [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
-            sleep 3
-          done
-          test "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1
-          "$ADB" shell input keyevent 82
-          "$ADB" shell settings put global window_animation_scale 0
-          "$ADB" shell settings put global transition_animation_scale 0
-          "$ADB" shell settings put global animator_duration_scale 0
+          # All later adb calls, including the Python upgrade verifier, target
+          # this one disposable emulator. No real user's device is involved.
+          export ANDROID_SERIAL=emulator-5554
           mkdir -p "$RUNNER_TEMP/upgrade-evidence"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence-check.py" | tee "$RUNNER_TEMP/upgrade-evidence/adb-startup-policy.txt"
+          "$ADB" start-server
+          "$EMULATOR" -avd btc-preview-upgrade-retry -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emu=$!
+          # Early failures also retain actual transport evidence. No retry of
+          # market observations, or device replacement, is allowed here.
+          trap 'timeout 10 "$ADB" devices -l > "$RUNNER_TEMP/upgrade-evidence/adb-exit-devices.txt" 2>&1 || true; timeout 10 "$ADB" logcat -d -t 300 > "$RUNNER_TEMP/upgrade-evidence/adb-startup-logcat.txt" 2>&1 || true; timeout 10 "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$ADB" wait-for-device 2>&1 | tee "$RUNNER_TEMP/upgrade-evidence/adb-initial-transport.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$ADB" boot "$emu" | tee "$RUNNER_TEMP/upgrade-evidence/adb-boot-evidence.jsonl"
           # A freshly booted Google APIs guest can briefly restore a default
           # network after the first no-network observation. Block all non-loopback
           # IPv4 AND IPv6 guest egress before installing either preview; retain
           # the strict no-default-network check (the firewall is extra isolation,
           # never a substitute for Android reporting offline).
-          "$ADB" root
-          timeout 60 "$ADB" wait-for-device
-          for n in $(seq 1 15); do
-            if [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r' || true)" = 0 ]; then break; fi
-            sleep 2
-          done
+          # Root may close its own transport while adbd restarts. Only three
+          # real booted shell UID=0 observations on the same emulator count.
+          # The helper retains the previous 90s total root window and allows
+          # at most two root requests before app install or any market traffic.
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$ADB" root "$emu" | tee "$RUNNER_TEMP/upgrade-evidence/adb-root-evidence.jsonl"
           test "$("$ADB" shell id -u | tr -d '\r')" = 0
+          "$ADB" shell input keyevent 82
+          "$ADB" shell settings put global window_animation_scale 0
+          "$ADB" shell settings put global transition_animation_scale 0
+          "$ADB" shell settings put global animator_duration_scale 0
           "$ADB" shell 'iptables -w -I OUTPUT 1 ! -o lo -j REJECT'
           "$ADB" shell 'ip6tables -w -I OUTPUT 1 ! -o lo -j REJECT'
           "$ADB" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'

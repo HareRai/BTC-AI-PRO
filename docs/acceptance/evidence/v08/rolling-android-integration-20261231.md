@@ -428,3 +428,50 @@ full retained native and dual synthetic regressions, 26/26 mobile static,
 23/23 bridge passed. New bundled WASM typed future-denial test added.
 Actual APK, offline native self-test and real online recovery CI still
 required. No real strategy publication or original-user signing proof.
+
+### Ninth candidate: pre-installation emulator ADB transport failure (485cd91)
+
+[Android run 52949817172](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52949817172)
+at `485cd91673916a9542677db0b22de730d78b4a5c` passed bundled WASM/local
+analysis verification, full mobile check/test, audit, Expo dependencies and
+actual v17 APK compilation/disposable signer build. Independent runtime lab
+52949817078, core 52949823446 and AI 52949823385 all passed.
+The device stage failed before installing either APK or applying the
+offline firewall, at 11:01:20.480 UTC: `adb: unable to connect for root:
+closed`, job 163936415534 step 14. Original emulator log has "Boot
+completed in 39892 ms", followed by shutdown/trap and an offline ADB
+warning. It does not prove whether adbd would subsequently have recovered,
+nor the root UID, app network, actual market or clock status. No new offline
+WebView, device upgrade, initial real quote, strategy or recovery result.
+No conclusion about the preceding future-quote fix can be drawn.
+
+[Artifact 18323524538](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52949817172/artifacts/18323524538)
+SHA256 `af45208703daaa75a9412de9d9446824373b97485a2f2592714fadb883fd05eb`
+already saved as `phase8-rolling-device-failure-485cd91.zip` in Library;
+independently downloaded from the saved copy, SHA verified against GitHub,
+ZIP tested. Contains only four emulator/startup files, no market recording.
+Do not duplicate the archive.
+
+Infrastructure-only next candidate: explicitly launch the disposable
+emulator on port 5554; every adb command and the existing upgrade verifier
+inherit the exact serial. Preserve the original 180s initial transport
+wait, then bounded 270s stable boot and 90s root stage. Require three
+consecutive observations of a live PID, device transport, actual emulator
+property, boot completion, shell UID and package service; root must have
+three actual UID=0 observations. A root request returning closed or timing
+out does not imply success or necessarily permanent failure; inspect the
+same real transport afterwards, with at most two root requests and no
+emulator replacement. Explicit unsupported root or exhaustion fails closed.
+Record actual transport/shell/root responses with remaining budget and
+early-failure logcat; never set a guest clock or advance to firewall with
+unverified root. This is pre-installation CI plumbing only; the original
+offline firewall, no-default-network evidence, upgrade, 16 offline checks,
+13 online checks, original market capture/risk/timing/strategy and independent
+replay remain unchanged. No recovery of a failed market test by this helper.
+
+Local 10/10 synthetic startup state-machine checks passed, including
+exact closed response, reconnect with real UID observation, closed without
+root transition (bounded second request), false successful root response,
+non-emulator, absent package service, dead PID, unsupported root and deadline.
+Workflow YAML parse and actual extracted shell syntax validated. Real emulator
+startup, offline and online still require CI. No formal release or user APK.
