@@ -18,13 +18,18 @@ async function boot(){
     if(name.includes("/"))p.FS.mkdirTree(name.slice(0,name.lastIndexOf("/")));
     p.FS.writeFile(name,source);
   }
-  p.runPython("import json\nfrom rolling_worker_protocol import RollingWorkerStudy\n_study=RollingWorkerStudy()");
+  p.runPython("import json\nfrom rolling_worker_protocol import RollingWorkerStudy,dispatch_raw\n_study=RollingWorkerStudy()");
   return p;
 }
-function run(method,data){
-  py.globals.set("_native_study_input",JSON.stringify(data));
-  try{return JSON.parse(py.runPython("json.dumps(_study."+method+"(*json.loads(_native_study_input)),ensure_ascii=False,allow_nan=False)"));}
-  finally{py.globals.delete("_native_study_input");}
+function runRaw(mode,raw,metadata){
+  // Preserve the native UTF-8 JSON envelope byte-for-byte until Python
+  // parses it. Authenticated epoch nanosecond values exceed 2^53; a JS
+  // JSON.parse/stringify round trip silently destroys their exact proof.
+  py.globals.set("_native_study_raw",raw);
+  py.globals.set("_native_study_mode",mode);
+  py.globals.set("_native_study_metadata",JSON.stringify(metadata));
+  try{return JSON.parse(py.runPython("json.dumps(dispatch_raw(_study,_native_study_mode,_native_study_raw,json.loads(_native_study_metadata)),ensure_ascii=False,allow_nan=False)"));}
+  finally{for(const k of ["_native_study_raw","_native_study_mode","_native_study_metadata"])py.globals.delete(k);}
 }
 async function digest(s){
   const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));
@@ -46,22 +51,23 @@ self.onmessage=async e=>{
       if(mode==="probe"){
         result={context,performance_us:Math.floor(performance.now()*1000),wall:Date.now(),ready:false,publish:false};
       }else if(mode==="calibrate"){
-        result=run("calibrate",[JSON.parse(raw),context]);
+        result=runRaw("calibrate",raw,{context});
       }else if(mode==="initial"){
-        const decoded=JSON.parse(raw);
-        result=run("initial",[decoded]);
-        result={...result,sha256:await digest(raw),phase:decoded.phase,session:decoded.packet.session};
+        result=runRaw("initial",raw,{});
+        result={...result,sha256:await digest(raw)};
       }else if(["step","prepare","finalize"].includes(mode)){
         const at={context,perf:Math.floor(performance.now()*1000),wall:Date.now(),before,wall_before};
-        const d=JSON.parse(raw);result=run("evaluate",[mode,d.serial,d.data,at]);
+        if(![at.perf,at.wall,before,wall_before].every(Number.isSafeInteger))throw Error("invalid worker clock metadata");
+        result=runRaw(mode,raw,at);
         result={...result,web:at,sha256:await digest(raw)};
       }else if(mode==="callback"){
-        const d=JSON.parse(raw);result=run("callback",[d.serial,d.after,d.wall_after]);
+        result=runRaw("callback",raw,{});
       }else throw Error("mode unavailable in isolated worker");
     }
     if(result.ready!==false||result.publish!==false||JSON.stringify(result).length>8192)throw Error("forbidden worker receipt");
     busy=false;self.postMessage({id,result});
+    if(result.refused===true){dead=true;self.close();}
   }catch(error){
-    dead=true;self.postMessage({id,result:{ready:false,publish:false,refused:true,reason:String(error).slice(0,180)}});self.close();
+    dead=true;self.postMessage({id,result:{ready:false,publish:false,refused:true,reason:String(error).split("\n").filter(Boolean).slice(-1)[0]?.slice(0,180)??"worker error"}});self.close();
   }
 };

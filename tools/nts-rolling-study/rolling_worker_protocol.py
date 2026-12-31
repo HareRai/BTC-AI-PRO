@@ -93,3 +93,34 @@ class RollingWorkerStudy:
         verify_worker_callback(self.mapping,w['context'],w['perf'],w['wall'],w['before'],after,w['wall_before'],wall_after,prior)
         self.pending=None
         return {'callback_verified':True,'ready':False,'publish':False}
+
+
+def dispatch_raw(study,mode,raw,metadata):
+    """Exact raw native JSON must enter Python before any numeric parsing.
+    Epoch nanoseconds in authenticated receipts exceed JavaScript's safe
+    integer domain. Parsing and reserializing that envelope in JS destroys
+    exact source proof. Metadata is separately bounded native/worker timing
+    and contains no source receipt. Never reconstruct lost nanoseconds."""
+    try:
+        require(type(raw) is str and len(raw)<=12*1024*1024 and type(metadata) is dict,'raw worker envelope')
+        if mode=='probe':raise ValueError('probe belongs to worker clock')
+        data=__import__('json').loads(raw)
+        if mode=='calibrate':
+            require(set(metadata)=={'context'},'calibration metadata')
+            return study.calibrate(data,metadata['context'])
+        if mode=='initial':
+            require(metadata=={},'initial envelope metadata')
+            r=study.initial(data)
+            return dict(r,phase=data['phase'],session=data['packet']['session'])
+        if mode in ('step','prepare','finalize'):
+            require(type(data) is dict and set(data)=={'serial','data'},'exact worker action envelope')
+            return study.evaluate(mode,data['serial'],data['data'],metadata)
+        if mode=='callback':
+            require(metadata=={} and type(data) is dict and set(data)=={'serial','after','wall_after'},'exact callback envelope')
+            return study.callback(data['serial'],data['after'],data['wall_after'])
+        raise ValueError('unknown raw worker action')
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,ArithmeticError,UnicodeError) as e:
+        # Preserve the precise bounded refusal code rather than truncating
+        # the top of a Pyodide traceback. Never expose a private candidate.
+        reason=str(e)[:160] if type(e) is ValueError else type(e).__name__
+        return study.fail(reason)
