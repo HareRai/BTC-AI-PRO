@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
+	"time"
 )
 
 func ext(typ uint16, body []byte) []byte {
@@ -66,6 +67,20 @@ func TestPredeclaredKeyExchangeTarget(t *testing.T) {
 	for _, addr := range []string{"example.invalid:4460", "162.159.200.123:4460", "time.cloudflare.com:123"} {
 		if _, e := keyExchangeDestination("android", addr); e == nil {
 			t.Fatal(addr)
+		}
+	}
+}
+
+func TestSeriesPoll(t *testing.T) {
+	for _, p := range []time.Duration{0, time.Second, 16 * time.Second, 20 * time.Second} {
+		g, e := seriesGap(p)
+		if e != nil || g < 16*time.Second || g > 20*time.Second {
+			t.Fatal(p, g, e)
+		}
+	}
+	for _, p := range []time.Duration{-1, 21 * time.Second, 64 * time.Second} {
+		if _, e := seriesGap(p); e == nil {
+			t.Fatal(p)
 		}
 	}
 }

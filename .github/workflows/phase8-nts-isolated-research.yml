@@ -37,19 +37,19 @@ jobs:
           cd ..
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python -m unittest discover -v 2>&1 | tee "$RUNNER_TEMP/nts-evidence/python-unit.txt"
           python -m unittest discover -s "$GITHUB_WORKSPACE/tools/clock-authority-lab" -v 2>&1 | tee "$RUNNER_TEMP/nts-evidence/original-python-unit.txt"
-      - name: Actual isolated Linux authenticated time query
+      - name: Actual isolated Linux five-sample authenticated time series
         run: |
           set +e
           set -o pipefail
-          timeout 25 "$RUNNER_TEMP/nts-host" | tee "$RUNNER_TEMP/nts-evidence/host-raw.jsonl"
+          timeout 125 "$RUNNER_TEMP/nts-host" --series | tee "$RUNNER_TEMP/nts-evidence/host-raw.jsonl"
           rc=$?
           if [ "$rc" = 0 ]; then
-            PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/receipt_replay.py" "$RUNNER_TEMP/nts-evidence/host-raw.jsonl" --platform linux | tee "$RUNNER_TEMP/nts-evidence/host-conditional.json"
+            PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/series_replay.py" "$RUNNER_TEMP/nts-evidence/host-raw.jsonl" linux | tee "$RUNNER_TEMP/nts-evidence/host-conditional.json"
             rc=$?
           fi
           echo "$rc" > "$RUNNER_TEMP/nts-evidence/host-exit.txt"
           exit 0 # retain evidence and independently try Android; terminal check below
-      - name: Build and execute isolated Android guest-shell time query (not actual app)
+      - name: Build and execute isolated Android guest-shell time series (not actual app)
         timeout-minutes: 16
         run: |
           set -euo pipefail
@@ -91,13 +91,13 @@ jobs:
           "$adb" push "$RUNNER_TEMP/nts-android" /data/local/tmp/btc-nts-research
           "$adb" shell chmod 700 /data/local/tmp/btc-nts-research
           set +e
-          timeout 25 "$adb" shell /data/local/tmp/btc-nts-research | tee "$e/android-raw.jsonl"
+          timeout 125 "$adb" shell /data/local/tmp/btc-nts-research --series | tee "$e/android-raw.jsonl"
           rc=$?
           set -e
           echo "$rc" > "$e/android-exit.txt"
           "$adb" shell rm -f /data/local/tmp/btc-nts-research
           test "$rc" = 0
-          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/receipt_replay.py" "$e/android-raw.jsonl" --platform android | tee "$e/android-conditional.json"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/series_replay.py" "$e/android-raw.jsonl" android | tee "$e/android-conditional.json"
           test "$(cat "$e/host-exit.txt")" = 0
       - name: Archive evidence including host/Android refusal
         if: always()

@@ -8,6 +8,10 @@ class ReceiptReplay(unittest.TestCase):
         s=replay(json.loads(BASE.read_text())); self.assertEqual(s['width_ms'],72)
         self.assertFalse(s['ready']);self.assertFalse(s['publish']);self.assertFalse(s['utc_authority_established'])
         self.assertFalse(s['independent_cryptographic_reauthentication'])
+    def test_real_android_receipt_is_conditional(self):
+        row=json.loads((BASE.parent/'android-53023624379.json').read_text())
+        s=replay(row);self.assertEqual(s['width_ms'],72);self.assertFalse(s['ready'])
+        self.assertEqual(s['reported_rtt_ns'],3219184)
     def test_stream_requires_declared_transport(self):
         # Synthetic framing around fixed public host receipt, not live Android.
         start={'kind':'start','os':'linux','host':'time.cloudflare.com','ready':False,'publish':False}

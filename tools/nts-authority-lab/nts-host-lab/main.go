@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"github.com/beevik/ntp"
 	"github.com/beevik/nts"
+	"golang.org/x/sys/unix"
 	"net"
 	"os"
 	"runtime"
@@ -95,8 +97,45 @@ func keyExchangeDestination(goos, addr string) (string, error) {
 	}
 	return addr, nil
 }
+func abs(x int64) int64 {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+func bootTime() (int64, error) {
+	var ts unix.Timespec
+	err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts)
+	if err != nil {
+		return 0, err
+	}
+	return ts.Nano(), nil
+}
+func seriesGap(poll time.Duration) (time.Duration, error) {
+	if poll < 0 {
+		return 0, errors.New("negative poll")
+	}
+	if poll < 16*time.Second {
+		poll = 16 * time.Second
+	}
+	if poll > 20*time.Second {
+		return 0, errors.New("server poll too long for fixed research freshness")
+	}
+	return poll, nil
+}
 func main() {
-	emit(map[string]any{"kind": "start", "host": host, "scope": "isolated process, nonpublishing", "os": runtime.GOOS, "arch": runtime.GOARCH, "ready": false, "publish": false})
+	count := 1
+	if len(os.Args) == 2 && os.Args[1] == "--series" {
+		count = 5
+	} else if len(os.Args) != 1 {
+		fail("ARGS", errors.New("unsupported mode"))
+	}
+	generationBytes := make([]byte, 16)
+	if _, e := rand.Read(generationBytes); e != nil {
+		fail("GENERATION", e)
+	}
+	generation := hex.EncodeToString(generationBytes)
+	emit(map[string]any{"kind": "start", "host": host, "scope": "isolated process, nonpublishing", "os": runtime.GOOS, "arch": runtime.GOARCH, "count": count, "generation": generation, "ready": false, "publish": false})
 	dialCount := 0
 	opts := &nts.SessionOptions{Timeout: 8 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: host},
 		Dialer: func(network, addr string, c *tls.Config) (*tls.Conn, error) {
@@ -134,18 +173,56 @@ func main() {
 	if !allowedNTPDestination(session.Address()) {
 		fail("DESTINATION", fmt.Errorf("unexpected NTP destination %q", session.Address()))
 	}
-	ev := &evidence{}
-	m0, w0 := mono(), time.Now().UnixNano()
-	r, e := session.QueryWithOptions(&ntp.QueryOptions{Timeout: 5 * time.Second, Version: 4, Extensions: []ntp.Extension{ev}})
-	m1, w1 := mono(), time.Now().UnixNano()
-	if e != nil {
-		fail("QUERY", e)
+	var priorBoot, priorMono, priorWall int64
+	seen := map[string]bool{}
+	for index := 0; index < count; index++ {
+		ev := &evidence{}
+		b0, err := bootTime()
+		if err != nil {
+			fail("BOOT_CLOCK", err)
+		}
+		m0, w0 := mono(), time.Now().UnixNano()
+		if count == 5 {
+			emit(map[string]any{"kind": "attempt", "index": index, "generation": generation, "m0_ns": m0, "w0_ns": w0, "boot0_ns": b0})
+		}
+		r, e := session.QueryWithOptions(&ntp.QueryOptions{Timeout: 5 * time.Second, Version: 4, Extensions: []ntp.Extension{ev}})
+		m1, w1 := mono(), time.Now().UnixNano()
+		b1, err := bootTime()
+		if err != nil {
+			fail("BOOT_CLOCK", err)
+		}
+		if e != nil {
+			fail("QUERY", e)
+		}
+		if e = r.Validate(); e != nil {
+			fail("VALIDATE", e)
+		}
+		if ev.header == "" || ev.uid == "" || r.Version != 4 || r.Leap != 0 || r.Stratum == 0 || r.Stratum > 15 || dialCount != 1 {
+			fail("RESPONSE", errors.New("response rejected"))
+		}
+		emit(map[string]any{"kind": "authenticated_sample", "index": index, "generation": generation, "boot0_ns": b0, "boot1_ns": b1, "poll_ns": int64(r.Poll), "authenticated": true, "source": host, "ntp_destination": session.Address(), "m0_ns": m0, "m1_ns": m1, "w0_ns": w0, "w1_ns": w1, "t1_ns": r.Timestamps.ClientXmit.UnixNano(), "t2_ns": r.Timestamps.ServerRecv.UnixNano(), "t3_ns": r.Timestamps.ServerXmit.UnixNano(), "t4_ns": r.Timestamps.ClientRecv.UnixNano(), "reference_ns": r.ReferenceTime.UnixNano(), "root_delay_ns": int64(r.RootDelay), "root_dispersion_ns": int64(r.RootDispersion), "precision_ns": int64(r.Precision), "round_trip_ns": int64(r.RTT), "stratum": r.Stratum, "leap": r.Leap, "public_header_hex": ev.header, "uid_sha256": ev.uid, "ready": false, "publish": false, "utc_authority_established": false})
+		if count == 5 {
+			d := m1 - m0
+			rd, dp, prec := int64(r.RootDelay), int64(r.RootDispersion), int64(r.Precision)
+			if d <= 0 || d > 300_000_000 || abs((b1-b0)-d) > 5_000_000 || abs((w1-w0)-d) > 5_000_000 || rd < 0 || dp < 0 || prec < 0 || d-(r.Timestamps.ServerXmit.UnixNano()-r.Timestamps.ServerRecv.UnixNano())+rd+2*(dp+prec+28_000_000) > 300_000_000 {
+				fail("SERIES_BOUND", errors.New("sample outside conditional research bounds"))
+			}
+			if priorBoot != 0 && (abs((b0-priorBoot)-(m0-priorMono)) > 5_000_000 || abs((w0-priorWall)-(m0-priorMono)) > 10_000_000) {
+				fail("SERIES_CONTINUITY", errors.New("suspend or wall discontinuity"))
+			}
+			priorBoot, priorMono, priorWall = b0, m0, w0
+			if seen[ev.uid] {
+				fail("SERIES_UID", errors.New("duplicate receipt UID"))
+			}
+			seen[ev.uid] = true
+			if index+1 < count {
+				gap, e := seriesGap(r.Poll)
+				if e != nil {
+					fail("SERIES_POLL", e)
+				}
+				time.Sleep(gap)
+			}
+		}
 	}
-	if e = r.Validate(); e != nil {
-		fail("VALIDATE", e)
-	}
-	if ev.header == "" || ev.uid == "" || r.Version != 4 || r.Leap != 0 || r.Stratum == 0 || r.Stratum > 15 || dialCount != 1 {
-		fail("RESPONSE", errors.New("response rejected"))
-	}
-	emit(map[string]any{"kind": "authenticated_sample", "authenticated": true, "source": host, "ntp_destination": session.Address(), "m0_ns": m0, "m1_ns": m1, "w0_ns": w0, "w1_ns": w1, "t1_ns": r.Timestamps.ClientXmit.UnixNano(), "t2_ns": r.Timestamps.ServerRecv.UnixNano(), "t3_ns": r.Timestamps.ServerXmit.UnixNano(), "t4_ns": r.Timestamps.ClientRecv.UnixNano(), "reference_ns": r.ReferenceTime.UnixNano(), "root_delay_ns": int64(r.RootDelay), "root_dispersion_ns": int64(r.RootDispersion), "precision_ns": int64(r.Precision), "round_trip_ns": int64(r.RTT), "stratum": r.Stratum, "leap": r.Leap, "public_header_hex": ev.header, "uid_sha256": ev.uid, "ready": false, "publish": false, "utc_authority_established": false})
+
 }
