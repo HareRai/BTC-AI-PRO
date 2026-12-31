@@ -8,9 +8,11 @@ sources=("$base/ClosedPairPolicy.java" "$base/LiveReadGate.java" "$base/FormingV
 sources+=("$repo/tools/android-runtime-lab/LiveFrameBufferDiagnosticsCheck.java")
 sources+=("$base/RollingFrameBuffer.java" "$repo/tools/android-runtime-lab/RollingFrameBufferCheck.java" "$base/RollingRestBudget.java" "$base/RollingForegroundController.java" "$repo/tools/android-runtime-lab/RollingControllerCheck.java")
 sources+=("$base/RollingVolumeFence.java" "$repo/tools/android-runtime-lab/RollingVolumeFenceCheck.java" "$base/RollingDecisionGuard.java" "$base/RollingReconnectPolicy.java" "$repo/tools/android-runtime-lab/RollingReconnectCheck.java")
+sources+=("$base/RollingRequestPacer.java" "$repo/tools/android-runtime-lab/RollingRequestPacerCheck.java")
 if command -v javac >/dev/null; then javac --release 17 -d "$tmp" "${sources[@]}"
 else java com.sun.tools.javac.Main -d "$tmp" "${sources[@]}"; fi
 java -cp "$tmp" ClosedPairPolicyCheck
+java -cp "$tmp" expo.modules.btclocalanalysis.RollingRequestPacerCheck
 java -cp "$tmp" LiveReadGateCheck
 java -cp "$tmp" FormingVolumeStopCheck
 

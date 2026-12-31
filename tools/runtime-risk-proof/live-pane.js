@@ -364,9 +364,10 @@ function stopRollingPane(){
   if(rollingRun)resetRollingAnalysis(rollingRun);
   rollingRun=undefined;
 }
-function failRollingPane(r){
+const rollingFailureCodes=new Set(["INITIAL_REST_PACING","INITIAL_REST_CLOCK","INITIAL_STRICT_GATE","INITIAL_CLOCK","INITIAL_MODE","INITIAL_PROTOCOL"]);
+function failRollingPane(r,reason="PANE_PROTOCOL"){
   if(rollingRun!==r)return;
-  r.failed=true;r.pending=null;r.receipt=null;resetRollingAnalysis(r);
+  r.failed=true;r.failure=reason;r.pending=null;r.receipt=null;resetRollingAnalysis(r);
   if(r.worker){r.worker.terminate();r.worker=null;}
   livePanel.textContent="持续会话核验已停止；行情和风险结果不可用。";
   riskPanel.textContent="本次持续核验未完成，不发布策略。";
@@ -383,6 +384,10 @@ function startRollingPane(id,profile){
     w.onmessage=e=>{
       if(rollingRun!==r||r.failed||r.worker!==w)return;
       const v=e.data,p=r.pending;
+      if(p?.sent&&p.mode==="rolling_start"&&v?.id===id&&v.serial===p.serial&&
+         v.stage==="failed"&&v.publish===false&&rollingFailureCodes.has(v.reason)){
+        failRollingPane(r,v.reason);return;
+      }
       if(!p||!p.sent||v?.id!==id||v.serial!==p.serial||v.stage!==rollingStages[p.mode]||
           v.publish!==false||typeof v.ready!=="boolean"){failRollingPane(r);return;}
       const safe={id,serial:p.serial,stage:v.stage,ready:v.ready,publish:false};
@@ -481,7 +486,7 @@ window.rollingAction=(id,serial,mode)=>{
 };
 window.takeRollingReceipt=(id,serial)=>{
   const r=rollingRun;
-  if(r?.id!==id||r.failed)return JSON.stringify({failed:true});
+  if(r?.id!==id||r.failed)return JSON.stringify({failed:true,reason:r?.id===id?r.failure:"PANE_PROTOCOL"});
   if(r.receipt?.serial!==serial)return null;
   const v=r.receipt;r.receipt=null;return JSON.stringify(v);
 };

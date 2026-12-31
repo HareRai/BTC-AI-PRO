@@ -67,6 +67,14 @@ async function rolling(id,mode,packet,periods,profile,serial){
   finally{py.globals.delete("_rolling_input");}
   if(result.publish!==false||typeof result.ready!=="boolean")throw Error();
   if(start||step){
+    if(start&&result.accepted!==true&&serialMode){
+      const codes={"initial REST pacing":"INITIAL_REST_PACING","initial REST clock/budget":"INITIAL_REST_CLOCK",
+        "initial strict admission failed":"INITIAL_STRICT_GATE","initial clock":"INITIAL_CLOCK",
+        "admission mode mismatch":"INITIAL_MODE","initial protocol":"INITIAL_PROTOCOL"};
+      const reason=Object.hasOwn(codes,result.reason)?codes[result.reason]:"INITIAL_PROTOCOL";
+      self.postMessage({id,serial,stage:"failed",reason,publish:false});
+      self.close();return;
+    }
     const next=start?packet.frames.length:packet.first+packet.frames.length;
     if(result.accepted!==true||!Number.isSafeInteger(next)||result.next_frame!==next||
       (start&&(result.ready!==false||!fresh(packet.wall,15000)))||(step&&!fresh(packet.wall,2000)))throw Error();

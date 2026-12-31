@@ -184,7 +184,13 @@ class ContinuousObservation:
             # Never 'promote' an initial frozen capture to a current strategy.
             return self.receipt("awaiting current same-session checkpoint",
                                 **({"volume_recovery": recovery} if recovery is not None else {}))
-        except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
+        except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError) as exc:
+            # Only fixed diagnostic categories, never a raw exception,
+            # private profile, REST body or strategy candidate.
+            if type(exc) is ValueError and exc.args == ("REST pacing",):
+                return self.fail("initial REST pacing")
+            if type(exc) is ValueError and exc.args == ("REST clock/budget",):
+                return self.fail("initial REST clock/budget")
             return self.fail("initial protocol")
 
     def _refresh(self, updates, clock):

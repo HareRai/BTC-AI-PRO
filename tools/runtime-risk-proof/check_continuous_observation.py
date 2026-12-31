@@ -128,6 +128,23 @@ def check(check_strategy=False):
         results.append(dict(case=label, ready=expected, reason=value["reason"]))
         return value
 
+    # Reproduce actual Android contracts -> premiumIndex wall 3499ms,
+    # elapsed 3500ms. The independent gate MUST continue to reject it.
+    p, pairs = initial()
+    premium = p["riskInputs"]["premiumIndex"]
+    premium["requested"] -= 1
+    premium["received"] -= 1
+    rejected = ContinuousObservation()
+    result = record("actual Android 3499ms wall / 3500ms elapsed rejected",
+                    rejected.start(p, pairs, SETTINGS), False)
+    assert result["reason"] == "initial REST pacing" and rejected.observation is None
+    # An actual 1ms wait restores both original gap floors. Simulate
+    # the native schedule, not retroactive evidence timestamp rewriting.
+    p, pairs = initial()
+    accepted = ContinuousObservation()
+    record("both original 3500ms floors satisfied", accepted.start(p, pairs, SETTINGS), False)
+    assert accepted.observation is not None
+
     def make():
         s = ContinuousObservation()
         p, pairs = initial()

@@ -717,7 +717,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     case "rolling_finalize"->"rolling-finalized";
                     default->throw new IllegalStateException("rolling mode");
                 };
-                if(receipt.optBoolean("failed")||receiptInteger(receipt,"id")!=run||
+                if(receipt.optBoolean("failed")){
+                    String reason=receipt.optString("reason","");
+                    if(!java.util.Set.of("INITIAL_REST_PACING","INITIAL_REST_CLOCK","INITIAL_STRICT_GATE",
+                        "INITIAL_CLOCK","INITIAL_MODE","INITIAL_PROTOCOL","PANE_PROTOCOL").contains(reason))
+                        reason="PANE_PROTOCOL";
+                    android.util.Log.i("BTCObservation","rolling_worker_failure mode="+mode+" serial="+serial+" reason="+reason);
+                    throw new IllegalStateException("rolling receipt rejected");
+                }
+                if(receiptInteger(receipt,"id")!=run||
                     receiptInteger(receipt,"serial")!=serial||!stage.equals(receipt.opt("stage"))||
                     !Boolean.FALSE.equals(receipt.opt("publish"))||!(receipt.opt("ready") instanceof Boolean)||
                     id!=generation||!observer.readyForReads()||SystemClock.elapsedRealtime()>until)
@@ -802,7 +810,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
     }
     private RollingOutcome continueRolling(int id,int run,ClosedPairPolicy.Clock clock,long start,PublicObservationSocket observer,
             LiveFrameBuffer.Snapshot snapshot,String initialEncoded,java.util.List<RestClockLedger.Entry> initial,String selectedRisk,
-            java.util.List<RollingVolumeFence.Incident> incidents)throws Exception{
+            java.util.List<RollingVolumeFence.Incident> incidents,RollingRequestPacer requestPacer)throws Exception{
         long until=Math.min(start+ClosedPairPolicy.LIVE_BUDGET_MS,snapshot.elapsed+15000L);
         JSONObject first=rollingRequest(id,run,1,"rolling_start",initialEncoded,until,observer);
         if(!Boolean.TRUE.equals(first.opt("accepted"))||!Boolean.FALSE.equals(first.opt("ready"))||
@@ -827,7 +835,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
         }))return new RollingOutcome("实时会话在独立核验交接时已失效",observer.networkEnded()?
             RollingReconnectPolicy.Cause.WIRE_ENDED:RollingReconnectPolicy.Cause.TERMINAL);
         java.util.function.BooleanSupplier active=()->id==generation&&observer.currentSession()==session&&observer.readyForReads();
-        RollingPublicReader reader=new RollingPublicReader(clock,snapshot.startWall,snapshot.startElapsed,initial,active);
+        RollingPublicReader reader=new RollingPublicReader(clock,snapshot.startWall,snapshot.startElapsed,initial,active,requestPacer);
         ExecutorService restPool=Executors.newSingleThreadExecutor();
         try{
             RollingForegroundController<JSONObject> controller=new RollingForegroundController<>(new RollingForegroundController.Port<>(){
@@ -1179,7 +1187,12 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     sampler=new ClosedPairPolicy(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS);
                     final HistoricalReadPacer historyPacer=independentHistory
                         ?new HistoricalReadPacer(clock,start+ClosedPairPolicy.LIVE_BUDGET_MS):null;
+                    final RollingRequestPacer requestPacer=rollingMode?new RollingRequestPacer(clock):null;
+                    final java.util.function.BooleanSupplier rollingActive=()->id==generation&&transport.readyForReads();
+                    final long acquisitionDeadline=start+ClosedPairPolicy.LIVE_BUDGET_MS;
                     final ClosedPairPolicy.Reader<JSONObject> candleReader=(period,end)->{
+                        if(requestPacer!=null)
+                            return ClosedBarReader.readCandles(period,end,requestPacer.call(acquisitionDeadline,rollingActive));
                         if(historyPacer!=null)historyPacer.beforeRead(()->id==generation);
                         JSONObject row=ClosedBarReader.readCandles(period,end);
                         if(historyPacer!=null)historyPacer.afterRead(row.optLong("requested",-1L),
@@ -1195,7 +1208,8 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         // using the same sampler and the same connected session.
                         if(live&&"1m".equals(PERIODS[i])){
                             for(String name:PublicRiskReader.INPUTS){
-                                ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,PublicRiskReader::read,()->id==generation&&transport.readyForReads());
+                                ClosedPairPolicy.Result<JSONObject> input=sampler.readOne(name,(key,end)->requestPacer==null?PublicRiskReader.read(key,end):
+                                    PublicRiskReader.read(key,end,requestPacer.call(acquisitionDeadline,rollingActive)),rollingActive);
                                 if(input.reason!=null){
                                     publicRiskFailure=input.reason;
                                     if(input.reason==ClosedPairPolicy.Reason.RATE_LIMIT){
@@ -1293,7 +1307,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                                 if(sampler.attempts()!=RestClockLedger.COUNT||restTimingEntries.size()!=RestClockLedger.COUNT){
                                     liveReason="初次持续会话必须具有完整19次独立读取；已阻断";return;
                                 }
-                                RollingOutcome rolling=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries,selectedRisk,rollingIncidents);
+                                RollingOutcome rolling=continueRolling(id,run,clock,start,observer,snapshot,livePacket,restTimingEntries,selectedRisk,rollingIncidents,requestPacer);
                                 liveReason=rolling.reason;rollingCause=rolling.cause;
                             }else if(hold){
                                 rehearsalState=rehearse(id,run,start,observer,riskInputs,livePacket,selectedRisk);

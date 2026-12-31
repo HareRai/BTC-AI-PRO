@@ -16,9 +16,23 @@ import org.json.JSONArray;
 public final class ClosedBarReader {
     private static final String KLINES = "https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=BTC-USDT";
     public static JSONObject readCandles(String period,long end) throws ClosedPairPolicy.Failure {
+        return readCandles(period,end,null);
+    }
+    static JSONObject readCandles(String period,long end,RollingRequestPacer.Call pacing) throws ClosedPairPolicy.Failure {
         ClosedPairPolicy.PUBLIC_QUOTA.requireReady(SystemClock.elapsedRealtime());
-        final long requested = System.currentTimeMillis();
-        final long started = SystemClock.elapsedRealtime();
+        final RollingRequestPacer.Stamp stamp=pacing==null?null:pacing.begin();
+        if(pacing!=null)ClosedPairPolicy.PUBLIC_QUOTA.requireReady(SystemClock.elapsedRealtime());
+        final long requested = stamp==null?System.currentTimeMillis():stamp.wall();
+        final long started = stamp==null?SystemClock.elapsedRealtime():stamp.elapsed();
+        if(stamp!=null){
+            long step=switch(period){
+                case "1m"->60000L;case "5m"->300000L;case "15m"->900000L;case "30m"->1800000L;
+                case "1h"->3600000L;case "4h"->14400000L;case "1d"->86400000L;case "1w"->604800000L;
+                default->throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
+            };
+            if(RollingRestBudget.boundary(requested,step,"1w".equals(period)?345600000L:0L)!=end)
+                throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.BOUNDARY);
+        }
         HttpsURLConnection connection = null;
         try {
             connection = (HttpsURLConnection)new URL(
@@ -51,6 +65,7 @@ public final class ClosedBarReader {
             if (list.length() == 0 || list.length() > 500) throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
             ClosedPairPolicy.PUBLIC_QUOTA.observeSuccess(connection.getHeaderField("X-RateLimit-Requests-Remain"),
                 connection.getHeaderField("X-RateLimit-Requests-Expire"),SystemClock.elapsedRealtime());
+            if(pacing!=null)pacing.received(stamp,received,receivedElapsed);
             return new JSONObject().put("requested",requested).put("received",received)
                 .put("requestedElapsed",started).put("receivedElapsed",receivedElapsed)
                 .put("end",end).put("rows",list);

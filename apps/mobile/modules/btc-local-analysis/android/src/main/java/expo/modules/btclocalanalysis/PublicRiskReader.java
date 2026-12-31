@@ -15,10 +15,15 @@ import org.json.JSONException;
 final class PublicRiskReader {
     static final String[] INPUTS={"contracts","premiumIndex","fundingRate"};
     static JSONObject read(String name,long ignored)throws ClosedPairPolicy.Failure {
+        return read(name,ignored,null);
+    }
+    static JSONObject read(String name,long ignored,RollingRequestPacer.Call pacing)throws ClosedPairPolicy.Failure {
         if(!java.util.Arrays.asList(INPUTS).contains(name))
             throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
         ClosedPairPolicy.PUBLIC_QUOTA.requireReady(SystemClock.elapsedRealtime());
-        long requested=System.currentTimeMillis(),started=SystemClock.elapsedRealtime();
+        final RollingRequestPacer.Stamp stamp=pacing==null?null:pacing.begin();
+        if(pacing!=null)ClosedPairPolicy.PUBLIC_QUOTA.requireReady(SystemClock.elapsedRealtime());
+        long requested=stamp==null?System.currentTimeMillis():stamp.wall(),started=stamp==null?SystemClock.elapsedRealtime():stamp.elapsed();
         HttpsURLConnection connection=null;
         try {
             connection=(HttpsURLConnection)new URL("https://open-api.bingx.com/openApi/swap/v2/quote/"+
@@ -48,6 +53,7 @@ final class PublicRiskReader {
             ClosedPairPolicy.PUBLIC_QUOTA.observeSuccess(connection.getHeaderField("X-RateLimit-Requests-Remain"),
                 connection.getHeaderField("X-RateLimit-Requests-Expire"),SystemClock.elapsedRealtime());
             // Preserve the source payload and both clocks for independent validation.
+            if(pacing!=null)pacing.received(stamp,received,receivedElapsed);
             return new JSONObject().put("requested",requested).put("received",received)
                 .put("requestedElapsed",started).put("receivedElapsed",receivedElapsed).put("raw",raw);
         } catch(SSLException|JSONException e){

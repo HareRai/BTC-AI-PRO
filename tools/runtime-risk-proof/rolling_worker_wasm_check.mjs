@@ -73,6 +73,15 @@ const bad=worker();now=fixture.packet.wall+15001;
 await bad.send({id:501,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
 assert.equal(bad.closed(),true);
 assert.equal(bad.messages.at(-1).stage,"failed");
+// The actual Android 3499/3500 discrepancy must be a terminal typed
+// denial, never a relaxed gate or a generic success.
+const shortGap=structuredClone(fixture.packet);
+shortGap.riskInputs.premiumIndex.requested--;
+shortGap.riskInputs.premiumIndex.received--;
+const pacingDenied=worker();now=fixture.packet.wall;
+await pacingDenied.send({id:514,serial:1,mode:"rolling_start",packet:shortGap,periods:fixture.periods,profile:fixture.profile});
+assert.equal(pacingDenied.closed(),true);
+assert.deepEqual(pacingDenied.messages.at(-1),{id:514,serial:1,stage:"failed",reason:"INITIAL_REST_PACING",publish:false});
 const cancelled=worker();now=fixture.packet.wall;
 await cancelled.send({id:502,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
 await cancelled.send({id:502,mode:"rolling_close"});

@@ -148,3 +148,62 @@ Targeted diagnostic correction:
   and emulator gates to establish the precise first cause or successful
   acquisition/recovery.
 
+
+
+### Fifth candidate: actual dual-clock request pacing defect (b92aa9b)
+
+[Run 52884087822](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52884087822)
+built the APK; temporary signer offline upgrade and actual WebView
+revocation passed (12 checks), as did mobile/bundled WASM/core/AI/lab CI.
+Actual Android online acceptance failed before its first verified decision.
+The independently downloaded [original device artifact 18296209754](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52884087822/artifacts/18296209754)
+SHA256 `71c4c2c50afd87c23db5a02fe1a6478103c3c5ec9583c7f1018b1ba8b2136d2d`
+is preserved as `phase8-rolling-device-failure-b92aa9b.zip` in Library.
+The validated default Wi-Fi network remained 102, all 19 REST reads
+completed and the eight periods were collected. The owner closed in the
+initial phase at age 72,218 ms, 506 raw frames, ACK 1/1, with no native
+buffer or gate rejection. This is not evidence of a wire interruption.
+The generic owner exception obscured the exact failing worker reason.
+
+A deterministic violation is visible in the original raw public receipt
+coordinates (not reconstructed market data):
+
+| Read | wall requested | monotonic requested |
+|---|---:|---:|
+| contracts | 1798684257405 | 251946 |
+| premiumIndex | 1798684260904 | 255446 |
+| difference | **3499** | **3500** |
+
+The independent Python `ContinuousObservation._read` and native
+`RollingRestBudget.accept` require **both** gaps >= 3500ms. The sampler
+only paces its own earlier monotonic reservation; the actual HTTP readers
+sampled later clock coordinates. Thus these actual receipt values cannot
+pass the unchanged independent gate, irrespective of whether another gate
+also failed. No raw market rows were present in this artifact, so we do
+not claim to have reproduced the entire live recording or proved there
+were no other causes.
+
+Targeted fix: retain the original sampler and add a shared serial
+`RollingRequestPacer` at the actual request coordinate inside both public
+HTTP readers, across initial acquisition and subsequent same-session
+rolling refresh. Wait for both measured gaps and strict prior response
+ordering; preserve original actual timestamps verbatim, original deadline,
+all quota checks, boundary checks, same-source receipts, response limits,
+500ms consistency and independent worker/native validators. No new retry,
+synthetic data, endpoint or parameter. The existing independent history
+and one-shot readers remain on their original path. The exact same
+instance crosses the verified initial handoff, not a reset clock.
+A narrowly allowlisted initial worker first-cause receipt records pacing,
+clock, admission or protocol rejection without exporting private profile,
+payload or market values. Unknown, wrong-serial and publication-bearing
+failure messages remain rejected.
+
+Local pure native suite passed including 19-read reproduction,
+3500/3499 correction, subsequent refresh, deadline/response/cancel/drift
+and duplicate rejection; 26/26 static mobile contracts, 22/22 bridge
+checks and 154/154 bundled-source pure Python protocol/strategy cases
+passed. These are synthetic regression evidence only. Actual bundled
+WASM additional typed-denial test and full APK/device pipeline must pass
+in CI. No real Android sustained decision/recovery result, no original
+user signature, no user APK delivery. Prior 120-minute host safety pass
+is preserved without claiming Android or zero-interruption acceptance.

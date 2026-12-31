@@ -208,4 +208,19 @@ test("all blocked display states and native explicit clear revoke actual global 
   h.w.endRollingRun(17);
   assert.doesNotMatch(h.ctx.strategy.textContent,/关键周期冲突/);
 });
+test("initial pacing denial reaches native with fixed code only",()=>{
+  const h=setup(),w=h.start();h.send(17,1,"rolling_start");
+  w.emit({id:17,serial:1,stage:"failed",publish:false,reason:"INITIAL_REST_PACING",profile:"private"});
+  assert.equal(w.terminated,true);
+  assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)),{failed:true,reason:"INITIAL_REST_PACING"});
+});
+test("unknown, wrong serial, or publication-bearing denial cannot inject diagnostics",()=>{
+  for(const data of [{serial:1,reason:"private"},{serial:2,reason:"INITIAL_REST_PACING"},
+                     {serial:1,reason:"INITIAL_REST_PACING",publish:true}]){
+    const h=setup(),w=h.start();h.send(17,1,"rolling_start");
+    w.emit({id:17,stage:"failed",publish:false,...data});
+    assert.equal(w.terminated,true);
+    assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,1)),{failed:true,reason:"PANE_PROTOCOL"});
+  }
+});
 console.log("rolling pane checks: "+passed);
