@@ -81,6 +81,13 @@ jobs:
           trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
           timeout 180 "$adb" wait-for-device
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          # Disposable emulator only: enable normal radios, then require an
+          # actual stable validated default network and shell route. No
+          # external probe/retry, no device clock or production setting change.
+          "$adb" shell cmd connectivity airplane-mode disable
+          "$adb" shell svc wifi enable
+          "$adb" shell svc data enable
+          python "$GITHUB_WORKSPACE/tools/nts-authority-lab/guest_network_preflight.py" "$adb" | tee "$e/guest-network-preflight.jsonl"
           "$adb" push "$RUNNER_TEMP/nts-android" /data/local/tmp/btc-nts-research
           "$adb" shell chmod 700 /data/local/tmp/btc-nts-research
           set +e
