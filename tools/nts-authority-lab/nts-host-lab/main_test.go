@@ -1,0 +1,44 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"testing"
+)
+
+func ext(typ uint16, body []byte) []byte {
+	b := make([]byte, 4)
+	binary.BigEndian.PutUint16(b, typ)
+	binary.BigEndian.PutUint16(b[2:], uint16(len(body)+4))
+	return append(b, body...)
+}
+func packet(fields ...[]byte) []byte {
+	b := make([]byte, 48)
+	for _, f := range fields {
+		b = append(b, f...)
+	}
+	return b
+}
+func TestEvidencePrefixOnly(t *testing.T) {
+	uid := ext(0x0104, bytes.Repeat([]byte{0x42}, 32))
+	aead := ext(0x0404, []byte{0, 0, 0, 0})
+	secret := ext(0x0204, bytes.Repeat([]byte{0x77}, 8))
+	var e evidence
+	if err := e.ProcessResponse(packet(uid, aead, secret)); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.header) != 96 || len(e.uid) != 64 {
+		t.Fatal("incomplete sanitized header/UID")
+	}
+}
+func TestEvidenceRejectsMalformed(t *testing.T) {
+	uid := ext(0x0104, bytes.Repeat([]byte{0x42}, 32))
+	aead := ext(0x0404, []byte{0, 0, 0, 0})
+	shortUid := ext(0x0104, []byte{0, 1, 2, 3})
+	for _, p := range [][]byte{nil, packet(), packet(aead), packet(uid), packet(shortUid, aead), packet(uid, uid, aead), packet([]byte{1, 4, 0, 2}), packet([]byte{1, 4, 0, 40})} {
+		var e evidence
+		if e.ProcessResponse(p) == nil {
+			t.Fatalf("unexpected acceptance: %x", p)
+		}
+	}
+}

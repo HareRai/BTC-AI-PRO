@@ -1,0 +1,97 @@
+name: Phase 8 independent NTS time-only research (nonpublishing)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-isolated-research.yml'
+      - 'tools/nts-authority-lab/**'
+permissions:
+  contents: read
+jobs:
+  isolated-nts:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install verified Go toolchain and compile time-only client
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nts-evidence" "$RUNNER_TEMP/nts-toolchain"
+          cd "$RUNNER_TEMP/nts-toolchain"
+          curl -fL --max-time 120 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o go.tar.gz
+          echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum -c -
+          tar -xzf go.tar.gz
+          echo "$PWD/go/bin" >> "$GITHUB_PATH"
+          export PATH="$PWD/go/bin:$PATH"
+          cd "$GITHUB_WORKSPACE/tools/nts-authority-lab/nts-host-lab"
+          go mod download
+          go mod verify
+          go test -buildvcs=false -v . | tee "$RUNNER_TEMP/nts-evidence/go-unit.txt"
+          go vet -buildvcs=false .
+          go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/nts-host" .
+          sha256sum "$RUNNER_TEMP/nts-host" > "$RUNNER_TEMP/nts-evidence/host-binary-sha256.txt"
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/nts-evidence/commit.txt"
+          cd ..
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python -m unittest discover -v 2>&1 | tee "$RUNNER_TEMP/nts-evidence/python-unit.txt"
+          python -m unittest discover -s "$GITHUB_WORKSPACE/tools/clock-authority-lab" -v 2>&1 | tee "$RUNNER_TEMP/nts-evidence/original-python-unit.txt"
+      - name: Actual isolated Linux authenticated time query
+        run: |
+          set +e
+          set -o pipefail
+          timeout 25 "$RUNNER_TEMP/nts-host" | tee "$RUNNER_TEMP/nts-evidence/host-raw.jsonl"
+          rc=$?
+          echo "$rc" > "$RUNNER_TEMP/nts-evidence/host-exit.txt"
+          exit 0 # retain evidence and independently try Android; terminal check below
+      - name: Build and execute isolated Android guest-shell time query (not actual app)
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-evidence"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'ndk;27.2.12479018'
+          ndk="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd "$GITHUB_WORKSPACE/tools/nts-authority-lab/nts-host-lab"
+          GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC="$ndk/x86_64-linux-android35-clang" go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/nts-android" .
+          sha256sum "$RUNNER_TEMP/nts-android" > "$e/android-binary-sha256.txt"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME" ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          name=btc-isolated-nts
+          avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"; fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          "$adb" push "$RUNNER_TEMP/nts-android" /data/local/tmp/btc-nts-research
+          "$adb" shell chmod 700 /data/local/tmp/btc-nts-research
+          set +e
+          timeout 25 "$adb" shell /data/local/tmp/btc-nts-research | tee "$e/android-raw.jsonl"
+          rc=$?
+          set -e
+          echo "$rc" > "$e/android-exit.txt"
+          "$adb" shell rm -f /data/local/tmp/btc-nts-research
+          test "$rc" = 0
+          test "$(cat "$e/host-exit.txt")" = 0
+      - name: Archive evidence including host/Android refusal
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-independent-nts-${{ github.sha }}
+          path: ${{ runner.temp }}/nts-evidence
+          if-no-files-found: error
+          retention-days: 7
