@@ -64,6 +64,23 @@ func (ev *evidence) ProcessResponse(data []byte) error {
 	}
 	return errors.New("missing authenticator")
 }
+
+// The authenticated NTS-KE response may name Cloudflare's documented
+// anycast address instead of its DNS name. Keep an explicit, reject-by-default
+// allowlist of those service IPs and port 123, not arbitrary redirects.
+// https://developers.cloudflare.com/time-services/ntp/usage/
+func allowedNTPDestination(addr string) bool {
+	h, p, err := net.SplitHostPort(addr)
+	if err != nil || p != "123" {
+		return false
+	}
+	switch h {
+	case host, "162.159.200.1", "162.159.200.123", "2606:4700:f1::1", "2606:4700:f1::123":
+		return true
+	default:
+		return false
+	}
+}
 func main() {
 	emit(map[string]any{"kind": "start", "host": host, "scope": "isolated process, nonpublishing", "os": runtime.GOOS, "arch": runtime.GOARCH, "ready": false, "publish": false})
 	dialCount := 0
@@ -96,7 +113,7 @@ func main() {
 	if e != nil {
 		fail("KEY_EXCHANGE", e)
 	}
-	if session.Address() != host+":123" {
+	if !allowedNTPDestination(session.Address()) {
 		fail("DESTINATION", fmt.Errorf("unexpected NTP destination %q", session.Address()))
 	}
 	ev := &evidence{}
@@ -112,5 +129,5 @@ func main() {
 	if ev.header == "" || ev.uid == "" || r.Version != 4 || r.Leap != 0 || r.Stratum == 0 || r.Stratum > 15 || dialCount != 1 {
 		fail("RESPONSE", errors.New("response rejected"))
 	}
-	emit(map[string]any{"kind": "authenticated_sample", "authenticated": true, "source": host, "m0_ns": m0, "m1_ns": m1, "w0_ns": w0, "w1_ns": w1, "t1_ns": r.Timestamps.ClientXmit.UnixNano(), "t2_ns": r.Timestamps.ServerRecv.UnixNano(), "t3_ns": r.Timestamps.ServerXmit.UnixNano(), "t4_ns": r.Timestamps.ClientRecv.UnixNano(), "reference_ns": r.ReferenceTime.UnixNano(), "root_delay_ns": int64(r.RootDelay), "root_dispersion_ns": int64(r.RootDispersion), "precision_ns": int64(r.Precision), "round_trip_ns": int64(r.RTT), "stratum": r.Stratum, "leap": r.Leap, "public_header_hex": ev.header, "uid_sha256": ev.uid, "ready": false, "publish": false, "utc_authority_established": false})
+	emit(map[string]any{"kind": "authenticated_sample", "authenticated": true, "source": host, "ntp_destination": session.Address(), "m0_ns": m0, "m1_ns": m1, "w0_ns": w0, "w1_ns": w1, "t1_ns": r.Timestamps.ClientXmit.UnixNano(), "t2_ns": r.Timestamps.ServerRecv.UnixNano(), "t3_ns": r.Timestamps.ServerXmit.UnixNano(), "t4_ns": r.Timestamps.ClientRecv.UnixNano(), "reference_ns": r.ReferenceTime.UnixNano(), "root_delay_ns": int64(r.RootDelay), "root_dispersion_ns": int64(r.RootDispersion), "precision_ns": int64(r.Precision), "round_trip_ns": int64(r.RTT), "stratum": r.Stratum, "leap": r.Leap, "public_header_hex": ev.header, "uid_sha256": ev.uid, "ready": false, "publish": false, "utc_authority_established": false})
 }

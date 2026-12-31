@@ -42,3 +42,16 @@ func TestEvidenceRejectsMalformed(t *testing.T) {
 		}
 	}
 }
+
+func TestApprovedNTPDestination(t *testing.T) {
+	for _, a := range []string{"time.cloudflare.com:123", "162.159.200.1:123", "162.159.200.123:123", "[2606:4700:f1::1]:123", "[2606:4700:f1::123]:123"} {
+		if !allowedNTPDestination(a) {
+			t.Fatal(a)
+		}
+	}
+	for _, a := range []string{"162.159.200.1:124", "162.159.200.2:123", "time.cloudflare.com.evil.invalid:123", "example.invalid:123", "127.0.0.1:123", "[::1]:123", "time.cloudflare.com"} {
+		if allowedNTPDestination(a) {
+			t.Fatal(a)
+		}
+	}
+}
