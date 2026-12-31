@@ -31,6 +31,20 @@ public final class LiveFrameBuffer {
         if(minuteEnd<=0||wall<minuteEnd||wall-minuteEnd>=59900L||elapsed>=deadline)return 0L;
         return Math.min(100L,Math.min(deadline-elapsed,59900L-(wall-minuteEnd)));
     }
+    // The dual initial path may use one additional 3s opportunity INSIDE
+    // the existing 95s acquisition deadline, reserving the existing 15s
+    // Worker handoff window. A future hint is never a fresh quote.
+    public static long dualFutureWaitUntil(long wall,long elapsed,long deadline,long minuteEnd,long tradeTime){
+        if(tradeTime<=wall||tradeTime-wall>5000L)return elapsed;
+        long until=Math.min(deadline-15000L,elapsed+3000L);
+        return freshWaitSlice(wall,elapsed,until,minuteEnd)>0?until:elapsed;
+    }
+    public static long quoteWaitSlice(long wall,long elapsed,long deadline,long minuteEnd,long tradeTime){
+        long slice=freshWaitSlice(wall,elapsed,deadline,minuteEnd);
+        if(slice<=0)return 0L;
+        // Check the actual clock at the hint timestamp; never round forward.
+        return tradeTime>wall?Math.min(slice,tradeTime-wall):slice;
+    }
     private long session,startWall,startElapsed,lastElapsed;
     private int bytes;
     private boolean active;

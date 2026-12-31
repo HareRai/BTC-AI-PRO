@@ -312,16 +312,33 @@ final class PublicObservationSocket implements AutoCloseable {
     }
     LiveFrameBuffer.Snapshot awaitFreshCapture(long expected,long minuteEnd,long deadline,
             BooleanSupplier active)throws InterruptedException{
+        return awaitFreshCapture(expected,minuteEnd,deadline,active,false);
+    }
+    LiveFrameBuffer.Snapshot awaitFreshCapture(long expected,long minuteEnd,long deadline,
+            BooleanSupplier active,boolean dualRolling)throws InterruptedException{
         long until=Math.min(deadline,SystemClock.elapsedRealtime()+3000L);
         // Stay on the same existing WS; no reconnect, additional REST read,
-        // retiming or new price source. If a valid timing hint never appears,
-        // freeze real evidence for the replay's exact failure diagnostic.
+        // retiming or new price source. Preserve the original first 3s wait.
+        boolean extra=false;
         while(active.getAsBoolean()&&expected!=0&&expected==currentSession()){
             LiveFrameBuffer.Snapshot fresh=freshSnapshot(expected,minuteEnd,until);
             if(fresh!=null)return active.getAsBoolean()&&fresh.elapsed<deadline?fresh:null;
             long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-            long wait=LiveFrameBuffer.freshWaitSlice(wall,elapsed,until,minuteEnd);
-            if(wait<=0)break;
+            long hint=latestTradeHint;
+            long wait=LiveFrameBuffer.quoteWaitSlice(wall,elapsed,until,minuteEnd,hint);
+            if(wait<=0){
+                // Only a known future trade on this same dual rolling
+                // session can justify one additional bounded opportunity.
+                // It is inside the original acquisition budget; if no
+                // independently fresh packet exists, keep the strict denial.
+                long next=dualRolling&&dual&&!extra&&elapsed>=until?
+                    LiveFrameBuffer.dualFutureWaitUntil(wall,elapsed,deadline,minuteEnd,hint):elapsed;
+                if(next<=elapsed)break;
+                extra=true;until=next;
+                android.util.Log.i("BTCObservation","initial_dual_wait_future lead_ms="+
+                    (hint-wall)+" remaining_ms="+(until-elapsed));
+                continue;
+            }
             Thread.sleep(wait);
         }
         if(!active.getAsBoolean()||SystemClock.elapsedRealtime()>=deadline)return null;

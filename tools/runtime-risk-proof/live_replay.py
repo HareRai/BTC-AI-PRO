@@ -9,6 +9,7 @@ import live_core as core
 from live_observation import Observation
 from app.market import Invalid, STEPS, SYMBOL, number, timestamp
 from app.archive import boundary
+from app.strategy.config import DEFAULT
 from public_contract import contract
 import public_fields
 
@@ -258,7 +259,18 @@ def _check_live_recording(packet, periods, profile=None, inspection=None, *, pre
             market={"closed_coherence":"MARKET_COHERENCE","stale":"MARKET_STALE",
                     "gap":"MARKET_GAP","recovering":"MARKET_RECOVERING",
                     "quote/history gate":"MARKET_QUOTE_HISTORY","limited":"MARKET_LIMITED"}
-            detail = "MARKET_QUOTE_AMBIGUITY" if o.item("price").get("reason")=="quote_order_ambiguity" else market.get(result["reason"],"MARKET_OTHER")
+            quote=o.item("price")
+            detail = "MARKET_QUOTE_AMBIGUITY" if quote.get("reason")=="quote_order_ambiguity" else market.get(result["reason"],"MARKET_OTHER")
+            # Diagnose only the same dual strict denial, without a clock
+            # correction or an alternate quote. Keep ambiguity precedence.
+            if dual and detail=="MARKET_STALE":
+                if not o.last_ping or not 0<=end-o.last_ping<=25000:
+                    detail="MARKET_HEARTBEAT_STALE"
+                elif quote.get("source")=="BingX WS" and not quote.get("reason"):
+                    if quote["time"]>end:
+                        detail="MARKET_QUOTE_FUTURE"
+                    elif end-quote["time"]>DEFAULT.freshness or end-quote["received"]>DEFAULT.freshness:
+                        detail="MARKET_QUOTE_OLD"
             return fail("实时行情未就绪 · "+result.get("detail",result["reason"]),detail)
         output={"ready":True,"reason":"采集结束时实时行情门通过（连接已结束，不是当前策略）",
                 "subscriptions":len(o.acks),"periods":len(o.records),"frames":len(frames),"risk_inputs":3,

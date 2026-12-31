@@ -724,7 +724,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                         reason="PANE_PROTOCOL";
                     String diagnostic=receipt.optString("diagnostic","");
                     if(!"INITIAL_STRICT_GATE".equals(reason))diagnostic="";
-                    else if(!diagnostic.matches("^(?:PACKET|FRAME|PERIODS|ACK|PAIR_(?:1m|5m|15m|30m|1h|4h|1d|1w)_(?:SHAPE|CLOCK|COUNT|ROWS|MISMATCH|BOUNDARY|NUMBER|GAP|OTHER|ACK|ROLLOVER)|RISK_(?:MISSING|CONTRACTS|PREMIUM|FUNDING)|MARKET_(?:COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|QUOTE_AMBIGUITY|OTHER)|INSPECTION(?:_(?:VOLUME|PROFILE|CONTRACTS|PREMIUM|FUNDING|VIEW))?|UNKNOWN)$"))diagnostic="UNKNOWN";
+                    else if(!diagnostic.matches("^(?:PACKET|FRAME|PERIODS|ACK|PAIR_(?:1m|5m|15m|30m|1h|4h|1d|1w)_(?:SHAPE|CLOCK|COUNT|ROWS|MISMATCH|BOUNDARY|NUMBER|GAP|OTHER|ACK|ROLLOVER)|RISK_(?:MISSING|CONTRACTS|PREMIUM|FUNDING)|MARKET_(?:COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|QUOTE_AMBIGUITY|QUOTE_FUTURE|QUOTE_OLD|HEARTBEAT_STALE|OTHER)|INSPECTION(?:_(?:VOLUME|PROFILE|CONTRACTS|PREMIUM|FUNDING|VIEW))?|UNKNOWN)$"))diagnostic="UNKNOWN";
                     android.util.Log.i("BTCObservation","rolling_worker_failure mode="+mode+" serial="+serial+" reason="+reason+
                         (diagnostic.isEmpty()?"":" diagnostic="+diagnostic));
                     if("rolling_start".equals(mode)&&reason.startsWith("INITIAL_"))
@@ -1276,7 +1276,7 @@ public final class ClosedAnalysisPane extends LinearLayout {
                     complete=id==generation;
                     if(live&&complete){
                         LiveFrameBuffer.Snapshot snapshot=observer.awaitFreshCapture(observer.currentSession(),minuteEnd,
-                            start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation);
+                            start+ClosedPairPolicy.LIVE_BUDGET_MS,()->id==generation,rollingMode&&dualMode);
                         if(snapshot!=null){
                             if(!bracketMode)livePacket=rollingMode?encode(snapshot,riskInputs,rollingIncidents,dualMode):encode(snapshot,riskInputs);
                             captureWall=snapshot.wall;captureElapsed=snapshot.elapsed;

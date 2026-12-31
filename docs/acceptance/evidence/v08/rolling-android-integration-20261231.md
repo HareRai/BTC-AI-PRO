@@ -373,3 +373,58 @@ rolling and original independent replay/fresh-recovery/history suites passed.
 Actual Android
 SQLite, build, offline firewall and fresh online recovery require the new
 CI run. No production deployment or expense.
+
+### Eighth candidate: exact future quote denial (f710be7)
+
+[Actual Android run 52946041913](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52946041913)
+built successfully, retained the disposable upgrade and passed all 16 offline
+WebView/native checks including the six rolling rollback and five isolated
+atomic-write checkpoints, native button and isolated DB cleanup. Online
+initial admission failed; no first real snapshot or strategy publication.
+The recorded independent bundled WASM replay also denied the 405-frame input
+as MARKET_STALE. 19/19 REST reads finished; terminal native OWNER_CLOSE
+recorded 411 frames, ACK1/1, age 72671ms, no native buffer/gate error.
+Original [artifact 18322378163](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52946041913/artifacts/18322378163)
+SHA256 `bd9583b15553805609e668b7d61206f674a13a4d4d978c65df3886932025f0f7`,
+independently downloaded, hash and ZIP verified, archived in Library
+`phase8-rolling-device-failure-f710be7.zip` (do not duplicate).
+
+Exact public packet: start wall 1798713118773, start elapsed 131328,
+freeze wall 1798713190310, elapsed 202865; latest trade T 1798713190651
+is 341ms **in the future relative to the real frozen local wall**.
+Last Ping age 1504ms; final independent 1m second REST receipt age 3003ms.
+All 392 trade rows have T minus their actual frame receipt wall between
+501 and 518ms (median 516ms); no interval during the last three seconds
+permitted the latest recorded T to become non-future before the next frame.
+By contrast the prior passing recovered packet had 370 trades, lead
+-339 to -318ms (median -320ms). This proves the strict denial, not why
+exchange and guest clock disagree; neither raw trade T nor host wall is an
+independent exchange clock calibration. No deletion, reordering, offset
+adjustment, earlier-quote substitution or future-data allowance.
+
+New diagnostic distinguishes the original dual stale gate's future quote,
+old quote and stale heartbeat without altering readiness. Replaying the
+exact original failed and passed inputs locally against the bundled-source
+extraction gives MARKET_QUOTE_FUTURE and accepted initial respectively.
+The new dual initial scheduling retains the first original three-second
+capture window; only when the native latest timestamp is still ahead within
+the original parser range at that window's expiry may it use **one additional
+at most three-second same-session capture opportunity**. This changes the
+substage scheduling, not the hard 95-second total, and reserves the original
+15-second Worker handoff; no new REST, reconnect, budget reset, cross-close
+or changed quote freshness. Wake at the real hint timestamp if nearer than
+the original polling slice. All WS frames still reach fresh independent
+replay and actual wall/elapsed must strictly pass. No hint grants admission.
+If the lead persists, stay denied; the historical/non-dual path has no
+additional wait. Add five host/guest wall round-trip brackets before and
+after the CI online test, diagnostic only, never adjusting clocks or
+authorizing strategy. Persistent clock lead remains an unresolved actual
+availability risk; this scheduling change cannot guarantee that a valid
+window exists.
+
+Local: actual immutable failure and success raw Python replays (not WASM),
+23 native freshness assertions (including exact rejection coordinates),
+full retained native and dual synthetic regressions, 26/26 mobile static,
+23/23 bridge passed. New bundled WASM typed future-denial test added.
+Actual APK, offline native self-test and real online recovery CI still
+required. No real strategy publication or original-user signing proof.

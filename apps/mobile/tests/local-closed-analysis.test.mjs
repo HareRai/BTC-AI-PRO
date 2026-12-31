@@ -247,6 +247,11 @@ test("quote hint and immutable evidence snapshot use the same socket record lock
   assert.match(observer,/long wall=System.currentTimeMillis\(\),elapsed=SystemClock.elapsedRealtime\(\);\s*if\(LiveFrameBuffer.freshWaitSlice\(wall,elapsed,deadline,minuteEnd\)<=0\)return null;\s*return buffer.snapshotIfFresh\(expected,wall,elapsed,latestTradeHint\)/);
   assert.match(observer,/LiveFrameBuffer.Snapshot fresh=freshSnapshot\(expected,minuteEnd,until\);\s*if\(fresh!=null\)return active.getAsBoolean\(\)&&fresh.elapsed<deadline\?fresh:null/);
   assert.doesNotMatch(observer,/if\(LiveFrameBuffer.freshTradeHint\(wall,latestTradeHint\)\)break/);
+  assert.match(observer,/dualRolling&&dual&&!extra&&elapsed>=until/);
+  assert.match(observer,/extra=true;until=next/);
+  assert.match(buffer,/if\(tradeTime<=wall\|\|tradeTime-wall>5000L\)return elapsed/);
+  assert.match(buffer,/Math.min\(deadline-15000L,elapsed\+3000L\)/);
+  assert.match(buffer,/Math.min\(slice,tradeTime-wall\)/);
   assert.match(buffer,/if\(!freshTradeHint\(wall,tradeTime\)\)return null;\s*return snapshot\(id,wall,elapsed\)/);
   assert.match(buffer,/tradeTime>0&&tradeTime<=wall&&wall-tradeTime<=10000L/);
   // No bypass: a bounded diagnostic fallback still returns raw evidence to

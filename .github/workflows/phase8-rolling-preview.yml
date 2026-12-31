@@ -359,7 +359,9 @@ jobs:
           "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/rolling-instrument/rollinglab.apk"
           "$ADB" logcat -c
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/guest-clock-evidence.py" "$ADB" before >> "$RUNNER_TEMP/upgrade-evidence/guest-clock-evidence.jsonl"
           "$ADB" shell am instrument -w -e online true org.btcaipro.rollinglab/.RollingDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/guest-clock-evidence.py" "$ADB" after >> "$RUNNER_TEMP/upgrade-evidence/guest-clock-evidence.jsonl"
           "$ADB" logcat -d -v threadtime -s BTCObservation:I System.out:I ConnectivityService:D > "$RUNNER_TEMP/upgrade-evidence/rolling-online-log.txt"
           # Only the disposable instrumentation sees public inputs. Collect
           # after verdict, not during the original 95-second admission.

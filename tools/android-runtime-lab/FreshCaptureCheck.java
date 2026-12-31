@@ -29,6 +29,25 @@ public final class FreshCaptureCheck {
         verify(b.snapshotIfFresh(id,BASE+30001,30001,BASE+30000)==null,"old generation cannot transfer");
         verify(b.snapshotIfFresh(next,BASE+30001,30001,0)==null,"no quote hint");
         verify(b.snapshotIfFresh(next,BASE+30502,30001,BASE+30000)==null,"unstable local clock still invalid");
-        System.out.println("Fresh capture: 15 assertions passed (synthetic); original quote gates unchanged.");
+        // Coordinates from f710be7's actual rejected prefix. Values are
+        // scheduling regressions only; not synthetic replacement market data.
+        long actualWall=1798713190310L,actualT=1798713190651L,actualElapsed=202865L;
+        long deadline=131328L+95000L,minute=actualWall/60000L*60000L;
+        verify(!LiveFrameBuffer.freshTradeHint(actualWall,actualT),"actual 341ms future blocked");
+        verify(LiveFrameBuffer.dualFutureWaitUntil(actualWall,actualElapsed,deadline,minute,actualT)==actualElapsed+3000L,
+            "one extra wait inside existing 95s, no new REST");
+        verify(LiveFrameBuffer.dualFutureWaitUntil(actualWall,actualElapsed,actualElapsed+16000L,minute,actualT)==actualElapsed+1000L,
+            "existing worker 15s reserve");
+        verify(LiveFrameBuffer.dualFutureWaitUntil(actualWall,actualElapsed,actualElapsed+15000L,minute,actualT)==actualElapsed,
+            "no extension past reserved time");
+        verify(LiveFrameBuffer.dualFutureWaitUntil(actualWall,actualElapsed,deadline,minute,actualWall-10001L)==actualElapsed,
+            "old quote cannot qualify for future wait");
+        verify(LiveFrameBuffer.dualFutureWaitUntil(actualWall,actualElapsed,deadline,minute,actualWall+5001L)==actualElapsed,
+            "out-of-parser-range future cannot qualify");
+        verify(LiveFrameBuffer.dualFutureWaitUntil(minute+59900L,actualElapsed,deadline,minute,minute+60400L)==actualElapsed,
+            "no wait across close boundary");
+        verify(LiveFrameBuffer.quoteWaitSlice(actualWall,actualElapsed,deadline,minute,actualWall+1L)==1L,
+            "wake at actual event timestamp rather than rounding ahead");
+        System.out.println("Fresh capture: 23 assertions passed (synthetic); original quote gates unchanged.");
     }
 }

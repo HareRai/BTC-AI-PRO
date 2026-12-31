@@ -88,6 +88,29 @@ const strictDenied=worker();now=fixture.packet.wall;
 await strictDenied.send({id:515,serial:1,mode:"rolling_start",packet:fixture.packet,periods:badClosed,profile:fixture.profile});
 assert.equal(strictDenied.closed(),true);
 assert.deepEqual(strictDenied.messages.at(-1),{id:515,serial:1,stage:"failed",reason:"INITIAL_STRICT_GATE",diagnostic:"PAIR_1m_MISMATCH",publish:false});
+// Original dual strict gate rejects the exact +341ms lead pattern.
+const futureFixture=JSON.parse(py.runPython(`
+from check_continuous_observation import initial, bars, SETTINGS
+from app.market import STEPS
+from dual_observation import MODE
+import live_core as core
+def nested(period, offset):
+    page=bars(period,offset)
+    for row in page["rows"]:
+        row.update(open="50000",close="50000",volume=str(STEPS[period]//60000))
+    return page
+p, rows=initial(nested)
+p["admissionMode"]=MODE
+p["frames"]=[f for f in p["frames"] if f["raw"]=="Ping" or core.TOPIC in f["raw"]]
+raw=json.loads(p["frames"][-1]["raw"])
+raw["data"][0]["T"]=p["wall"]+341
+p["frames"][-1]["raw"]=json.dumps(raw)
+json.dumps(dict(packet=p,periods=rows,profile=SETTINGS),ensure_ascii=False)
+`));
+const futureDenied=worker();now=futureFixture.packet.wall;
+await futureDenied.send({id:516,serial:1,mode:"rolling_start",...futureFixture});
+assert.equal(futureDenied.closed(),true);
+assert.deepEqual(futureDenied.messages.at(-1),{id:516,serial:1,stage:"failed",reason:"INITIAL_STRICT_GATE",diagnostic:"MARKET_QUOTE_FUTURE",publish:false});
 const cancelled=worker();now=fixture.packet.wall;
 await cancelled.send({id:502,mode:"rolling_start",packet:fixture.packet,periods:fixture.periods,profile:fixture.profile});
 await cancelled.send({id:502,mode:"rolling_close"});
