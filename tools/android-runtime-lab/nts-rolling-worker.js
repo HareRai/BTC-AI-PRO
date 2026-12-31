@@ -2,7 +2,7 @@
 // Disposable lab asset substituted ONLY in explicit ntsrollinglab build.
 // Actual original engine source files remain byte-identical to normal bundle.
 import {loadPyodide} from "./pyodide.mjs";
-const extra=new Set(["reference_clock.py","interval_study.py","receipt_replay.py","projection_study.py","market_projection_study.py","native_capture_replay.py","fixed_envelope_study.py","dual_continuous_study.py","rolling_native_receipt_study.py","rolling_reference_chain.py","web_monotonic_mapping_study.py","rolling_worker_protocol.py"]);
+const extra=new Set(["reference_clock.py","interval_study.py","receipt_replay.py","projection_study.py","market_projection_study.py","native_capture_replay.py","fixed_envelope_study.py","dual_continuous_study.py","rolling_native_receipt_study.py","rolling_reference_chain.py","web_monotonic_mapping_study.py","rolling_worker_protocol.py","exact_closed_cache.py"]);
 const original=new Set(["closed_feed.py","live_core.py","live_observation.py","dual_observation.py","cross_period_coherence.py","live_replay.py","public_contract.py","public_fields.py","risk_inputs.py","shadow_eval.py","two_phase_eval.py","continuous_observation.py","closed_settlement_policy.py"]);
 const context=crypto.randomUUID();
 let runtime,py,busy=false,dead=false,callId=0;

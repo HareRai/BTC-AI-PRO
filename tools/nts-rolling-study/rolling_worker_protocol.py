@@ -16,7 +16,9 @@ SETTINGS={"capital":"20000","risk":"1","cap":"150","min_rr":"1",
 PROOF_KEYS={'kind','marketSession','generation','network','capturedWall','capturedElapsed','firstIndex','acceptedCount','attemptPending','rows','os','fixed','ready','publish'}
 
 class RollingWorkerStudy:
-    def __init__(self):
+    def __init__(self,*,exact_closed_cache=True):
+        require(type(exact_closed_cache) is bool,"explicit exact cache mode")
+        self.exact_closed_cache=exact_closed_cache
         self.chain=None;self.env=None;self.refs=None;self.dual=None;self.mapping=None;self.prefix=False;self.closed=False
         self.pending=None;self.last_serial=0
     def fail(self,reason):
@@ -65,7 +67,7 @@ class RollingWorkerStudy:
             require(all(x.get('prefix_ok') is True and x.get('publish') is False for x in results),'original prefix refusal')
             self.prefix=True;return {'prefix_ok':True,'ready':False,'publish':False,'utc_authority_established':False}
         require(phase=='full' and self.prefix,'exact prefix before full')
-        self.dual=DualContinuousStudy(self.env)
+        self.dual=DualContinuousStudy(self.env,exact_closed_cache=self.exact_closed_cache)
         v=self.dual.start(packet,periods,SETTINGS,self.refs)
         require(v.get('conditional_initial') is True,'dual original initial refusal')
         return dict(v,conditional_both_endpoints_accept=True,utc_authority_established=False)

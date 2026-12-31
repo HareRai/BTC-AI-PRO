@@ -6,6 +6,7 @@ after a frame is accepted. Separate raw wall/monotonic checks preserve
 original pacing, deadlines, sequence and quote causality.
 """
 from copy import deepcopy
+from contextlib import nullcontext
 from dataclasses import dataclass
 from interval_study import require,integer,epoch,mono
 from projection_study import Point,build_hull
@@ -144,14 +145,16 @@ def observation_points(p):
     return p.points()
 
 class DualContinuousStudy:
-    def __init__(self,env):
+    def __init__(self,env,*,exact_closed_cache=False):
+        require(type(exact_closed_cache) is bool,'explicit exact cache study mode')
         self.env=env;self.workers=[ContinuousObservation(dual=True),ContinuousObservation(dual=True)]
+        self.exact_closed_cache=exact_closed_cache;self.engines=[]
         self.ledger=RawReadLedger(env);self.active=False;self.current=False;self.cutoff=None;self.next=0;self.last_observed=None
     @staticmethod
     def receipt(reason,**kw):return {'reason':reason,'ready':False,'publish':False,**kw}
     def close(self,reason):
         for worker in self.workers:worker.close()
-        self.active=False;self.current=False
+        self.active=False;self.current=False;self.engines=[]
         return self.receipt(reason)
     def start(self,packet,periods,profile,refs):
         if self.cutoff is not None:return self.close('single native session only')
@@ -162,8 +165,15 @@ class DualContinuousStudy:
             self.ledger.check(initial_pages(packet,periods),self.cutoff)
             results=[o.start(a,b,deepcopy(profile)) for o,(a,b) in zip(self.workers,views)]
             require(results[0]==results[1] and results[0]=={'ready':False,'publish':False,'reason':'awaiting current same-session checkpoint'} and all(o.observation is not None for o in self.workers),'original initial risk/market endpoint disagreement')
+            if self.exact_closed_cache:
+                from exact_closed_cache import new_engine,warm_closed_cache
+                self.engines=[new_engine(),new_engine()]
+                initial=self.env.at(self.cutoff)
+                for i,o in enumerate(self.workers):
+                    require(warm_closed_cache(o,self.engines[i],initial[i]),'exact closed-only cache warm')
             self.active=True
-            return self.receipt('conditional initial two original states, not current',conditional_initial=True)
+            return self.receipt('conditional initial two original states, not current',conditional_initial=True,
+                                **({'conditional_exact_cache_warm':True} if self.exact_closed_cache else {}))
         except (ValueError,TypeError,KeyError,IndexError,AttributeError,ArithmeticError,UnicodeError):return self.close('raw or dual initial refused')
     def _observed(self,p,refs):
         pts=observation_points(p)
@@ -209,9 +219,23 @@ class DualContinuousStudy:
         try:
             require(self.current,'no dual current receipt')
             bounds=self._observed(observed,refs)
-            replies=[o.prepare_private(bounds[i]) for i,o in enumerate(self.workers)]
+            replies=[];metrics=[]
+            if self.exact_closed_cache:
+                from exact_closed_cache import original_engine_owner,counters,delta
+            for i,o in enumerate(self.workers):
+                # Original prepare still reruns current observation/risk,
+                # analysis validity and signal calculation for each endpoint.
+                # Reuse only exact immutable original indicator inputs.
+                engine=self.engines[i] if self.exact_closed_cache else None
+                before=counters(engine) if engine else None
+                with original_engine_owner(engine) if engine else nullcontext():
+                    replies.append(o.prepare_private(bounds[i]))
+                if engine:
+                    m=delta(before,counters(engine));require(m['appends']==0 and m['errors']==0,'exact original cache refused or changed')
+                    metrics.append(m)
             require(replies[0]==replies[1] and replies[0].get('ready') is False and replies[0].get('publish') is False,'dual prepare disagrees')
-            return self.receipt('conditional both original prepare states',conditional_prepared=replies[0].get('prepared') is True)
+            return self.receipt('conditional both original prepare states',conditional_prepared=replies[0].get('prepared') is True,
+                                **({'exact_cache_metrics':metrics} if self.exact_closed_cache else {}))
         except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError):return self.close('dual prepare refused')
     def finalize(self,observed,refs):
         try:
