@@ -42,8 +42,9 @@ help_result = shell("network-help", "cmd", "network_time_update_service", "help"
 # Do not change auto_time or inject time. The OS alone decides whether to
 # update wall time. Even a successful refresh is NOT proof of a correction.
 if (auto.get("returncode") == 0 and auto.get("stdout", "").strip() == "1"
-        and help_result.get("returncode") == 0
-        and "force_refresh" in help_result.get("stdout", "")):
+        and help_result.get("returncode") in (0, 255)
+        and help_result.get("stdout", "").startswith("Network Time Update Service (network_time_update_service) commands:")
+        and "force_refresh" in {line.strip() for line in help_result["stdout"].splitlines()}):
     shell("os-network-refresh", "cmd", "network_time_update_service", "force_refresh", limit=12)
 else:
     print(json.dumps({"phase":"os-network-refresh", "skipped":"automatic time disabled/unconfirmed or command unavailable"}), flush=True)

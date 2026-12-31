@@ -156,7 +156,7 @@ public final class RollingControllerCheck {
         final Clock clock=new Clock(73000);
         final RollingFrameBuffer roll=new RollingFrameBuffer();
         final CompletableFuture<String> read=new CompletableFuture<>();
-        final List<String> displays=new ArrayList<>();
+        final List<String> displays=new ArrayList<>(),actions=new ArrayList<>();
         int tick,refreshes,applied,prepares,finalizes,completedDecisions;
         boolean wrong,failRead,cancelWithPending,wrongCurrent,stopped,prepareDenied;
         RollingForegroundController.Decision result=RollingForegroundController.Decision.CANDIDATE;
@@ -195,6 +195,10 @@ public final class RollingControllerCheck {
         }
         public Future<String> refresh(String name){if(!"period:1m".equals(name))throw new AssertionError();refreshes++;return read;}
         public void display(String state){displays.add(state);}
+        public void trace(RollingFrameBuffer.Batch b,RollingForegroundController.Step step,RollingFrameBuffer.Receipt ack,
+                          boolean current,boolean pending,boolean prepared,String action,String state){
+            actions.add(action);
+        }
         public void completed(RollingForegroundController.Decision d,RollingFrameBuffer.Batch b,RollingFrameBuffer.Receipt r,long deadline){completedDecisions++;}
     }
     public static void main(String[] args)throws Exception{
@@ -220,6 +224,8 @@ public final class RollingControllerCheck {
         check(p.prepares>1&&p.finalizes==0&&p.displays.contains("incomplete")&&!p.displays.contains("observed"),"failed first analysis cannot become a completed observation");
         p=new TestPort();p.wrongCurrent=true;new RollingForegroundController<>(p).run();
         check(p.finalizes==2&&p.displays.contains("candidate"),"racing raw frame requires new first/second decision before candidate state");
+        check(p.actions.contains("finalize_STALE")&&p.actions.contains("prepare_OK")&&p.actions.contains("finalize_CANDIDATE"),
+            "trace separates native race, first prepare and completed finalization");
         p=new TestPort();p.wrong=true;
         try{new RollingForegroundController<>(p).run();throw new AssertionError();}
         catch(IllegalStateException e){check(p.prepares==0&&p.refreshes==0,"wrong worker sequence rejects before refresh or strategy");}

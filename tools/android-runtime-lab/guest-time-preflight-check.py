@@ -11,22 +11,24 @@ from unittest.mock import patch
 
 SCRIPT = str(Path(__file__).with_name("guest-time-preflight.py"))
 
-def check(auto, help_text, refresh, expected):
+def check(auto, help_text, refresh, expected, help_rc=0):
     calls = []
 
     def run(args, **kwargs):
         calls.append(args)
         assert 0 < kwargs["timeout"] <= 12
         out = ""
+        rc = 0
         if args[-3:] == ["get", "global", "auto_time"]:
             out = auto
         elif args[-1] == "help":
             out = help_text
+            rc = help_rc
         elif args[-1] == "force_refresh":
             if refresh == "timeout":
                 raise TimeoutExpired(args, 12)
             out = refresh
-        return CompletedProcess(args, 0, out, "")
+        return CompletedProcess(args, rc, out, "")
     with patch.dict(os.environ, {"ANDROID_SERIAL":"emulator-5554"}), \
          patch.object(sys, "argv", [SCRIPT, "adb"]), \
          patch("subprocess.run", side_effect=run), \
@@ -43,9 +45,12 @@ def check(auto, help_text, refresh, expected):
     else:
         assert "skipped" in row
 
-for case in [("1", "force_refresh", "true", 1), ("1", "force_refresh", "false", 1),
-             ("1", "force_refresh", "timeout", 1), ("0", "force_refresh", "true", 0),
-             ("1", "help only", "true", 0)]:
+HELP="Network Time Update Service (network_time_update_service) commands:\n  help\n  force_refresh\n"
+for case in [("1", HELP, "true", 1), ("1", HELP, "false", 1),
+             ("1", HELP, "timeout", 1), ("0", HELP, "true", 0),
+             ("1", "help only", "true", 0), ("1", HELP, "true", 1, 255),
+             ("1", "not canonical\nforce_refresh", "true", 0, 255),
+             ("1", HELP, "true", 0, 1)]:
     check(*case)
 
 with patch.dict(os.environ, {"ANDROID_SERIAL":"physical-device"}), \
@@ -57,4 +62,4 @@ with patch.dict(os.environ, {"ANDROID_SERIAL":"physical-device"}), \
     else:
         raise AssertionError("non-AVD target accepted")
     run.assert_not_called()
-print("6/6 preflight synthetic command checks passed (not UTC or online evidence)")
+print("9/9 preflight synthetic command checks passed (not UTC or online evidence)")

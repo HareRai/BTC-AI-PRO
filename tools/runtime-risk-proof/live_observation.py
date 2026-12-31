@@ -184,6 +184,17 @@ class Observation(core.Core):
 
     def capture(self, session):
         """Only a current independent live observation, never a published ticket."""
+        return self._capture(session, include_records=True)
+
+    def capture_gate(self, session):
+        """Run the exact same gate without materializing an unused history copy.
+
+        Only callers that consume readiness/reason, never strategy decisions,
+        may use this. The full capture still returns detached records/quote.
+        """
+        return self._capture(session, include_records=False)
+
+    def _capture(self, session, *, include_records):
         at = core.now()
         status = self.status()
         quote = self.item("price")
@@ -206,7 +217,8 @@ class Observation(core.Core):
                 detail=(f"逐笔成交时间比采集时间晚 {-age} 毫秒，禁止使用未来报价"
                         if age<0 else f"逐笔成交已过去 {age} 毫秒，超过 {DEFAULT.freshness//1000} 秒策略时效")
             return {"ready": False, "reason": "quote/history gate", "detail":detail, "publish": False}
-        return {"ready": True, "at": at, "session": session,
-                "records": deepcopy(self.records), "quote": deepcopy(quote),
-                "publish": False}
+        result = {"ready": True, "at": at, "session": session, "publish": False}
+        if include_records:
+            result.update(records=deepcopy(self.records), quote=deepcopy(quote))
+        return result
 

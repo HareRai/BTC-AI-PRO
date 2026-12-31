@@ -80,7 +80,7 @@ class RiskInputs:
         settled=self.observed["fundingRate"][2]
         if premium["nextFundingTime"]<=at or settled["fundingTime"]>at:
             return {"ready":False,"reason":"funding rollover","publish":False}
-        if not observation.capture(session)["ready"]:
+        if not observation.capture_gate(session)["ready"]:
             return {"ready":False,"reason":"market admission failed","publish":False}
         if self.profile is None:
             return {"ready":False,"reason":"risk profile not configured","publish":False}

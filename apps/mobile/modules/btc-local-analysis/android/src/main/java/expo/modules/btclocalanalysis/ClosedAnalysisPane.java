@@ -849,7 +849,10 @@ public final class ClosedAnalysisPane extends LinearLayout {
         ExecutorService restPool=Executors.newSingleThreadExecutor();
         try{
             RollingForegroundController<JSONObject> controller=new RollingForegroundController<>(new RollingForegroundController.Port<>(){
-                int serial=1;
+                int serial=1,stepSerial;
+                long stepWorkerWall,stepReceiptMs;
+                boolean stepRefresh;
+                String stepDiagnostic;
                 JSONObject decisionView;
                 public boolean active(){return active.getAsBoolean();}
                 public long wall(){return clock.wall();}
@@ -861,6 +864,16 @@ public final class ClosedAnalysisPane extends LinearLayout {
                 public RollingForegroundController.Step step(RollingFrameBuffer.Batch batch,JSONObject update,long deadline)throws Exception{
                     JSONObject r=rollingRequest(id,run,++serial,"rolling_step",encodeRolling(batch,update,observer.isDual()),deadline,observer);
                     if(!Boolean.TRUE.equals(r.opt("accepted")))throw new IllegalStateException("rolling step denied");
+                    String diagnostic=r.getString("diagnostic");
+                    long observedWall=receiptInteger(r,"observed_wall");
+                    if(!diagnostic.matches("^(?:READY|MARKET_(?:QUOTE_AMBIGUITY|COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|OTHER|HEARTBEAT_STALE|QUOTE_FUTURE|QUOTE_OLD)|RISK_(?:SESSION|STALE|ROLLOVER|MARKET|PROFILE|OTHER))$")||
+                       ("READY".equals(diagnostic)!=Boolean.TRUE.equals(r.opt("ready")))||
+                       observedWall<batch.wall||observedWall-batch.wall>RollingFrameBuffer.HANDOFF_MS)
+                        throw new IllegalStateException("rolling step diagnostic contract");
+                    // Save primitive counters only; log after the strict
+                    // acknowledgement/decision, never in the critical gap.
+                    stepSerial=serial;stepWorkerWall=observedWall;stepReceiptMs=clock.elapsed()-batch.elapsed;
+                    stepRefresh=update!=null;stepDiagnostic=diagnostic;
                     JSONArray required=r.getJSONArray("needs");
                     if(required.length()>11)throw new IllegalStateException("rolling read requirements");
                     java.util.ArrayList<String> needs=new java.util.ArrayList<>();
@@ -936,6 +949,15 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             throw failure;
                         }
                     });
+                }
+                public void trace(RollingFrameBuffer.Batch batch,RollingForegroundController.Step step,
+                        RollingFrameBuffer.Receipt ack,boolean current,boolean pending,boolean prepared,String action,String state){
+                    android.util.Log.i("BTCObservation","rolling_tick serial="+stepSerial+" next="+step.next+" wall="+batch.wall+
+                        " worker_wall="+stepWorkerWall+" mono="+batch.elapsed+" receipt_ms="+stepReceiptMs+
+                        " frames="+batch.frames.size()+" refresh="+stepRefresh+" gate="+stepDiagnostic+
+                        " worker_ready="+step.ready+" caught_up="+ack.caughtUp+
+                        " current="+current+" needs="+step.needs.size()+" pending="+pending+" prepared="+prepared+
+                        " action="+action+" state="+state);
                 }
                 public void display(String state){
                     ui.post(()->{

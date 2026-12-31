@@ -26,6 +26,7 @@ function fail(id){
 // only an exact serial-native finalization can return a private rollback
 // payload; all other replies contain bounded state and public refresh names.
 const initialGateDetail=/^(?:PACKET|FRAME|PERIODS|ACK|PAIR_(?:1m|5m|15m|30m|1h|4h|1d|1w)_(?:SHAPE|CLOCK|COUNT|ROWS|MISMATCH|BOUNDARY|NUMBER|GAP|OTHER|ACK|ROLLOVER)|RISK_(?:MISSING|CONTRACTS|PREMIUM|FUNDING)|MARKET_(?:COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|QUOTE_AMBIGUITY|QUOTE_FUTURE|QUOTE_OLD|HEARTBEAT_STALE|OTHER)|INSPECTION(?:_(?:VOLUME|PROFILE|CONTRACTS|PREMIUM|FUNDING|VIEW))?|UNKNOWN)$/;
+const rollingStepDiagnostic=/^(?:READY|MARKET_(?:QUOTE_AMBIGUITY|COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|OTHER|HEARTBEAT_STALE|QUOTE_FUTURE|QUOTE_OLD)|RISK_(?:SESSION|STALE|ROLLOVER|MARKET|PROFILE|OTHER))$/;
 const needsAllowed=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w","risk:contracts","risk:premiumIndex","risk:fundingRate"]);
 const analysisReasons=new Set(["关键周期冲突","行情或结构变化","无合格候选或风控拒绝","独立风控验证未通过","候选通过独立校验，尚未发布",
   ...["1m","5m","15m","30m","1h","4h","1d","1w"].map(k=>k+" 极端波动")]);
@@ -83,6 +84,8 @@ async function rolling(id,mode,packet,periods,profile,serial){
     if(step){
       if(!Array.isArray(result.needs)||result.needs.length>11||
          new Set(result.needs).size!==result.needs.length||!result.needs.every(x=>needsAllowed.has(x)))throw Error();
+      if(typeof result.diagnostic!=="string"||!rollingStepDiagnostic.test(result.diagnostic)||
+         (result.diagnostic==="READY")!==result.ready)throw Error();
       lastRollingWall=packet.wall;
     }
     let volume_recovery;
@@ -95,7 +98,7 @@ async function rolling(id,mode,packet,periods,profile,serial){
       volume_recovery={confirmed:proof.confirmed,outside:proof.outside};
     }else if(Object.hasOwn(result,"volume_recovery"))throw Error();
     self.postMessage({id,...serialReceipt,stage:start?"rolling-started":"rolling-batch",accepted:true,
-      next_frame:next,ready:result.ready,publish:false,...(step?{needs:result.needs}:{}),
+      next_frame:next,ready:result.ready,publish:false,...(step?{needs:result.needs,...(serialMode?{diagnostic:result.diagnostic,observed_wall:at}:{})}:{}),
       ...(volume_recovery?{volume_recovery}:{})});
   }else{
     if(result.ready!==false||!fresh(lastRollingWall,2000))throw Error();

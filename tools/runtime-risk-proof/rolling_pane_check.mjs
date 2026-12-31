@@ -60,6 +60,17 @@ test("incremental request returns only bounded fields, exact serial",()=>{
   assert.deepEqual(JSON.parse(h.w.takeRollingReceipt(17,2)),{id:17,serial:2,stage:"rolling-batch",ready:false,publish:false,accepted:true,next_frame:1,needs:["period:1m"]});
   assert.equal(h.w.takeRollingReceipt(17,2),null);
 });
+test("fixed step diagnostics and actual wall are sanitized, never private",()=>{
+  const h=setup(),worker=h.initial();h.send(17,2,"rolling_step");
+  worker.emit({id:17,serial:2,stage:"rolling-batch",ready:false,publish:false,accepted:true,next_frame:1,needs:[],diagnostic:"MARKET_QUOTE_FUTURE",observed_wall:1766649602000,secret:"not allowed"});
+  const r=JSON.parse(h.w.takeRollingReceipt(17,2));
+  assert.equal(r.diagnostic,"MARKET_QUOTE_FUTURE");assert.equal(r.observed_wall,1766649602000);assert.equal(Object.hasOwn(r,"secret"),false);
+  for(const [diagnostic,observed_wall] of [["READY",1766649602000],["PRIVATE_PROFILE",1766649602000],["MARKET_QUOTE_FUTURE","invalid"]]){
+    const a=setup(),w=a.initial();a.send(17,2,"rolling_step");
+    w.emit({id:17,serial:2,stage:"rolling-batch",ready:false,publish:false,accepted:true,next_frame:1,needs:[],diagnostic,observed_wall});
+    assert.equal(w.terminated,true);
+  }
+});
 test("wrong serial fails and terminates",()=>{
   const h=setup(),worker=h.initial();h.send(17,2,"rolling_step");
   worker.emit({id:17,serial:1,stage:"rolling-batch",ready:true,publish:false,accepted:true,next_frame:1,needs:[]});

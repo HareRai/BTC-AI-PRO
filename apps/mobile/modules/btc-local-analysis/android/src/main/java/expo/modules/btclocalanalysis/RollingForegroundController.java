@@ -22,6 +22,9 @@ final class RollingForegroundController<T> {
         Decision finalizeDecision(RollingFrameBuffer.Batch batch,RollingFrameBuffer.Receipt receipt,long deadline)throws Exception;
         Future<T> refresh(String name);
         void display(String state);
+        // Fixed codes/counters only, no payload or private risk parameters.
+        default void trace(RollingFrameBuffer.Batch batch,Step step,RollingFrameBuffer.Receipt ack,
+                           boolean current,boolean pending,boolean prepared,String action,String state){}
         default void completed(Decision decision,RollingFrameBuffer.Batch batch,
                                RollingFrameBuffer.Receipt receipt,long deadline){}
     }
@@ -62,7 +65,7 @@ final class RollingForegroundController<T> {
                     pending=port.refresh(step.needs.get(0));
                     if(pending==null)throw new IllegalStateException("public refresh unavailable");
                 }
-                String state=current?"admitted":"checking";
+                String state=current?"admitted":"checking",action="none";
                 // One strategy evaluation per confirmed minute. A pending or
                 // required refresh never permits evaluating older evidence.
                 if(current&&pending==null&&step.needs.isEmpty()){
@@ -73,6 +76,7 @@ final class RollingForegroundController<T> {
                         Decision decision=port.finalizeDecision(batch,ack,decisionDeadline);
                         if(decision==null)throw new IllegalStateException("rolling decision receipt");
                         prepared=false;
+                        action="finalize_"+decision.name();
                         // A native raw frame racing the final computation
                         // revokes the result even if the independent check passed.
                         if(port.elapsed()<=decisionDeadline&&port.current(ack)){
@@ -85,17 +89,19 @@ final class RollingForegroundController<T> {
                                 case WITHHELD->"observed";
                                 case CANDIDATE->"candidate";
                             };
-                        }else state="checking";
+                        }else {state="checking";action="finalize_STALE";}
                     }else if(!prepared&&minute!=evaluatedMinute){
                         long start=port.elapsed();
                         if(port.prepare(until)){
-                            prepared=true;beforeFrame=step.next;preparedUntil=start+8000L;
+                            prepared=true;beforeFrame=step.next;preparedUntil=start+8000L;action="prepare_OK";
                         }else if(port.current(ack)){
+                            action="prepare_INCOMPLETE";
                             state="incomplete";
-                        }else state="checking";
+                        }else {state="checking";action="prepare_STALE";}
                     }
                 }else if(!current||pending!=null)state="checking";
                 if(!port.active())break;
+                port.trace(batch,step,ack,current,pending!=null,prepared,action,state);
                 if(!shown.equals(state)){port.display(state);shown=state;}
                 port.sleep(TICK_MS);
             }

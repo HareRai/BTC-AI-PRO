@@ -357,6 +357,7 @@ window.rollingAnalysis=(id,v)=>{
   renderRollingAnalysis(r);
   r.analysisTimer=setTimeout(()=>{if(rollingRun===r)resetRollingAnalysis(r);},60000-Date.now()%60000);
 };
+const rollingStepDiagnostic=/^(?:READY|MARKET_(?:QUOTE_AMBIGUITY|COHERENCE|STALE|GAP|RECOVERING|QUOTE_HISTORY|LIMITED|OTHER|HEARTBEAT_STALE|QUOTE_FUTURE|QUOTE_OLD)|RISK_(?:SESSION|STALE|ROLLOVER|MARKET|PROFILE|OTHER))$/;
 const rollingNeeds=new Set(["period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w",
   "risk:contracts","risk:premiumIndex","risk:fundingRate"]);
 function stopRollingPane(){
@@ -409,6 +410,11 @@ function startRollingPane(id,profile){
           if(!Array.isArray(v.needs)||v.needs.length>11||new Set(v.needs).size!==v.needs.length||
              !v.needs.every(x=>rollingNeeds.has(x))){failRollingPane(r);return;}
           safe.needs=v.needs.slice();
+          if(Object.hasOwn(v,"diagnostic")||Object.hasOwn(v,"observed_wall")){
+            if(typeof v.diagnostic!=="string"||!rollingStepDiagnostic.test(v.diagnostic)||
+               (v.diagnostic==="READY")!==v.ready||!Number.isSafeInteger(v.observed_wall)){failRollingPane(r);return;}
+            safe.diagnostic=v.diagnostic;safe.observed_wall=v.observed_wall;
+          }
         }
       }else if(v.ready!==false){failRollingPane(r);return;}
       else if(p.mode==="rolling_prepare"&&typeof v.prepared==="boolean")safe.prepared=v.prepared;

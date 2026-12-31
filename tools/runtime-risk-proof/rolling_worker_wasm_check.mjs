@@ -131,6 +131,8 @@ const id2=503;
 await decision.send({id:id2,serial:1,mode:"rolling_start",packet:privateFixture.packet,periods:privateFixture.periods,profile:privateFixture.profile});
 now=privateFixture.first.wall;
 await decision.send({id:id2,serial:2,mode:"rolling_step",packet:privateFixture.first});
+assert.equal(decision.messages.at(-1).diagnostic,"READY");
+assert.equal(decision.messages.at(-1).observed_wall,now);
 await decision.send({id:id2,serial:3,mode:"rolling_prepare"});
 assert.deepEqual(decision.messages.at(-1),{id:id2,serial:3,stage:"rolling-prepared",prepared:true,ready:false,publish:false});
 now=privateFixture.second.wall;

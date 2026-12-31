@@ -284,6 +284,35 @@ class ContinuousObservation:
             due.sort(key=priority)
         return due
 
+    def _step_diagnostic(self, market, risk, at):
+        """Fixed first-rejection label only; never decides readiness."""
+        if not market["ready"]:
+            o = self.observation
+            quote = o.item("price")
+            if quote.get("reason") == "quote_order_ambiguity":
+                return "MARKET_QUOTE_AMBIGUITY"
+            reason = {"closed_coherence":"MARKET_COHERENCE",
+                      "stale":"MARKET_STALE", "gap":"MARKET_GAP",
+                      "recovering":"MARKET_RECOVERING",
+                      "quote/history gate":"MARKET_QUOTE_HISTORY",
+                      "limited":"MARKET_LIMITED"}.get(market["reason"], "MARKET_OTHER")
+            if self.dual and reason == "MARKET_STALE":
+                if not o.last_ping or not 0 <= at-o.last_ping <= HEARTBEAT:
+                    return "MARKET_HEARTBEAT_STALE"
+                if (quote.get("source") == "BingX WS" and not quote.get("reason")
+                        and type(quote.get("time")) is int and type(quote.get("received")) is int):
+                    if quote["time"] > at:
+                        return "MARKET_QUOTE_FUTURE"
+                    from app.strategy.config import DEFAULT
+                    if at-quote["time"] > DEFAULT.freshness or at-quote["received"] > DEFAULT.freshness:
+                        return "MARKET_QUOTE_OLD"
+            return reason
+        if not risk["ready"]:
+            return {"session":"RISK_SESSION", "risk inputs missing/stale":"RISK_STALE",
+                    "funding rollover":"RISK_ROLLOVER", "market admission failed":"RISK_MARKET",
+                    "risk profile not configured":"RISK_PROFILE"}.get(risk["reason"], "RISK_OTHER")
+        return "READY"
+
     def step(self, packet, observed_wall):
         """Advance only with the next native sequence and a current receipt.
 
@@ -340,16 +369,17 @@ class ContinuousObservation:
                 self.next_frame += len(frames)
                 # Check at actual worker handoff, not the older last frame.
                 clock[0] = observed_wall
-                current = o.capture(sid)
+                current = o.capture_gate(sid)
                 risk = self.risk.view(o, sid)
                 needs = self.refresh_needs(observed_wall)
                 if not current["ready"] or not risk["ready"]:
                     self.prepared = None
                     return self.receipt("current market/risk not verified",
-                                        frame_count=self.next_frame, needs=needs)
+                                        frame_count=self.next_frame, needs=needs,
+                                        diagnostic=self._step_diagnostic(current, risk, observed_wall))
                 self.checkpoint_ready = True
                 return self.receipt("same-session rolling observation", True,
-                                    frame_count=self.next_frame, periods=len(o.records), needs=needs)
+                                    frame_count=self.next_frame, periods=len(o.records), needs=needs, diagnostic="READY")
         except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, AttributeError):
             return self.fail("invalid incremental evidence")
 

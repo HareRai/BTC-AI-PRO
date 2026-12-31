@@ -522,3 +522,71 @@ Saved verified original ZIP in Library. Local six synthetic command-boundary
 checks passed (enabled/disabled/unavailable/false/timeout and non-emulator
 target), Python compile and extracted workflow shell syntax passed. These
 are not actual UTC proof, emulator synchronization or market acceptance.
+
+
+### cbf1e03 initial admission passed; minute decision not completed (21:43 JST)
+
+Run [52963361380](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52963361380)
+built the actual APK, passed offline WebView 16/16, and the unchanged
+strict initial replay: accepted=true, ready=false, publish=false,
+next_frame=captured_frames=394. The actual Android entered the rolling
+controller at device 12:38:59.126 UTC and intermittently displayed admitted
+(six sampled transitions 12:40:51–12:41:44) followed by checking. The
+original 240-second first snapshot assertion failed; no completed displayed
+minute, no tested OS loss/recovery, no publication. The raw artifact contains
+only the initial public inputs, not later rolling packets, so we cannot
+attribute each rolling denial to a single cause or assert that no first/second
+calculation was attempted.
+
+Independent raw analysis: all 380 trade frames in the initial packet have
+trade T minus guest receive wall 205..259 ms, median 254 ms; the newest
+T exactly equals the frozen wall (not a future quote at initial freeze).
+Between consecutive trade receipts the local non-future time windows (upper
+bound before order/heartbeat/other admission gates) totaled 3852 ms over
+68039 ms, 53 positive windows, 13 at least 100 ms, longest 239 ms.
+This demonstrates a narrow eligibility window, not absolute UTC or proof
+of the precise rolling failure. Host chrony reports PHC0, stratum 1, host
+system time 0.000002456s slow and timedatectl NTP synchronized=yes. Guest
+minus host brackets pre_sync [-381,-365], before [-382,-367], after
+[-370,-348] ms. Android reports actual automatic time enabled and cached
+network time sample (7 ms estimated uncertainty, unauthenticated SNTP),
+2000 ms threshold for OS wall clock adjustment. Official help printed
+the exact documented force_refresh option but exited 255; the first
+preflight skipped refresh. No claim that OS corrected the device clock.
+Neither the host clock nor cached SNTP is authorization for future quotes.
+
+Original [artifact 18330975208](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52963361380/artifacts/18330975208)
+ZIP SHA256 23cf33a7cd9a63e967e413ec1f549db87c9d8e0c3e0ea75d6f6d08dcb9e37df4,
+independently downloaded, verified ZIP and saved unique Library checkpoint.
+
+Next candidate reduces redundant work without weakening admission. The
+same single implementation of the original capture predicate now has a
+readiness-only form for callers needing just ready/reason. Actual analysis
+and second validation still obtain full detached histories and quote copies;
+risk still independently runs the exact same gate. Using actual frozen
+cbf1e03 inputs (3836 verified records), local **CPython only** 150 full
+capture median 6.8192 ms / sum 1046.112 ms versus gate-only median 0.0068 ms
+/ sum 1.405 ms with exact equivalent ready/session/at/publish and full
+copies still detached. Not Android/WASM performance or renewed online proof.
+All original time, coherence, quote, risk, quota, immutable native receipt,
+500ms rolling tick, 2000ms handoff, 8000ms decisions and 95s initial budget
+unchanged. Exact dual synthetic +250ms trade remains denied until real wall
+reaches T, not adjusted time. Native log records bounded step code, actual
+Worker time and receipt delay, watermark caught_up/current, pending/required
+refresh counts, and prepare/finalize outcomes including stale watermark.
+No private reference profile, prices or ticket fields; log after controller
+decision, not before acknowledgement. Missing/invalid diagnostic is rejected
+as a serial receipt protocol error; its label never grants market readiness.
+Preflight accepts canonical OS help with actual status 0 or 255 only and
+explicit exact help line, not arbitrary text or alternate commands; no
+manual setting, NTP server or correction. Actual clock and online evidence
+must still be retested; core clock authority unchanged.
+
+Local: 157/157 continuous original strategy/receipt checks, full dual
+synthetic regressions (gate equivalence at each checkpoint and future exact
+boundary), 24/24 pane protocol checks, 82 native controller/budget cases
+and original native verification suite, 9/9 time command mock cases.
+Exact raw initial pure CPython replay accepted, official device WASM build
+and genuine online still pending. No strategy publication, no original
+signer or handset or release acceptance.
+Final local source contract: 26/26 mobile static checks passed.

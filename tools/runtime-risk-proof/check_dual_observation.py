@@ -48,6 +48,12 @@ def step(s, at, frames=None, rest=None, mode=MODE):
     p["admissionMode"] = mode
     r = s.step(p, p["wall"])
     assert r["publish"] is False and "rehearsal" not in r
+    if s.observation is not None:
+        with s._clock(p["wall"]):
+            full=s.observation.capture(s.observation.generation)
+            gate=s.observation.capture_gate(s.observation.generation)
+            assert gate=={k:v for k,v in full.items() if k not in ("records","quote")}
+            assert not {"records","quote"} & gate.keys()
     return r
 
 
@@ -122,6 +128,27 @@ def check_coincident_close(target, expected):
 
 def run():
     check_rollover_priority()
+    # Synthetic version of the observed +205..259ms trade-clock lead.
+    # The original future gate must reject, then only actual (not adjusted)
+    # later wall time may meet the exact same original readiness rule.
+    s=make()
+    frames=trade_only(updates(90000))
+    raw=json.loads(frames[-1]["raw"])
+    raw["data"][0]["T"]+=250
+    frames[-1]["raw"]=json.dumps(raw)
+    v=step(s,90000,frames=frames)
+    assert not v["ready"] and v["diagnostic"]=="MARKET_QUOTE_FUTURE",v
+    v=step(s,90249,frames=[])
+    assert not v["ready"] and v["diagnostic"]=="MARKET_QUOTE_FUTURE",v
+    v=step(s,90250,frames=[])
+    assert v["ready"] and v["diagnostic"]=="READY",v
+    with s._clock(s.wall):
+        captured=s.observation.capture(s.observation.generation)
+        saved=deepcopy(s.observation.records)
+        captured["records"].clear()
+        assert s.observation.records==saved
+        assert s.observation.capture_gate(s.observation.generation)["ready"]
+    print("PASS exact gate-only/full-capture equivalence; future remains blocked until actual wall catches up; full history detached")
     p, rows = packet()
     assert check_live_prefix(p)["prefix_ok"]
     wrong=deepcopy(p)
