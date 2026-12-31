@@ -106,7 +106,7 @@ jobs:
           "$adb" shell svc wifi enable
           "$adb" shell svc data enable
           "$adb" install "$p/lab.apk"
-          timeout 170 "$adb" shell am instrument -w org.btcaipro.ntsstreamlab/expo.modules.btclocalanalysis.StreamingClockInstrumentation | tee "$e/stream-raw.txt"
+          timeout 250 "$adb" shell am instrument -w org.btcaipro.ntsstreamlab/expo.modules.btclocalanalysis.StreamingClockInstrumentation | tee "$e/stream-raw.txt"
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab" python "$lab/stream_replay.py" "$e/stream-raw.txt" | tee "$e/stream-conditional.json"
       - name: Archive evidence including refusals
         if: always()

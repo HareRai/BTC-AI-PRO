@@ -19,12 +19,16 @@ public final class StreamingClockInstrumentation extends Instrumentation {
         try{
             Context c=getTargetContext();check("org.btcaipro.ntsstreamlab".equals(c.getPackageName()),"isolated package mismatch");
             // Allow stock network to become validated before opening any time session.
-            long end=SystemClock.elapsedRealtime()+45000;android.net.ConnectivityManager cm=(android.net.ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);
-            String prior="";long since=0;boolean stable=false;
+            // Emulator startup may briefly lack the stock cached network time
+            // despite validated IP. This is PRE-SESSION readiness only: no
+            // NTS/market request, no forced OS refresh, no widened market gate.
+            long end=SystemClock.elapsedRealtime()+120000L;android.net.ConnectivityManager cm=(android.net.ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            String prior="",lastState="";long since=0,lastLog=0;boolean stable=false;
             while(SystemClock.elapsedRealtime()<end){
                 android.net.Network n=cm.getActiveNetwork();android.net.NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
                 String curr=n!=null&&cap!=null&&cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)&&cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)?n.toString():"";
-                long now=SystemClock.elapsedRealtime();if(!curr.equals(prior)){prior=curr;since=now;}else if(!curr.isEmpty()&&now-since>=10000){
+                long now=SystemClock.elapsedRealtime();String state=curr.isEmpty()?"no_validated_network":"validated_wait";
+                if(!curr.equals(prior)){prior=curr;since=now;}else if(!curr.isEmpty()&&now-since>=10000){
                     // Stock cached network time is only a rejection comparator.
                     // Do not initiate a new request, adjust time, or start NTS
                     // until this independently required comparator is available.
@@ -34,8 +38,13 @@ public final class StreamingClockInstrumentation extends Instrumentation {
                             emit("NTS_STREAM_PREFLIGHT",new JSONObject().put("network",curr).put("elapsed",now).put("osTime",nt).toString());
                             stable=true;break;
                         }
-                    }catch(RuntimeException notReady){/* wait only inside existing preflight bound */}
-                }Thread.sleep(250);
+                    }catch(RuntimeException notReady){state="cached_OS_unavailable:"+notReady.getClass().getSimpleName();}
+                }
+                if(!state.equals(lastState)||now-lastLog>=10000L){
+                    emit("NTS_STREAM_PREFLIGHT_STATE",new JSONObject().put("state",state).put("elapsed",now).put("network",curr).toString());
+                    lastState=state;lastLog=now;
+                }
+                Thread.sleep(250);
             }
             check(stable,"validated network or cached OS comparator not ready");p=new NtsStreamingProvider(c);check(p.start(),p.reason());
             ArrayList<NtsTimeLedger.Point> points=new ArrayList<>();long deadline=SystemClock.elapsedRealtime()+110000;
