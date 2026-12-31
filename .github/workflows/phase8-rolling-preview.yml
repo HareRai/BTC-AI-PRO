@@ -317,7 +317,7 @@ jobs:
             done
           ) &
           monitor=$!
-          trap 'kill "$monitor" 2>/dev/null || true; "$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          trap 'kill "$monitor" 2>/dev/null || true; "$ADB" logcat -d -t 500 > "$RUNNER_TEMP/upgrade-evidence/device-log.txt" 2>&1 || true; "$ADB" logcat -d -v threadtime -s BTCObservation:I System.out:I ConnectivityService:D > "$RUNNER_TEMP/upgrade-evidence/native-close-evidence.txt" 2>&1 || true; "$ADB" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify-rolling-preview-upgrade.py" "$RUNNER_TEMP/preview" "$RUNNER_TEMP/upgrade-evidence"
           "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/rolling-instrument/rollinglab.apk"
@@ -353,7 +353,7 @@ jobs:
           "$ADB" install "$RUNNER_TEMP/rolling-instrument/rollinglab.apk"
           "$ADB" logcat -c
           "$ADB" shell am instrument -w -e online true org.btcaipro.rollinglab/.RollingDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"
-          "$ADB" logcat -d -s System.out:I > "$RUNNER_TEMP/upgrade-evidence/rolling-online-log.txt"
+          "$ADB" logcat -d -v threadtime -s BTCObservation:I System.out:I ConnectivityService:D > "$RUNNER_TEMP/upgrade-evidence/rolling-online-log.txt"
           grep -q 'ROLLING_ANDROID_ONLINE_PASS checks=' "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"
           ! grep -q 'ROLLING_DEVICE_FAIL' "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

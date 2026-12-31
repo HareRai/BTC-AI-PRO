@@ -34,25 +34,42 @@ public final class LiveFrameBuffer {
     private long session,startWall,startElapsed,lastElapsed;
     private int bytes;
     private boolean active;
+    // First failure only; keep bounded counters, never retain invalid raw payload.
+    private String rejection="";
+    private int rejectedFrames,rejectedBytes;
+    synchronized String rejectionReceipt(){
+        return rejection.isEmpty()?"none":rejection+":frames="+rejectedFrames+":bytes="+rejectedBytes;
+    }
+    private void reject(String reason){
+        if(rejection.isEmpty()){rejection=reason;rejectedFrames=frames.size();rejectedBytes=bytes;}
+        clear();
+    }
     private final ArrayList<Frame> frames=new ArrayList<>();
     public synchronized long begin(long wall,long elapsed) {
-        clear();
+        clear();rejection="";rejectedFrames=rejectedBytes=0;
         active=true;session++;startWall=wall;startElapsed=lastElapsed=elapsed;
         return session;
     }
     private void clear(){active=false;bytes=0;frames.clear();}
     public synchronized void invalidate(long id) {if(id==session)clear();}
-    private boolean sane(long wall,long elapsed){
-        if(elapsed<lastElapsed || elapsed-startElapsed>=DURATION_MS || wall<startWall) return false;
-        // Stable elapsed clock prevents a device-clock adjustment masquerading
-        // as fresh exchange evidence. Conservative bound, not price tolerance.
-        return Math.abs((wall-startWall)-(elapsed-startElapsed))<=500;
+    private String clockRejection(long wall,long elapsed){
+        if(elapsed<lastElapsed)return "ELAPSED_ORDER";
+        if(elapsed-startElapsed>=DURATION_MS)return "DURATION";
+        if(wall<startWall)return "WALL_ORDER";
+        // Same original 500ms bound; diagnostic only, no clock correction.
+        return Math.abs((wall-startWall)-(elapsed-startElapsed))<=500?null:"CLOCK_DIVERGENCE";
     }
     public synchronized boolean append(long id,long wall,long elapsed,String raw) {
         if(id!=session || !active)return false;
-        if(raw==null || raw.length()>MAX_FRAME_BYTES || !sane(wall,elapsed)){clear();return false;}
+        // Original rejection order, limits and clearing semantics are retained.
+        if(raw==null){reject("MISSING_RAW");return false;}
+        if(raw.length()>MAX_FRAME_BYTES){reject("FRAME_LENGTH");return false;}
+        String clock=clockRejection(wall,elapsed);
+        if(clock!=null){reject(clock);return false;}
         int size=raw.getBytes(StandardCharsets.UTF_8).length;
-        if(size>MAX_FRAME_BYTES || frames.size()>=MAX_FRAMES || size>MAX_BYTES-bytes){clear();return false;}
+        if(size>MAX_FRAME_BYTES){reject("FRAME_BYTES");return false;}
+        if(frames.size()>=MAX_FRAMES){reject("FRAME_COUNT");return false;}
+        if(size>MAX_BYTES-bytes){reject("BYTE_COUNT");return false;}
         lastElapsed=elapsed;bytes+=size;frames.add(new Frame(wall,elapsed,raw));
         return true;
     }
@@ -65,7 +82,8 @@ public final class LiveFrameBuffer {
     }
     public synchronized Snapshot snapshot(long id,long wall,long elapsed) {
         if(id!=session || !active)return null;
-        if(!sane(wall,elapsed)){clear();return null;}
+        String clock=clockRejection(wall,elapsed);
+        if(clock!=null){reject(clock);return null;}
         return new Snapshot(session,startWall,startElapsed,wall,elapsed,new ArrayList<>(frames));
     }
 }

@@ -1332,6 +1332,25 @@ public final class ClosedAnalysisPane extends LinearLayout {
                             liveReason="已隔离同根"+regression.affectedPeriod()+"累计成交量回退；"+volumeWaitText();
                         }
                     }
+                    // Preserve the actual native first-close receipt alongside an
+                    // endpoint cancellation. Do not change typed recovery causes,
+                    // original risk gates, or other modes' terminal messages.
+                    if(rollingMode&&observer!=null){
+                        String receipt=observer.terminationSummary();
+                        if(receipt!=null)liveReason+=" · 原生终止证据："+receipt;
+                        // Bounded public request coordinates, even when 19/19
+                        // is not reached. Preserve failure stage and attempted
+                        // count without exposing response bodies or risk input.
+                        try{
+                            android.util.Log.i("BTCObservation","acquisition_end attempts="+
+                                (sampler==null?0:sampler.attempts())+" completed="+restTimingEntries.size()+
+                                " retry="+rollingCause+" reason="+liveReason);
+                            for(RestClockLedger.Entry e:restTimingEntries)
+                                android.util.Log.i("BTCObservation","REST_COMPLETED "+e.label+
+                                    " requested="+e.requested+" received="+e.received+
+                                    " requested_elapsed="+e.requestedElapsed+" received_elapsed="+e.receivedElapsed);
+                        }catch(RuntimeException ignored){}
+                    }
                     liveSocket=null;
                     if(bracketReader!=null){
                         try{bracketReader.close();}catch(RuntimeException ignored){}

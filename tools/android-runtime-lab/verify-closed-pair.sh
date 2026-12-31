@@ -5,6 +5,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 base="$repo/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis"
 sources=("$base/ClosedPairPolicy.java" "$base/LiveReadGate.java" "$base/FormingVolumeStop.java" "$base/LiveFrameBuffer.java" "$base/LiveRecoveryWindow.java" "$repo/tools/android-runtime-lab/ClosedPairPolicyCheck.java" "$repo/tools/android-runtime-lab/LiveReadGateCheck.java" "$repo/tools/android-runtime-lab/FormingVolumeStopCheck.java" "$repo/tools/android-runtime-lab/LiveRecoveryCheck.java" "$repo/tools/android-runtime-lab/FreshCaptureCheck.java" "$repo/tools/android-runtime-lab/HistoricalRecoveryCheck.java" "$base/HistoricalReadPacer.java" "$repo/tools/android-runtime-lab/HistoricalReadPacerCheck.java" "$base/ClockEvidence.java" "$base/ClockDiagnosticPolicy.java" "$repo/tools/android-runtime-lab/ClockDiagnosticCheck.java" "$base/RestClockLedger.java" "$repo/tools/android-runtime-lab/RestClockLedgerCheck.java" "$base/CaptureClockBracket.java" "$base/CaptureBracketSession.java" "$base/BracketWindowPolicy.java" "$base/RejectedPrefixClockNote.java" "$repo/tools/android-runtime-lab/RejectedPrefixClockCheck.java" "$repo/tools/android-runtime-lab/CaptureClockBracketCheck.java" "$repo/tools/android-runtime-lab/CaptureBracketSessionCheck.java" "$repo/tools/android-runtime-lab/BracketWindowPolicyCheck.java")
+sources+=("$repo/tools/android-runtime-lab/LiveFrameBufferDiagnosticsCheck.java")
 sources+=("$base/RollingFrameBuffer.java" "$repo/tools/android-runtime-lab/RollingFrameBufferCheck.java" "$base/RollingRestBudget.java" "$base/RollingForegroundController.java" "$repo/tools/android-runtime-lab/RollingControllerCheck.java")
 sources+=("$base/RollingVolumeFence.java" "$repo/tools/android-runtime-lab/RollingVolumeFenceCheck.java" "$base/RollingDecisionGuard.java" "$base/RollingReconnectPolicy.java" "$repo/tools/android-runtime-lab/RollingReconnectCheck.java")
 if command -v javac >/dev/null; then javac --release 17 -d "$tmp" "${sources[@]}"
@@ -15,6 +16,7 @@ java -cp "$tmp" FormingVolumeStopCheck
 
 java -cp "$tmp" LiveRecoveryCheck
 java -cp "$tmp" FreshCaptureCheck
+java -cp "$tmp" expo.modules.btclocalanalysis.LiveFrameBufferDiagnosticsCheck
 java -cp "$tmp" expo.modules.btclocalanalysis.RollingFrameBufferCheck
 java -cp "$tmp" expo.modules.btclocalanalysis.RollingControllerCheck
 java -cp "$tmp" expo.modules.btclocalanalysis.RollingReconnectCheck

@@ -1,5 +1,12 @@
 # 更新日志
 
+## v1.0.0 · 安卓持续行情原生终止证据修复（未发布）
+
+- 实际 v17 编译、临时同签名升级及 WebView 撤销已通过，真实安卓在线首次 contracts 读取取消，未通过验收；保留独立原始归档。
+- 增加不可覆盖首次终止原因、原生缓冲拒收类型及边界计数、实际公开 REST 双时钟和设备网络/状态迁移证据；保留全部原准入、容量、时效、限额、超时、重连及风控。
+- 新增18项原边界离线回归；重新验证真实安卓在线，禁止把诊断通过当成持续策略恢复或正式签名交付。
+
+
 ## v1.0.0 · 安卓持续分析接入候选（未发布）
 
 - 保持原安全重连、八周期闭合双读、原策略/风控；仅已完成二阶段决策标记当前分钟。未完成可在当前分钟重试，不补造遗漏分钟。
@@ -247,3 +254,4 @@
 - Phase 8: repeat the original separate actual natural-volume-recovery test against the exact quote-order-integrated collector. Add only a coherent witness diagnostic (ambiguous implies stale); retain all prior timeouts, five-minute quarantine, exact closed reads, eight-period, six-family and subsequent same-session requirements. Not the strict two-hour soak, no production deployment or device QA.
 
 - Phase 8: exact renewed strict-path natural recovery run 52665686889 failed before initial readiness on a real same-WS 30m cumulative volume regression; the original 300-second initial budget expired before the affected 30m close. Archive original evidence. Add a separate diagnostic forming-shadow/confirmed-closed authority experiment for all eight periods and strict independent quote witness. No clamping, no ignored affected coordinate, no original gate or timeout change, no publication. Actual raw frames and double-read bodies must replay; a natural rollback is required for the diagnostic to be conclusive.
+

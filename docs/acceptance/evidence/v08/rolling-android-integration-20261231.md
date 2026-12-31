@@ -98,3 +98,53 @@ checks. No market, strategy, risk, time or quota changes. Full bridge suite
 and actual Android offline/online gates must rerun; the isolated reproduction
 does not constitute device acceptance. Do not repeat the passed 120-minute
 worker soak or distribute a mismatched signer.
+
+
+### Fourth candidate: online Android initial acquisition failure (795fa3c)
+
+[Run 52878419775](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52878419775)
+at 795fa3c: actual APK build and manifest `com.btcaipro.app.previewhistory`,
+version 17 / 1.0.0-rc.10 passed. All core, AI, isolated lab, mobile and bundled
+WASM CI passed. Full x86_64 emulator temporary same-signer v16→17 upgrade
+preserved UID, firstInstallTime and dark-theme preference; exactly one launcher.
+The real Android WebView revocation regression now passed 10 checks.
+The **online Android test nevertheless failed** before the first verified
+minute snapshot: `contracts · 读取已取消`. No two distinct decisions,
+deliberate network-interruption recovery, or actual user-phone result was
+established. No publication. Independent artifact 18294643009 was downloaded
+and verified against SHA256
+`f9ef0a641edd1b39633c917a5817f4b1c81c5b7da8318c23302494fca35f6fd8`;
+archive `phase8-rolling-device-failure-795fa3c.zip` preserved in Library.
+The exact user's original certificate is still not established for any v17.
+
+The old device log captured only the last 500 lines; the app's initial
+socket close lacked a typed first-cause receipt. A generic CANCELLED can
+mean native buffer rejection, actual wire failure, expired initial budget,
+or another terminal event. We do **not** infer a BingX defect from this.
+There is also observed default-network activity during the emulator's
+radio start, but the actual first-close cause cannot be established.
+
+Targeted diagnostic correction:
+- Retain the first native close reason (fixed codes, wall/monotonic age,
+  phase, frame and ACK counts, original gate reason, bounded buffer reject
+  type/pre-clear counts and existing wire-recovery eligibility). Later cleanup
+  cannot overwrite it. Preserve exactly the existing close/retry decisions,
+  strict 95s initial deadline, 4096 frames, 8MiB, 1MiB/frame, 500ms monotonic
+  consistency, 3500ms pacing, original gates, and risk parameters.
+- Display that receipt with terminal/cancelled rolling acquisition; log only
+  bounded public read names and actual successful REST timing coordinates,
+  attempted/completed counts and existing retry cause. No private settings,
+  key, risk profile, ticket or raw response body is added to logs.
+- Real emulator verifies first-close receipt immutability offline and records
+  native termination and driver status/default-network transitions through
+  online acceptance. Before the first click only, require 10s stable,
+  validated Android default network after test radio enable (no analysis
+  request/timeout extension). Deliberate OS disruption still occurs only
+  after two genuine minute decisions. A terminal acquisition fails immediately;
+  no hidden restart, no synthetic substitute and no changed acceptance.
+- Local original native/replay checks and 18 new exact-limit diagnostic
+  checks passed; 26/26 retained static mobile contracts passed. These are
+  offline regression checks, not online restoration. Rerun the actual APK
+  and emulator gates to establish the precise first cause or successful
+  acquisition/recovery.
+

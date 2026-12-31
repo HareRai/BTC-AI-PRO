@@ -46,7 +46,7 @@ final class PublicObservationSocket implements AutoCloseable {
         this.topics=dual?new String[]{TOPICS[0]}:TOPICS.clone();
     }
     boolean isDual(){return dual;}
-    private void rejectDual(){dualFault="双通道收到不允许的实时消息；会话已阻断";close();}
+    private void rejectDual(){dualFault="双通道收到不允许的实时消息；会话已阻断";stop("DUAL_SCHEMA");}
     private final OkHttpClient client=new OkHttpClient.Builder()
         .connectTimeout(10,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).build();
@@ -59,6 +59,25 @@ final class PublicObservationSocket implements AutoCloseable {
     private long clockStartWall,clockStartElapsed;
     private volatile boolean opened,closed;
     private boolean wireEnded; // only explicit remote transport failure after exact rolling activation
+    // Immutable first-close receipt. All values are fixed categories or numeric
+    // counters; no exception messages, payloads, reference profiles or tickets.
+    private String termination;
+    synchronized String terminationSummary(){return termination;}
+    private synchronized void markStop(String code){
+        if(termination!=null)return;
+        long elapsed=SystemClock.elapsedRealtime();
+        termination="cause="+code+" mode="+(dual?"dual":"nine")+" phase="+(rolling==null?"initial":"rolling")+
+            " session="+session+" age_ms="+(session==0?0L:elapsed-clockStartElapsed)+
+            " elapsed="+elapsed+" wall="+System.currentTimeMillis()+" frames="+frameNumber+
+            " ack="+acknowledgements.size()+"/"+topics.length+
+            " buffer="+buffer.rejectionReceipt()+" wire_eligible="+wireEnded+
+            " gate="+(preReadGate==null?"none":preReadGate.failure()==null?"none":preReadGate.failure());
+        try{android.util.Log.i("BTCObservation",termination);}catch(RuntimeException ignored){}
+    }
+    private synchronized void stop(String code){
+        if(closed)return;
+        markStop(code);close();
+    }
     private java.util.function.Consumer<FormingVolumeStop.Regression> volumeStopListener;
     private Runnable rollingInvalidated;
     synchronized boolean onRollingInvalidated(Runnable listener){
@@ -91,34 +110,42 @@ final class PublicObservationSocket implements AutoCloseable {
                     for(String topic:topics){
                         try {
                             String msg=new JSONObject().put("id",topic).put("dataType",topic).put("reqType","sub").toString();
-                            if(!ws.send(msg)){close();return;}
-                        }catch(Exception e){close();return;}
+                            if(!ws.send(msg)){stop("SUBSCRIBE_SEND");return;}
+                        }catch(Exception e){stop("SUBSCRIBE_ENCODE");return;}
                     }
                     opened=true;
                 }
             }
             @Override public void onMessage(WebSocket ws,String text){record(ws,text);}
             @Override public void onMessage(WebSocket ws,ByteString bytes){
-                try{record(ws,decode(bytes));}catch(IOException | RuntimeException e){close();}
+                try{record(ws,decode(bytes));}catch(IOException | RuntimeException e){stop("DECODE_REJECT");}
             }
             @Override public void onFailure(WebSocket ws,Throwable t,Response r){
-                transportEnded(r==null&&t instanceof IOException&&
-                    !(t instanceof javax.net.ssl.SSLException)&&!(t instanceof java.net.ProtocolException));
+                boolean retryable=r==null&&t instanceof IOException&&
+                    !(t instanceof javax.net.ssl.SSLException)&&!(t instanceof java.net.ProtocolException);
+                // Classify without message contents. Same retry predicate as before.
+                String kind=r!=null?"WIRE_HTTP_"+r.code():t instanceof javax.net.ssl.SSLException?"WIRE_TLS":
+                    t instanceof java.net.ProtocolException?"WIRE_PROTOCOL":
+                    t instanceof java.net.SocketTimeoutException?"WIRE_TIMEOUT":
+                    t instanceof java.io.EOFException?"WIRE_EOF":
+                    t instanceof java.net.SocketException?"WIRE_SOCKET":
+                    t instanceof IOException?"WIRE_IO":"WIRE_OTHER";
+                transportEnded(retryable,kind);
             }
-            @Override public void onClosing(WebSocket ws,int code,String reason){transportEnded(retryableClose(code));}
-            @Override public void onClosed(WebSocket ws,int code,String reason){transportEnded(retryableClose(code));}
+            @Override public void onClosing(WebSocket ws,int code,String reason){transportEnded(retryableClose(code),"WIRE_CLOSE_"+code);}
+            @Override public void onClosed(WebSocket ws,int code,String reason){transportEnded(retryableClose(code),"WIRE_CLOSE_"+code);}
         });
         // Bound the entire attempt including connection setup, not just WS time.
-        initialTimeout=timer.schedule(this::close,
+        initialTimeout=timer.schedule(()->stop("INITIAL_DEADLINE"),
             Math.max(0L,initialDeadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
         // Callers wait for currentSession() rather than inventing an opened session.
     }
     private static boolean retryableClose(int code){return code==1000||code==1001||code==1012||code==1013;}
-    private synchronized void transportEnded(boolean retryable){
+    private synchronized void transportEnded(boolean retryable,String kind){
         // Cancellation, watchdog, malformed data, clock/volume faults and
         // TLS/protocol/HTTP rejection never turn into an automatic retry.
         if(!closed&&rolling!=null&&rolling.active()&&retryable&&timingFailure()==null)wireEnded=true;
-        close();
+        stop(kind);
     }
     synchronized boolean networkEnded(){return wireEnded;}
     long currentSession(){return opened&&!closed?session:0;}
@@ -132,7 +159,7 @@ final class PublicObservationSocket implements AutoCloseable {
     synchronized boolean readyForReads(){
         if(currentSession()==0||preReadGate==null)return false;
         boolean ready=preReadGate.ready(System.currentTimeMillis(),SystemClock.elapsedRealtime());
-        if(preReadGate.failure()!=null)close();
+        if(preReadGate.failure()!=null)stop("READ_CLOCK_GATE");
         return ready;
     }
     synchronized boolean volumeRegression(){return formingVolumeStop.failure()!=null;}
@@ -144,15 +171,16 @@ final class PublicObservationSocket implements AutoCloseable {
     private synchronized void record(WebSocket ws,String raw) {
         long id=currentSession();
         long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-        if(id==0 || preReadGate==null || !preReadGate.check(wall,elapsed) ||
-            !(rolling==null?buffer.append(id,wall,elapsed,raw):rolling.append(id,wall,elapsed,raw))){
-            close();return;
+        if(id==0 || preReadGate==null){stop("INACTIVE_FRAME");return;}
+        if(!preReadGate.check(wall,elapsed)){stop("FRAME_CLOCK_GATE");return;}
+        if(!(rolling==null?buffer.append(id,wall,elapsed,raw):rolling.append(id,wall,elapsed,raw))){
+            stop(rolling==null?"INITIAL_BUFFER_REJECT":"ROLLING_BUFFER_REJECT");return;
         }
         frameNumber++;
         // Native reply is recorded in the raw trace for later Python replay;
         // no incoming market field is trusted here.
         if("Ping".equals(raw)){
-            if(!ws.send("Pong")){close();return;}
+            if(!ws.send("Pong")){stop("PONG_SEND");return;}
             preReadGate.heartbeat();
         } else {
             try {
@@ -162,7 +190,7 @@ final class PublicObservationSocket implements AutoCloseable {
                     Arrays.asList(topics).contains(value)&&(data==null||data==JSONObject.NULL||
                     (data instanceof org.json.JSONArray&&((org.json.JSONArray)data).length()==0))){
                     if(dual&&obj.opt("dataType")!=null&&obj.opt("dataType")!=JSONObject.NULL&&!"".equals(obj.opt("dataType"))&&!TOPICS[0].equals(obj.opt("dataType"))){rejectDual();return;}
-                    if(!acknowledgements.add((String)value)){close();return;}
+                    if(!acknowledgements.add((String)value)){stop("DUPLICATE_ACK");return;}
                     if(acknowledgements.size()==topics.length)preReadGate.acknowledge();
                 } else if(Integer.valueOf(0).equals(code)&&acknowledgements.contains(TOPICS[0])
                     &&TOPICS[0].equals(obj.opt("dataType"))&&data instanceof org.json.JSONArray){
@@ -194,7 +222,7 @@ final class PublicObservationSocket implements AutoCloseable {
                             if(formingVolumeStop.failure()!=null){
                                 // Revoke native current evidence before notifying the
                                 // coordinate-only persistent incident fence.
-                                close();
+                                markStop("VOLUME_REGRESSION");close();
                                 if(volumeStopListener!=null)volumeStopListener.accept(formingVolumeStop.regression());
                                 return;
                             }
@@ -207,7 +235,7 @@ final class PublicObservationSocket implements AutoCloseable {
     synchronized LiveFrameBuffer.Snapshot snapshot(long expected) {
         if(rolling!=null||expected==0 || expected!=currentSession() || !readyForReads())return null;
         LiveFrameBuffer.Snapshot value=buffer.snapshot(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
-        if(value==null)close();
+        if(value==null)stop("INITIAL_SNAPSHOT_REJECT");
         return value;
     }
     /** Foreground rolling-controller handoff.
@@ -216,21 +244,21 @@ final class PublicObservationSocket implements AutoCloseable {
      */
     synchronized boolean continueAfterVerifiedInitial(LiveFrameBuffer.Snapshot initial,long originalDeadline){
         if(rolling!=null||initial==null||initial.session!=currentSession()||!readyForReads()){
-            close();return false;
+            stop("HANDOFF_INVALID");return false;
         }
         long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
         long deadline=Math.min(initialDeadline,originalDeadline);
         LiveFrameBuffer.Snapshot current=buffer.snapshot(initial.session,wall,elapsed);
         RollingFrameBuffer candidate=new RollingFrameBuffer();
         if(!candidate.activate(initial,current,deadline)){
-            close();return false;
+            stop("HANDOFF_REJECT");return false;
         }
         // Not an extension of acquisition: the initial replay and its exact
         // prefix were accepted before the existing hard deadline.
         rolling=candidate;
         buffer.invalidate(session);
         if(initialTimeout==null||!initialTimeout.cancel(false)){
-            close();return false;
+            stop("HANDOFF_DEADLINE");return false;
         }
         timer.scheduleAtFixedRate(this::rollingWatchdog,250L,250L,TimeUnit.MILLISECONDS);
         return true;
@@ -238,20 +266,20 @@ final class PublicObservationSocket implements AutoCloseable {
     private synchronized void rollingWatchdog(){
         if(rolling==null||currentSession()==0)return;
         if(!readyForReads()||!rolling.checkAlive(session,System.currentTimeMillis(),SystemClock.elapsedRealtime()))
-            close();
+            stop("ROLLING_WATCHDOG");
     }
     synchronized RollingFrameBuffer.Batch rollingCheckpoint(long expected){
         if(rolling==null||expected!=currentSession()||!readyForReads()){
-            close();return null;
+            stop("ROLLING_CHECKPOINT_INVALID");return null;
         }
         RollingFrameBuffer.Batch value=rolling.checkpoint(expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
-        if(!rolling.active())close();
+        if(!rolling.active())stop("ROLLING_INACTIVE");
         return value;
     }
     synchronized RollingFrameBuffer.Receipt acknowledgeRolling(RollingFrameBuffer.Batch issued,long next){
-        if(rolling==null||!readyForReads()){close();return null;}
+        if(rolling==null||!readyForReads()){stop("ROLLING_ACK_INVALID");return null;}
         RollingFrameBuffer.Receipt value=rolling.acknowledge(issued,next,System.currentTimeMillis(),SystemClock.elapsedRealtime());
-        if(!value.accepted)close();
+        if(!value.accepted)stop("ROLLING_ACK_REJECT");
         return value;
     }
     /** Transport freshness only. Call again immediately before any future
@@ -259,7 +287,7 @@ final class PublicObservationSocket implements AutoCloseable {
     synchronized boolean currentRollingAcknowledgement(RollingFrameBuffer.Receipt receipt,long expected){
         if(rolling==null||expected!=currentSession()||!readyForReads())return false;
         boolean value=rolling.currentAcknowledgement(receipt,expected,System.currentTimeMillis(),SystemClock.elapsedRealtime());
-        if(!rolling.active())close();
+        if(!rolling.active())stop("ROLLING_INACTIVE");
         return value;
     }
     // Diagnostic-only terminal freeze of an already denied exact prefix.
@@ -269,7 +297,7 @@ final class PublicObservationSocket implements AutoCloseable {
         if(expected==0L||expected!=currentSession()||prefix==null||prefix.session!=expected||
             prefix.startWall!=clockStartWall||prefix.startElapsed!=clockStartElapsed)return null;
         long wall=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
-        close();
+        markStop("DENIED_PREFIX_FROZEN");close();
         if(wall<prefix.wall||elapsed<prefix.elapsed)return null;
         return new CaptureClockBracket.Point(wall,elapsed);
     }
@@ -302,6 +330,7 @@ final class PublicObservationSocket implements AutoCloseable {
     }
     @Override public synchronized void close(){
         if(closed)return;
+        markStop("OWNER_CLOSE");
         closed=true;opened=false;buffer.invalidate(session);
         if(rolling!=null)rolling.invalidate();
         Runnable invalidated=rollingInvalidated;rollingInvalidated=null;
