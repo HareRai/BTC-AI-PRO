@@ -78,6 +78,40 @@ class DualStudyChecks(unittest.TestCase):
     def test_rolling_reference_escape_or_stale(self):
         s,rp=make();v=step(s,rp[:3],74000)
         self.assertFalse(s.active);self.assertFalse(v['publish'])
+    def test_original_close_boundary_withholds_until_both_refresh(self):
+        from check_continuous_observation import pair
+        a,b=make_coherent_synthetic();rp=refs()
+        s=DualContinuousStudy(initial_envelope("synthetic",SESSION,p(0),rp[:3],5))
+        self.assertTrue(s.start(a,b,SETTINGS,rp)["conditional_initial"])
+        for t in (74000,90000,110000):
+            r=step(s,rp,t);self.assertTrue(r["conditional_current"],r)
+        self.assertTrue(s.prepare(p(110002),rp)["conditional_prepared"])
+        r=step(s,rp,117950)
+        self.assertEqual(r.get("diagnostic"),"MARKET_BOUNDARY_WAIT",r)
+        self.assertFalse(r["conditional_current"]);self.assertEqual(r["needs"],[])
+        self.assertTrue(s.active);self.assertFalse(s.current)
+        self.assertTrue(all(o.prepared is None and not o.checkpoint_ready for o in s.workers))
+        r=step(s,rp,118500)
+        self.assertFalse(r["conditional_current"]);self.assertEqual(r["needs"],["period:1m"])
+        self.assertEqual(r["diagnostic"],"MARKET_GAP")
+        d=124000
+        pkt=dict(session=SESSION,startWall=BASE,startElapsed=MONO,wall=BASE+d,elapsed=MONO+d,first=s.next,active=True,
+                 admissionMode=MODE,frames=trade_only(updates(d)),updates=[dict(kind='period',name='1m',pair=pair('1m',120000,coherent_synthetic_bars))])
+        r=s.step(pkt,p(d+1),rp);self.assertTrue(r["conditional_current"],r)
+        self.assertTrue(s.prepare(p(d+2),rp)["conditional_prepared"])
+        self.assertFalse(r["publish"])
+    def test_unexplained_disagreement_remains_terminal(self):
+        a,b=make_coherent_synthetic();rp=refs()
+        s=DualContinuousStudy(initial_envelope("synthetic",SESSION,p(0),rp[:3],5))
+        self.assertTrue(s.start(a,b,SETTINGS,rp)["conditional_initial"])
+        for t in (74000,90000,110000):
+            self.assertTrue(step(s,rp,t)["conditional_current"])
+        original=s.workers[1].step
+        def damaged(*a):
+            r=original(*a);r["diagnostic"]="MARKET_QUOTE_FUTURE";return r
+        s.workers[1].step=damaged
+        r=step(s,rp,117950)
+        self.assertFalse(s.active);self.assertFalse(r["publish"])
     def test_private_economics_strict(self):
         lo,hi=1000000,1000030
         a={'at':lo,'quote':{'time':999999,'price':'50000'},'limits':{'budget':'5'},'ticket':{'created':lo,'next_check':lo+2000,'available':900000,'contract':{'checked':900000,'foo':1},'evidence':{'1m':{'available':900000}},'risk':{'loss':'0.5'},'price':'50000','market_time':999999,'id':'same'}}

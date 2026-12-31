@@ -103,7 +103,7 @@ jobs:
           for k,v in json.load(open(sys.argv[1])).items():
               f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
           PY
-          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m unittest test_exact_closed_cache -v
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m unittest test_exact_closed_cache test_dual_continuous_study -v
       - name: Configure isolated package (never distributable user APK)
         run: |
           node - <<'JS'

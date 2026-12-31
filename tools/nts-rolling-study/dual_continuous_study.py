@@ -209,7 +209,30 @@ class DualContinuousStudy:
             self.ledger.check(pages,s)
             self.cutoff=s;self.next+=len(packet['frames']);bound=self._observed(observed,refs)
             replies=[o.step(transient_delta(packet,self.env,i),bound[i]) for i,o in enumerate(self.workers)]
-            require(replies[0]==replies[1] and replies[0].get('publish') is False and all(o.observation is not None for o in self.workers),'dual step disagrees or revoked')
+            require(all(o.observation is not None for o in self.workers) and
+                    all(r.get('publish') is False and r.get('frame_count')==self.next for r in replies),'dual step disagrees or revoked')
+            if replies[0]!=replies[1]:
+                # At an authenticated time interval crossing a close boundary,
+                # the lower original state may still see old closed history as
+                # current while the upper state already needs the just-closed
+                # periods. Keep BOTH states and acknowledge raw sequence ONLY.
+                # No early REST acquisition, no prepare/finalize, no current.
+                lo,hi=bound
+                periods={k for k in STEPS if boundary(k,lo)!=boundary(k,hi)}
+                a,b=replies
+                needs=b.get('needs')
+                require(bool(periods) and a=={'ready':True,'reason':'same-session rolling observation','publish':False,
+                        'frame_count':self.next,'periods':len(STEPS),'needs':[],'diagnostic':'READY'} and
+                        b=={'ready':False,'reason':'current market/risk not verified','publish':False,
+                            'frame_count':self.next,'needs':needs,'diagnostic':'MARKET_GAP'} and type(needs) is list and
+                        len(needs)==len(periods) and set(needs)=={'period:'+k for k in periods} and
+                        all(o.observation.latest.get(k)==boundary(k,lo) for o in self.workers for k in periods),
+                        'dual step disagrees or revoked')
+                for o in self.workers:
+                    o.prepared=None
+                    o.checkpoint_ready=False
+                return self.receipt('conditional close boundary waiting, no refresh before both endpoints cross',
+                                    conditional_current=False,needs=[],diagnostic='MARKET_BOUNDARY_WAIT')
             self.current=replies[0].get('ready') is True
             require(replies[0].get('frame_count')==self.next,'exact raw sequence receipt')
             return self.receipt('conditional both original states agree',conditional_current=self.current,
