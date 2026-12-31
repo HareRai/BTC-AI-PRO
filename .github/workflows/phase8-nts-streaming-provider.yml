@@ -57,7 +57,8 @@ jobs:
           GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC="$ndk/x86_64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$p/payload/lib/x86_64/libntsclockauthority.so" .
           GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$ndk/aarch64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$p/payload/lib/arm64-v8a/libntsclockauthority.so" .
           for abi in x86_64 arm64-v8a; do
-            "$ndk/llvm-nm" -D "$p/payload/lib/$abi/libntsclockauthority.so" | grep 'Java_expo_modules_btclocalanalysis_NtsStreamingProvider_nativeStream' > "$e/jni-$abi-symbol.txt"
+            "$ndk/llvm-nm" -D "$p/payload/lib/$abi/libntsclockauthority.so" | grep -E 'Java_expo_modules_btclocalanalysis_NtsStreamingProvider_nativeStream(Long)?$' > "$e/jni-$abi-symbol.txt"
+            test "$(wc -l < "$e/jni-$abi-symbol.txt")" = 2
             sha256sum "$p/payload/lib/$abi/libntsclockauthority.so" > "$e/jni-$abi-sha256.txt"
           done
           sdk="$ANDROID_HOME/build-tools/35.0.0"
@@ -65,8 +66,11 @@ jobs:
           javac --release 11 -d "$p/pure" "$module/NtsTimeLedger.java" "$module/NtsReceiptMath.java" "$pure/NtsTimeLedgerCheck.java" "$pure/NtsReceiptMathCheck.java"
           java -cp "$p/pure" expo.modules.btclocalanalysis.NtsTimeLedgerCheck | tee "$e/java-ledger-controls.txt"
           java -cp "$p/pure" expo.modules.btclocalanalysis.NtsReceiptMathCheck | tee "$e/java-receipt-controls.txt"
+          javac --release 11 -cp "$p/pure" -d "$p/pure" "$module/NtsFixedSessionStudy.java" "$GITHUB_WORKSPACE/tools/nts-rolling-study/NtsFixedSessionStudyCheck.java"
+          java -cp "$p/pure" expo.modules.btclocalanalysis.NtsFixedSessionStudyCheck | tee "$e/java-fixed-controls.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$pure:$lab:$GITHUB_WORKSPACE/tools/nts-rolling-study" python -m unittest test_rolling_reference_chain test_long_stream_replay -v 2>&1 | tee "$e/rolling-chain-offline.txt"
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$pure:$lab" python -m unittest test_native_capture_replay -v 2>&1 | tee "$e/native-proof-offline-controls.txt"
-          javac --release 8 -cp "$platform" -d "$p/classes" "$module/NtsTimeLedger.java" "$module/NtsReceiptMath.java" "$module/NtsStreamingProvider.java" "$lab/StreamingClockInstrumentation.java"
+          javac --release 8 -cp "$platform" -d "$p/classes" "$module/NtsTimeLedger.java" "$module/NtsReceiptMath.java" "$module/NtsStreamingProvider.java" "$module/NtsFixedSessionStudy.java" "$lab/StreamingClockInstrumentation.java"
           "$sdk/d8" --min-api 33 --lib "$platform" --output "$p/dex" $(find "$p/classes" -name '*.class')
           "$sdk/aapt" package -f -M "$lab/AndroidManifest.xml" -I "$platform" -F "$p/raw.apk"
           (cd "$p/dex"; zip -q -j "$p/raw.apk" classes.dex)
@@ -108,6 +112,12 @@ jobs:
           "$adb" install "$p/lab.apk"
           timeout 250 "$adb" shell am instrument -w org.btcaipro.ntsstreamlab/expo.modules.btclocalanalysis.StreamingClockInstrumentation | tee "$e/stream-raw.txt"
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab" python "$lab/stream_replay.py" "$e/stream-raw.txt" | tee "$e/stream-conditional.json"
+          # Separate predeclared extended source, no burst/retry. This
+          # test cancels after the fixed first five >=20s NTS queries and
+          # checks actual clock-only rolling proof (not the 120m market soak).
+          sleep 20
+          timeout 250 "$adb" shell am instrument -w -e extended true org.btcaipro.ntsstreamlab/expo.modules.btclocalanalysis.StreamingClockInstrumentation | tee "$e/long-stream-raw.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab:$GITHUB_WORKSPACE/tools/nts-rolling-study" python "$lab/long_stream_replay.py" "$e/long-stream-raw.txt" | tee "$e/long-stream-conditional.json"
       - name: Archive evidence including refusals
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

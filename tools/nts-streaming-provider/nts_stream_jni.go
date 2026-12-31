@@ -28,8 +28,7 @@ func (w jniWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-//export ResearchNtsStream
-func ResearchNtsStream(ctx unsafe.Pointer) C.int {
+func researchStream(ctx unsafe.Pointer,count int) C.int {
 	// The borrowed JNI environment belongs to the synchronous native caller.
 	// Never save it past this invocation or move Java callbacks to a goroutine.
 	runtime.LockOSThread()
@@ -38,8 +37,21 @@ func ResearchNtsStream(ctx unsafe.Pointer) C.int {
 		return -1
 	}
 	active := func() bool { return C.research_active(ctx) == 1 }
-	if err := runControlledProbe(9, jniWriter{ctx}, active); err != nil {
+	if err := runControlledProbe(count, jniWriter{ctx}, active); err != nil {
 		return 1
 	}
 	return 0
+}
+
+
+//export ResearchNtsStream
+func ResearchNtsStream(ctx unsafe.Pointer) C.int {
+    return researchStream(ctx,9)
+}
+
+//export ResearchNtsStreamLong
+func ResearchNtsStreamLong(ctx unsafe.Pointer) C.int {
+    // Explicit isolated rolling research only; 365 predetermined samples,
+    // minimum20s and no re-key/retry after a source failure.
+    return researchStream(ctx,365)
 }

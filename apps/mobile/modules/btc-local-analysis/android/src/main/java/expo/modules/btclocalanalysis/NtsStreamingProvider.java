@@ -21,7 +21,11 @@ import org.json.JSONArray;
  * immediate; a late native result is discarded, never used to trade. */
 final class NtsStreamingProvider implements AutoCloseable {
     private static native int nativeStream(Receiver receiver);
+    private static native int nativeStreamLong(Receiver receiver);
     private final ConnectivityManager cm;
+    private final String applicationPackage;
+    private int plannedSamples=9;
+    private NtsFixedSessionStudy.Batch lastRollingProofBatch;
     private final NtsTimeLedger ledger=new NtsTimeLedger();
     private final AtomicBoolean active=new AtomicBoolean(false);
     private final ArrayList<String> rows=new ArrayList<>(),corroboration=new ArrayList<>();
@@ -34,7 +38,7 @@ final class NtsStreamingProvider implements AutoCloseable {
     private boolean pendingAttempt;
     private String failure="not started";
     private String deniedCoordinate="";
-    NtsStreamingProvider(Context context){cm=(ConnectivityManager)context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);}
+    NtsStreamingProvider(Context context){applicationPackage=context.getPackageName();cm=(ConnectivityManager)context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);}
     private static NtsTimeLedger.Point now(){return new NtsTimeLedger.Point(System.currentTimeMillis(),SystemClock.elapsedRealtime());}
     private String activeNetwork(){
         if(cm==null)return "";
@@ -46,11 +50,19 @@ final class NtsStreamingProvider implements AutoCloseable {
     synchronized String reason(){return failure;}
     synchronized boolean finished(){return finished;}
     synchronized String denialEvidence(){return deniedCoordinate;}
-    private synchronized boolean fail(String reason){failure=reason;active.set(false);ledger.revoke(reason);return false;}
+    private synchronized boolean fail(String reason){failure=reason;active.set(false);lastRollingProofBatch=null;ledger.revoke(reason);return false;}
     private boolean stillActive(){if(!active.get())return false;try{if(!network.equals(activeNetwork()))return fail("network revoked");return true;}catch(RuntimeException e){return fail("network unavailable");}}
-    synchronized boolean start(){
+    synchronized boolean start(){return startBounded(9);}
+    /** Isolated lab only; no normal-app/strategy activation. Separate JNI
+     * entry point prevents a caller changing the initial capture's scope. */
+    synchronized boolean startLongStudy(){
+        if(!"org.btcaipro.ntsstreamlab".equals(applicationPackage)&&
+            !"com.btcaipro.app.ntsrollinglab".equals(applicationPackage))return false;
+        return startBounded(365);
+    }
+    private boolean startBounded(int count){
         if(started||Build.VERSION.SDK_INT<33||cm==null)return false;
-        started=true;network=activeNetwork();if(network.isEmpty())return fail("no validated default network");
+        started=true;plannedSamples=count;network=activeNetwork();if(network.isEmpty())return fail("no validated default network");
         try{System.loadLibrary("ntsclockauthority");}catch(LinkageError e){return fail("independent NTS native library unavailable");}
         active.set(true);failure="warming NTS";
         callback=new ConnectivityManager.NetworkCallback(){
@@ -61,7 +73,7 @@ final class NtsStreamingProvider implements AutoCloseable {
         };
         try{cm.registerDefaultNetworkCallback(callback);}catch(RuntimeException e){return fail("network listener unavailable");}
         worker=new Thread(()->{
-            try{int status=nativeStream(new Receiver());synchronized(this){finished=true;if(active.get()&&(status!=0||index!=9||pendingAttempt))fail("NTS capture reference ended or refused");}}
+            try{int status=plannedSamples==365?nativeStreamLong(new Receiver()):nativeStream(new Receiver());synchronized(this){finished=true;if(active.get()&&(status!=0||index!=plannedSamples||pendingAttempt))fail("NTS capture reference ended or refused");}}
             catch(Throwable e){synchronized(this){finished=true;if(active.get())fail("NTS native acquisition failed: "+e.getClass().getSimpleName());}}
         },"btc-nts-research");worker.start();return true;
     }
@@ -78,10 +90,10 @@ final class NtsStreamingProvider implements AutoCloseable {
     private synchronized boolean consume(String text){
         if(!stillActive())return false;
         try{
-            if(text==null||text.length()>8192||rows.size()>=21)return fail("receipt bounds");
+            if(text==null||text.length()>8192||rows.size()>=3+2*plannedSamples)return fail("receipt bounds");
             JSONObject j=new JSONObject(text);String kind=j.optString("kind","");rows.add(text.trim());
             if("start".equals(kind)){
-                if(rows.size()!=1||generation!=null||n(j,"count")!=9||!"android".equals(str(j,"os"))||!"time.cloudflare.com".equals(str(j,"host"))||!flag(j,"ready",false)||!flag(j,"publish",false))return fail("NTS start scope");
+                if(rows.size()!=1||generation!=null||n(j,"count")!=plannedSamples||!"android".equals(str(j,"os"))||!"time.cloudflare.com".equals(str(j,"host"))||!flag(j,"ready",false)||!flag(j,"publish",false))return fail("NTS start scope");
                 generation=str(j,"generation");if(!hex(generation,32))return fail("generation identity");ledger.begin(generation,network);return true;
             }
             if("tls".equals(kind)){
@@ -90,7 +102,7 @@ final class NtsStreamingProvider implements AutoCloseable {
             }
             if(!tls||!generation.equals(str(j,"generation"))||n(j,"index")!=index)return fail("native attempt lineage");
             if("attempt".equals(kind)){
-                if(pendingAttempt||rows.size()!=3+2*index||index>=9)return fail("duplicate/out-of-order attempt");
+                if(pendingAttempt||rows.size()!=3+2*index||index>=plannedSamples)return fail("duplicate/out-of-order attempt");
                 attemptM=n(j,"m0_ns");attemptW=n(j,"w0_ns");attemptB=n(j,"boot0_ns");pendingAttempt=true;return true;
             }
             if(!"authenticated_sample".equals(kind)||!pendingAttempt||rows.size()!=4+2*index||n(j,"m0_ns")!=attemptM||n(j,"w0_ns")!=attemptW||n(j,"boot0_ns")!=attemptB||!flag(j,"authenticated",true)||!flag(j,"conditional_valid",true)||!flag(j,"ready",false)||!flag(j,"publish",false)||!flag(j,"utc_authority_established",false))return fail("native sample refused or malformed");
@@ -124,7 +136,7 @@ final class NtsStreamingProvider implements AutoCloseable {
      * attempt remains in the raw audit; it cannot certify any point. This
      * private object is only for the nonpublishing native capture handoff. */
     synchronized String captureProof(List<NtsTimeLedger.Point> points,long marketSession){
-        if(marketSession<=0L||!stillActive()||index<3||index>9||generation==null||
+        if(plannedSamples!=9||marketSession<=0L||!stillActive()||index<3||index>9||generation==null||
             corroboration.size()!=index||rows.size()!=2+2*index+(pendingAttempt?1:0))return null;
         NtsTimeLedger.Point observed=now();
         NtsTimeLedger.Hull hull=ledger.capture(points,observed,network);
@@ -144,6 +156,62 @@ final class NtsStreamingProvider implements AutoCloseable {
             String encoded=result.toString();if(encoded.length()>65536){fail("reference proof exceeds evidence cap");return null;}
             return encoded;
         }catch(Exception e){fail("reference evidence serialization");return null;}
+    }
+    /** Nonpublishing lab: choose a fixed source-origin interval before
+     * reading any market content. Native caller supplies actual socket open
+     * coordinate, predetermined margin, and exact owner session. */
+    synchronized NtsFixedSessionStudy openFixedStudy(long marketSession,long rawWall,long rawElapsed,long margin){
+        if(plannedSamples!=365||!stillActive()||generation==null)return null;
+        return NtsFixedSessionStudy.open(ledger,network,generation,marketSession,
+            new NtsTimeLedger.Point(rawWall,rawElapsed),now(),margin);
+    }
+    /** Atomic bounded proof slice: still-valid actual samples from the same
+     * native generation. Include a preceding receipt before earliest-90s
+     * to reproduce earlier 3-sample certification. Full audit kept private.
+     * Never authoritative JS-supplied fields or cross-generation reuse. */
+    synchronized String rollingProof(NtsFixedSessionStudy fixed,List<NtsTimeLedger.Point> points,long session){
+        lastRollingProofBatch=null;
+        if(plannedSamples!=365||fixed==null||session<=0L||!stillActive()||index<3||generation==null||
+            corroboration.size()!=index||rows.size()!=2+2*index+(pendingAttempt?1:0))return null;
+        NtsTimeLedger.Point observed=now();
+        NtsFixedSessionStudy.Batch batch=fixed.verify(session,network,points,observed);
+        if(batch==null){fail("fixed reference escaped or raw point refused");return null;}
+        try{
+            long oldest=points.get(0).elapsed,threshold=Math.max(0L,oldest-90000L);
+            int first=0;
+            // The index order was validated at receipt generation; use
+            // complete pairs only, not a pending query or future reference.
+            for(int i=1;i<index;i++){
+                JSONObject sample=new JSONObject(rows.get(3+2*i));
+                if(n(sample,"boot1_ns")/1000000L<=threshold)first=i;
+                else break;
+            }
+            if(index-first<3||index-first>12){fail("rolling receipt slice cap");return null;}
+            JSONArray complete=new JSONArray(),os=new JSONArray();
+            complete.put(new JSONObject(rows.get(0)));complete.put(new JSONObject(rows.get(1)));
+            for(int i=first;i<index;i++){
+                complete.put(new JSONObject(rows.get(2+2*i)));complete.put(new JSONObject(rows.get(3+2*i)));
+                os.put(new JSONObject(corroboration.get(i)));
+            }
+            JSONObject proof=new JSONObject().put("kind","native-nts-fixed-rolling-research-v1")
+                .put("marketSession",session).put("generation",generation).put("network",network)
+                .put("capturedWall",observed.wall).put("capturedElapsed",observed.elapsed)
+                .put("firstIndex",first).put("acceptedCount",index).put("attemptPending",pendingAttempt)
+                .put("rows",complete).put("os",os)
+                .put("fixed",new JSONObject().put("originWall",batch.origin.wall).put("originElapsed",batch.origin.elapsed)
+                    .put("low",batch.fixed.low).put("high",batch.fixed.high))
+                .put("ready",false).put("publish",false);
+            String raw=proof.toString();if(raw.length()>65536){fail("rolling proof size");return null;}
+            lastRollingProofBatch=batch;return raw;
+        }catch(Exception e){fail("rolling proof refused");return null;}
+    }
+    /** Check only subsequent rolling reference receipts before original
+     * native two-second worker acknowledgement. Not initial 15s handoff or
+     * strategy authority; actual worker serial and socket remain required. */
+    synchronized boolean rollingProofCurrent(NtsFixedSessionStudy fixed,long marketSession){
+        if(!stillActive()||fixed==null||lastRollingProofBatch==null||lastRollingProofBatch.session!=marketSession)return false;
+        if(!fixed.currentBatch(lastRollingProofBatch,now(),network))return fail("rolling reference handoff revoked");
+        return true;
     }
     synchronized List<String> rawEvidence(){return new ArrayList<>(rows);}
     synchronized List<String> corroborationEvidence(){return new ArrayList<>(corroboration);}

@@ -155,7 +155,7 @@ func runControlledProbe(count int, out io.Writer, active func() bool) error {
 	if active == nil || !active() {
 		return errors.New("reference cancelled")
 	}
-	if count != 1 && count != 5 && count != 9 {
+	if count != 1 && count != 5 && count != 9 && count != 365 {
 		return fail("ARGS", errors.New("unsupported mode"))
 	}
 	generationBytes := make([]byte, 16)
@@ -272,6 +272,9 @@ func runControlledProbe(count int, out io.Writer, active func() bool) error {
 				gap, e := seriesGap(r.Poll)
 				if e != nil {
 					return fail("SERIES_POLL", e)
+				}
+				if count == 365 && gap < 20*time.Second {
+					gap = 20 * time.Second
 				}
 				end := time.Now().Add(gap)
 				for time.Now().Before(end) {

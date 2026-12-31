@@ -10,7 +10,8 @@ import org.json.JSONObject;
 /** Disposable Android process tests the exact new app-module clock provider.
  * No actual BTC app runtime, UI activation, market connection or publication. */
 public final class StreamingClockInstrumentation extends Instrumentation {
-    @Override public void onCreate(Bundle b){super.onCreate(b);start();}
+    private boolean extended;
+    @Override public void onCreate(Bundle b){super.onCreate(b);extended="true".equals(b.getString("extended"));start();}
     private void emit(String label,String row){Bundle b=new Bundle();b.putString("stream","\n"+label+" "+row+"\n");sendStatus(0,b);}
     private static void check(boolean v,String reason){if(!v)throw new IllegalStateException(reason);}
     private static int count(NtsStreamingProvider p,String kind)throws Exception{int n=0;for(String x:p.rawEvidence())if(kind.equals(new JSONObject(x).optString("kind")))n++;return n;}
@@ -46,13 +47,21 @@ public final class StreamingClockInstrumentation extends Instrumentation {
                 }
                 Thread.sleep(250);
             }
-            check(stable,"validated network or cached OS comparator not ready");p=new NtsStreamingProvider(c);check(p.start(),p.reason());
+            check(stable,"validated network or cached OS comparator not ready");p=new NtsStreamingProvider(c);check(extended?p.startLongStudy():p.start(),p.reason());
             ArrayList<NtsTimeLedger.Point> points=new ArrayList<>();long deadline=SystemClock.elapsedRealtime()+110000;
-            boolean certified=false;long last=0;
+            boolean certified=false;long last=0;NtsFixedSessionStudy fixed=null;
             while(SystemClock.elapsedRealtime()<deadline){
                 NtsTimeLedger.Bounds b=p.current();int accepted=count(p,"authenticated_sample");
                 if(accepted<3)check(b==null,"authority before three samples");
-                if(b!=null){if(!certified){certified=true;Thread.sleep(2L);}long e=SystemClock.elapsedRealtime();if(e-last>=1000){NtsTimeLedger.Point q=new NtsTimeLedger.Point(System.currentTimeMillis(),e);points.add(q);last=e;}}
+                if(b!=null){if(!certified){certified=true;Thread.sleep(2L);}long e=SystemClock.elapsedRealtime();if(e-last>=1000){NtsTimeLedger.Point q=new NtsTimeLedger.Point(System.currentTimeMillis(),e);
+                    if(extended&&fixed==null){
+                        // Real native time-only proof, synthetic market session
+                        // identifier; deterministic 20ms study margin selected
+                        // BEFORE any point capture, no market access.
+                        fixed=p.openFixedStudy(123L,q.wall,q.elapsed,20L);
+                        check(fixed!=null,"fixed clock-only origin unavailable");
+                    }
+                    points.add(q);last=e;}}
                 if(accepted>=5){check(certified&&b!=null,"no fresh certified interval");break;}
                 check(!p.finished(),p.reason());Thread.sleep(100);
             }
@@ -60,6 +69,11 @@ public final class StreamingClockInstrumentation extends Instrumentation {
             NtsTimeLedger.Hull hull=p.capture(points);check(hull!=null,"conservative point hull refused");
             for(NtsTimeLedger.Point q:points)emit("NTS_STREAM_POINT",new JSONObject().put("wall",q.wall).put("elapsed",q.elapsed).toString());
             emit("NTS_STREAM_HULL",new JSONObject().put("origin",hull.origin.elapsed).put("low",hull.bounds.low).put("high",hull.bounds.high).put("width",hull.bounds.high-hull.bounds.low).toString());
+            if(extended){
+                String proof=p.rollingProof(fixed,points,123L);
+                check(proof!=null&&p.rollingProofCurrent(fixed,123L),"fixed clock-only current proof refused");
+                emit("NTS_STREAM_ROLLING_PROOF",proof);
+            }
             // Explicit app-owner cancellation while the native probe is between requests.
             p.close();check(p.current()==null,"owner stop didn't revoke reference");long stopBy=SystemClock.elapsedRealtime()+6500;while(!p.finished()&&SystemClock.elapsedRealtime()<stopBy)Thread.sleep(50);
             check(p.finished()&&count(p,"attempt")==5&&count(p,"authenticated_sample")==5,"late/extra attempt after close");

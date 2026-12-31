@@ -86,6 +86,7 @@ final class NtsTimeLedger {
     }
     synchronized void revoke(String reason){revoked=true;failure=reason;receipts.clear();all.clear();certified.clear();latest=null;lastObserved=null;generation=null;network=null;}
     synchronized String reason(){return failure;}
+    synchronized boolean generationActive(String g,String n){return !revoked&&generation.equals(g)&&network.equals(n);}
     private boolean deny(String reason){revoke(reason);return false;}
     private static boolean hash(String s){if(s==null||s.length()!=64)return false;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;}return true;}
     synchronized boolean accept(Sample s,Point observed,String activeNetwork){
