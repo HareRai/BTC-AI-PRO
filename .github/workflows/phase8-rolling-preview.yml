@@ -359,6 +359,11 @@ jobs:
           grep -Eq '^Active default network: [0-9]+' "$RUNNER_TEMP/upgrade-evidence/online-connectivity.txt"
           "$ADB" shell am force-stop com.btcaipro.app.previewhistory
           "$ADB" install "$RUNNER_TEMP/rolling-instrument/rollinglab.apk"
+          # One bounded stock OS time refresh before any online capture.
+          # No manual offsets, injected time or altered admission budget.
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/guest-clock-evidence.py" "$ADB" pre_sync >> "$RUNNER_TEMP/upgrade-evidence/guest-clock-evidence.jsonl"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/guest-time-preflight-check.py" | tee "$RUNNER_TEMP/upgrade-evidence/os-time-preflight-check.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/guest-time-preflight.py" "$ADB" > "$RUNNER_TEMP/upgrade-evidence/os-time-preflight.jsonl"
           "$ADB" logcat -c
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/guest-clock-evidence.py" "$ADB" before >> "$RUNNER_TEMP/upgrade-evidence/guest-clock-evidence.jsonl"
           "$ADB" shell am instrument -w -e online true org.btcaipro.rollinglab/.RollingDeviceInstrumentation | tee "$RUNNER_TEMP/upgrade-evidence/rolling-online-device.txt"

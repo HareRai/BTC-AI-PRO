@@ -475,3 +475,50 @@ root transition (bounded second request), false successful root response,
 non-emulator, absent package service, dead PID, unsupported root and deadline.
 Workflow YAML parse and actual extracted shell syntax validated. Real emulator
 startup, offline and online still require CI. No formal release or user APK.
+
+
+### 201de9b actual Android initial admission rejection (21:13 JST)
+
+Run [52959051799](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52959051799)
+built the APK and passed all 16 offline checks. Actual online reached 450
+frames, 19/19 REST attempts, ACK 1/1; initial native/Worker admission rejected
+MARKET_QUOTE_FUTURE, independent replay confirmed rejection, no snapshot,
+strategy publication or recovery test. The recorded first 444 frames contain
+439 trades, every trade T minus guest wall receive 650–685 ms (median 683 ms).
+The frozen latest quote was 622 ms ahead of guest wall; the additional
+bounded 3-second observation was actually attempted and did not solve it.
+Five before/after host/guest observations respectively intersect at
+[-799,-783] ms and [-799,-778] ms for guest minus host; host wall/monotonic
+drift during individual brackets was only microseconds. This is evidence of
+relative clock disagreement, not independent verified UTC on either host or
+exchange, and not a safe offset for the strategy gate.
+
+Raw [artifact 18329061801](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52959051799/artifacts/18329061801),
+ZIP SHA256 93d5a6bfdb814d1cd05d9cf6a3c17d538ccb92f3ad5463f644f7766d4c4a936a,
+independently downloaded and verified. No claim of stable live strategy.
+
+Next candidate changes CI only. After offline proof and real default network
+return, before online instrumentation, record host NTP/chrony status, guest
+clock brackets, existing automatic-time setting, network time and time
+detector state. If ordinary OS automatic time is already enabled and Android
+reports its supported command, issue one bounded stock network-time refresh
+(no manual date, clock offset, changed settings, injected suggestion,
+alternate NTP server, or market-derived time); record service responses and
+fresh brackets. AOSP may reject small corrections or fail to reach SNTP.
+Refresh success is not proof of a clock correction or authenticated UTC.
+The 40-second diagnostic budget runs before the unchanged first 95-second
+market gate, with no market requests or retries. Unavailable reference is
+recorded, never simulated or used for allowance. The actual online and
+independent replay gates are unchanged and must independently succeed.
+The reference can diagnose CI, not authorize a strategy or prove real
+handset clock integrity. Changing the runtime admission clock source would
+require separate validated evidence and approval.
+
+Android OS references:
+https://source.android.com/docs/core/connect/time/network-time-detection
+https://android.googlesource.com/platform/frameworks/base/+/2b65ebc34025a3791c88fe25d6ef068f32da46b4/services/core/java/com/android/server/NetworkTimeUpdateServiceShellCommand.java
+
+Saved verified original ZIP in Library. Local six synthetic command-boundary
+checks passed (enabled/disabled/unavailable/false/timeout and non-emulator
+target), Python compile and extracted workflow shell syntax passed. These
+are not actual UTC proof, emulator synchronization or market acceptance.
