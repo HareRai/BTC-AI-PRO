@@ -590,3 +590,16 @@ Exact raw initial pure CPython replay accepted, official device WASM build
 and genuine online still pending. No strategy publication, no original
 signer or handset or release acceptance.
 Final local source contract: 26/26 mobile static checks passed.
+
+### a4e8662 repeat future quote — actual stock network clock refresh not sufficient (22:33 JST)
+
+See [original failure, independent conditional study and authorization-bound
+proposal](clock-authority-study-20261231/README.md) and its machine-readable
+result. APK/offline16/16 passed again; initial raw exact WASM replay rejected
+MARKET_QUOTE_FUTURE (559 frozen frames, 611 trades; terminal569). Actual
+official refresh returned true, local wall still about 0.71s behind the
+host, reported Android threshold 2 seconds. No true calibrated time bound,
+initial snapshot/recovery/current strategy or original signer. Stop blind
+identical full online reruns. The conditional research never changes the
+actual app's authority, raw source or safety gates. Explicit time-reference
+architecture authorization requested; runtime design not yet implemented.

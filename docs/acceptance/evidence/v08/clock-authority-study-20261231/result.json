@@ -1,0 +1,68 @@
+{
+  "study_only": true,
+  "continuous_clock_bound_established": false,
+  "authenticated_time_reference_established": false,
+  "ready": false,
+  "publish": false,
+  "raw_sha256": "7d79e35b7abfefeffa2cf3ab5362b23e86d077396aa2be61e8d5693a726ad393",
+  "raw_frames": 559,
+  "trade_rows": 611,
+  "raw_trade_lead_ms": [
+    568,
+    620,
+    622
+  ],
+  "raw_latest_quote_lead_ms": 411,
+  "guest_minus_host_brackets_ms": {
+    "pre_sync": [
+      -725,
+      -706
+    ],
+    "before": [
+      -725,
+      -706
+    ],
+    "after": [
+      -727,
+      -695
+    ]
+  },
+  "stock_refresh_returned_true": true,
+  "sntp_sample_reported_uncertainty_ms": 2,
+  "sntp_sample_age_at_freeze_ms": 90347,
+  "sntp_projected_minus_guest_wall_ms": [
+    725,
+    725,
+    726
+  ],
+  "original_strict": {
+    "initial_parser_accepted": false,
+    "ready": false,
+    "publish": false,
+    "reason": "initial strict admission failed",
+    "diagnostic": "MARKET_QUOTE_FUTURE"
+  },
+  "conditional_relative_hull_ms": [
+    695,
+    727
+  ],
+  "conditional_views": [
+    {
+      "hypothetical_offset_ms": 695,
+      "initial_parser_accepted": true,
+      "ready": false,
+      "publish": false,
+      "reason": "awaiting current same-session checkpoint",
+      "diagnostic": null
+    },
+    {
+      "hypothetical_offset_ms": 727,
+      "initial_parser_accepted": true,
+      "ready": false,
+      "publish": false,
+      "reason": "awaiting current same-session checkpoint",
+      "diagnostic": null
+    }
+  ],
+  "conditional_note": "Only potential feasibility IF the host-relative hull applied throughout. No true interval authority, runtime acceptance, current strategy, or publication."
+}
