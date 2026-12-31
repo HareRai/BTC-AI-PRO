@@ -37,6 +37,20 @@ jobs:
           cd ..
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python -m unittest discover -v 2>&1 | tee "$RUNNER_TEMP/nts-evidence/python-unit.txt"
           python -m unittest discover -s "$GITHUB_WORKSPACE/tools/clock-authority-lab" -v 2>&1 | tee "$RUNNER_TEMP/nts-evidence/original-python-unit.txt"
+          # Offline original-parser endpoint controls only, no market connection.
+          cd "$GITHUB_WORKSPACE"
+          pp="$RUNNER_TEMP/nts-packed"
+          mkdir -p "$pp"
+          python tools/android-runtime-lab/pack.py backend "$pp/base.json"
+          python tools/runtime-risk-proof/prepare_live.py backend "$pp/base.json" "$pp/live.json"
+          python tools/runtime-risk-proof/prepare_inputs.py backend "$pp/live.json" "$pp/risk.json"
+          python - "$pp/risk.json" "$pp/pure" <<'PYCODE'
+          import json,pathlib,sys
+          root=pathlib.Path(sys.argv[2])
+          for name,code in json.load(open(sys.argv[1])).items():
+              p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(code)
+          PYCODE
+          PYTHONPATH="$pp/pure:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab" python -m unittest market_projection_checks -v 2>&1 | tee "$RUNNER_TEMP/nts-evidence/market-projection-offline.txt"
       - name: Actual isolated Linux five-sample authenticated time series
         run: |
           set +e
@@ -115,24 +129,35 @@ jobs:
           "$adb" shell cmd connectivity airplane-mode disable
           "$adb" shell svc wifi enable
           "$adb" shell svc data enable
-          python "$GITHUB_WORKSPACE/tools/nts-authority-lab/guest_network_preflight.py" "$adb" | tee "$e/guest-network-preflight.jsonl"
-          "$adb" push "$RUNNER_TEMP/nts-android" /data/local/tmp/btc-nts-research
-          "$adb" shell chmod 700 /data/local/tmp/btc-nts-research
+          # Preserve shell-stage refusal without preventing the independently
+          # guarded disposable app-process experiment from collecting its own
+          # evidence. Overall result is still failed if either stage fails.
           set +e
-          timeout 125 "$adb" shell /data/local/tmp/btc-nts-research --series | tee "$e/android-raw.jsonl"
-          rc=$?
+          python "$GITHUB_WORKSPACE/tools/nts-authority-lab/guest_network_preflight.py" "$adb" | tee "$e/guest-network-preflight.jsonl"
+          shell_rc=$?
           set -e
-          echo "$rc" > "$e/android-exit.txt"
-          "$adb" shell rm -f /data/local/tmp/btc-nts-research
-          test "$rc" = 0
-          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/series_replay.py" "$e/android-raw.jsonl" android | tee "$e/android-conditional.json"
-          test "$(cat "$e/host-exit.txt")" = 0
+          if [ "$shell_rc" = 0 ]; then
+            "$adb" push "$RUNNER_TEMP/nts-android" /data/local/tmp/btc-nts-research
+            "$adb" shell chmod 700 /data/local/tmp/btc-nts-research
+            set +e
+            timeout 125 "$adb" shell /data/local/tmp/btc-nts-research --series | tee "$e/android-raw.jsonl"
+            shell_rc=$?
+            if [ "$shell_rc" = 0 ]; then
+              PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/series_replay.py" "$e/android-raw.jsonl" android | tee "$e/android-conditional.json"
+              shell_rc=$?
+            fi
+            set -e
+            "$adb" shell rm -f /data/local/tmp/btc-nts-research
+          fi
+          echo "$shell_rc" > "$e/android-exit.txt"
           # Avoid a second session burst. The prior shell series completed,
           # then wait at least 20s before the separate app-process experiment.
           sleep 20
           "$adb" install "$p/lab.apk"
           timeout 145 "$adb" shell am instrument -w org.btcaipro.ntslab/.NtsInstrumentation | tee "$e/app-raw.txt"
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-authority-lab/app_replay.py" "$e/app-raw.txt" | tee "$e/app-conditional.json"
+          test "$shell_rc" = 0
+          test "$(cat "$e/host-exit.txt")" = 0
       - name: Archive evidence including host/Android refusal
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

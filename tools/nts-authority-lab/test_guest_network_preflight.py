@@ -6,6 +6,8 @@ class GuestPreflight(unittest.TestCase):
     def test_default_route(self): self.assertEqual(observe(D,R),('100','wlan0','10.0.2.16'))
     def test_route_cache_annotation(self):
         self.assertEqual(observe(D,R+'\n    cache \n'),('100','wlan0','10.0.2.16'))
+        self.assertEqual(observe(D,R+'\n    cache mtu 1500 \n'),('100','wlan0','10.0.2.16'))
+        self.assertIsNone(observe(D,R+'\n    cache mtu 1500 garbage'))
         self.assertIsNone(observe(D,R+'\n    unreachable'))
         self.assertIsNone(observe(D,R.replace('wlan0','eth0')))
     def test_wrong_agent(self): self.assertIsNone(observe(D.replace('network{100}','network{101}'),R))

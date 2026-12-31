@@ -20,8 +20,8 @@ def observe(connectivity,route):
     if len(lines)!=1 or not re.search(r'(?<![A-Z_])VALIDATED(?![A-Z_])',lines[0]) or not re.search(r'(?<![A-Z_])INTERNET(?![A-Z_])',lines[0]):return None
     line=route.strip().splitlines()
     # Actual Android ip route get may append a single unindented/indented
-    # cache annotation on a second line. Only that exact annotation is allowed.
-    if not line or (len(line)>1 and (len(line)!=2 or line[1].strip()!='cache')) or 'unreachable' in line[0].lower() or 'prohibit' in line[0].lower():return None
+    # cache annotation on a second line (possibly with numeric MTU). Only that exact bounded grammar is allowed.
+    if not line or (len(line)>1 and (len(line)!=2 or not re.fullmatch(r'cache(?: mtu [0-9]{1,5})?',line[1].strip()))) or 'unreachable' in line[0].lower() or 'prohibit' in line[0].lower():return None
     r=re.search(r'^'+re.escape(TARGET)+r'\b.*\bdev\s+([\w.-]+)\b.*\bsrc\s+(\d+\.\d+\.\d+\.\d+)\b',line[0])
     if not r or r.group(1)=='lo':return None
     iface=re.search(r'InterfaceName:\s*([\w.-]+)',lines[0])
