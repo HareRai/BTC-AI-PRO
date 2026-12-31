@@ -172,7 +172,7 @@ jobs:
           mkdir -p "$testdir/classes" "$testdir/dex"
           platform="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
           toolsdir="$(dirname "$sdk")"
-          javac --release 8 -cp "$platform" -d "$testdir/classes" "$GITHUB_WORKSPACE/tools/android-runtime-lab/RollingDeviceInstrumentation.java"
+          javac --release 8 -cp "$platform" -d "$testdir/classes" "$GITHUB_WORKSPACE/tools/android-runtime-lab/RollingDeviceInstrumentation.java" "$GITHUB_WORKSPACE/tools/android-runtime-lab/StableNetworkWindow.java"
           "$toolsdir/d8" --min-api 28 --lib "$platform" --output "$testdir/dex" $(find "$testdir/classes" -name '*.class')
           cat > "$testdir/AndroidManifest.xml" <<'XML'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.rollinglab" android:versionCode="1" android:versionName="1">
@@ -345,6 +345,7 @@ jobs:
           "$ADB" shell svc data enable
           for n in $(seq 1 40); do
             "$ADB" shell dumpsys connectivity > "$RUNNER_TEMP/upgrade-evidence/online-connectivity.txt"
+            printf '%s %s\n' "$(date -u +%FT%TZ)" "$(grep -E '^Active default network:' "$RUNNER_TEMP/upgrade-evidence/online-connectivity.txt" || true)" >> "$RUNNER_TEMP/upgrade-evidence/online-connectivity-timeline.txt"
             if grep -Eq '^Active default network: [0-9]+' "$RUNNER_TEMP/upgrade-evidence/online-connectivity.txt"; then break; fi
             sleep 2
           done

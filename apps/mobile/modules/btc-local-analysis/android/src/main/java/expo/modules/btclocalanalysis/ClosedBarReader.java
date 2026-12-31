@@ -25,12 +25,21 @@ public final class ClosedBarReader {
         final long requested = stamp==null?System.currentTimeMillis():stamp.wall();
         final long started = stamp==null?SystemClock.elapsedRealtime():stamp.elapsed();
         if(stamp!=null){
-            long step=switch(period){
-                case "1m"->60000L;case "5m"->300000L;case "15m"->900000L;case "30m"->1800000L;
-                case "1h"->3600000L;case "4h"->14400000L;case "1d"->86400000L;case "1w"->604800000L;
-                default->throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
-            };
-            if(RollingRestBudget.boundary(requested,step,"1w".equals(period)?345600000L:0L)!=end)
+            // This shared reader is also built by the standalone Java 8 lab.
+            long step;
+            switch(period){
+                case "1m": step=60000L; break;
+                case "5m": step=300000L; break;
+                case "15m": step=900000L; break;
+                case "30m": step=1800000L; break;
+                case "1h": step=3600000L; break;
+                case "4h": step=14400000L; break;
+                case "1d": step=86400000L; break;
+                case "1w": step=604800000L; break;
+                default: throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
+            }
+            long offset="1w".equals(period)?345600000L:0L;
+            if(Math.floorDiv(requested-offset,step)*step+offset!=end)
                 throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.BOUNDARY);
         }
         HttpsURLConnection connection = null;

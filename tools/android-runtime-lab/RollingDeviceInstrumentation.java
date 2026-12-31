@@ -64,8 +64,9 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
             " wifi="+(c!=null&&c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))+
             " cell="+(c!=null&&c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR));
     }
-    void trace(String label,String state){
-        String line=label+" network="+networkState()+" status="+state.replace('\n','|');
+    void trace(String label,String state){traceNetwork(label,state,networkState());}
+    void traceNetwork(String label,String state,String network){
+        String line=label+" network="+network+" status="+state.replace('\n','|');
         if(line.equals(lastTrace))return;
         lastTrace=line;
         System.out.println("ROLLING_REAL_STATE wall="+System.currentTimeMillis()+" mono="+SystemClock.elapsedRealtime()+" "+line);
@@ -74,15 +75,32 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
         // Pre-test setup only. The activity has not clicked, and sends no
         // analysis REST/WS traffic here. Avoid racing immediate radio setup
         // with first admission; actual OS loss remains tested after admission.
-        long until=SystemClock.elapsedRealtime()+40000L,stable=-1L;
-        String prior="";
+        long until=SystemClock.elapsedRealtime()+40000L;
+        StableNetworkWindow stability=new StableNetworkWindow();
         while(SystemClock.elapsedRealtime()<until){
             long now=SystemClock.elapsedRealtime();
-            String state=networkState();trace("preflight","");
-            if(!state.contains("validated=true")||!state.equals(prior))stable=-1L;
-            if(state.contains("validated=true")&&stable<0)stable=now;
-            if(stable>=0&&now-stable>=10000L)return;
-            prior=state;Thread.sleep(250L);
+            String state=networkState();traceNetwork("preflight","",state);
+            if(stability.observe(now,state)){
+                AtomicReference<String> current=new AtomicReference<>();
+                java.util.concurrent.atomic.AtomicBoolean clicked=new java.util.concurrent.atomic.AtomicBoolean();
+                main(()->{
+                    String actual=networkState();current.set(actual);
+                    traceNetwork("preflight_click","",actual);
+                    // If the default changed during the UI handoff, remain
+                    // inside the same original bounded preflight. No analysis
+                    // receives any request until this exact check succeeds.
+                    long clickAt=SystemClock.elapsedRealtime();
+                    if(clickAt>=until||!actual.equals(state)||!stability.observe(clickAt,actual))return;
+                    check(true,"actual_network_state");
+                    type.getMethod("setRiskDraft",String.class).invoke(pane,PROFILE);
+                    Button b=(Button)field("dualRefresh");check(b.isEnabled(),"actual_native_dual_button_enabled");
+                    check(b.performClick(),"actual_native_dual_button_clicked");
+                    clicked.set(true);
+                });
+                if(clicked.get())return;
+                stability.observe(SystemClock.elapsedRealtime(),current.get());
+            }
+            Thread.sleep(250L);
         }
         throw new AssertionError("initial default network never stable: "+networkState());
     }
@@ -143,8 +161,6 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
     }
     void online(ConnectivityManager cm)throws Exception{
         stableNetworkBeforeClick();
-        main(()->{type.getMethod("setRiskDraft",String.class).invoke(pane,PROFILE);
-            Button b=(Button)field("dualRefresh");check(b.isEnabled(),"actual_native_dual_button_enabled");b.performClick();});
         String first=waitSnapshot(null,240000L);
         String second=waitSnapshot(first,130000L);
         check(!first.equals(second),"two_distinct_current_minute_snapshots");
@@ -177,7 +193,12 @@ public final class RollingDeviceInstrumentation extends Instrumentation {
             check(ctx.getPackageManager().getPackageInfo(PKG,0).getLongVersionCode()==17,"actual_version_17");
             ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
             connectivity=cm;
-            check((cm.getActiveNetwork()!=null)==online,"actual_network_state");
+            if(!online)check(cm.getActiveNetwork()==null,"actual_network_state");
+            else trace("online_before_launch","");
+            // Do not require online default at this instant: shell dumpsys
+            // can briefly show cellular while the app's UID has no default.
+            // The original 40s preflight and 10s validated stable window is
+            // mandatory immediately before the real click, not bypassed.
             Intent i=ctx.getPackageManager().getLaunchIntentForPackage(PKG);if(i==null)throw new AssertionError("launcher");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);a=startActivitySync(i);waitForIdleSync();
             type=Class.forName("expo.modules.btclocalanalysis.ClosedAnalysisPane",true,ctx.getClassLoader());

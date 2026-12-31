@@ -13,6 +13,13 @@ if command -v javac >/dev/null; then javac --release 17 -d "$tmp" "${sources[@]}
 else java com.sun.tools.javac.Main -d "$tmp" "${sources[@]}"; fi
 java -cp "$tmp" ClosedPairPolicyCheck
 java -cp "$tmp" expo.modules.btclocalanalysis.RollingRequestPacerCheck
+mkdir -p "$tmp/java8"
+java8=(-d "$tmp/java8" "$base/ClosedPairPolicy.java" "$base/HistoricalReadPacer.java" "$base/RollingRequestPacer.java" "$repo/tools/android-runtime-lab/StableNetworkWindow.java" "$repo/tools/android-runtime-lab/StableNetworkWindowCheck.java")
+if command -v javac >/dev/null; then javac --release 8 "${java8[@]}"
+# The slim local runtime has no ct.sym for Java 8. Still check Java 8
+# syntax/class target; the actual CI lab always uses --release 8.
+else java com.sun.tools.javac.Main -source 8 -target 8 "${java8[@]}"; fi
+java -cp "$tmp/java8" org.btcaipro.rollinglab.StableNetworkWindowCheck
 java -cp "$tmp" LiveReadGateCheck
 java -cp "$tmp" FormingVolumeStopCheck
 

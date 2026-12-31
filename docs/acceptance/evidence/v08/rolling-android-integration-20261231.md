@@ -207,3 +207,56 @@ WASM additional typed-denial test and full APK/device pipeline must pass
 in CI. No real Android sustained decision/recovery result, no original
 user signature, no user APK delivery. Prior 120-minute host safety pass
 is preserved without claiming Android or zero-interruption acceptance.
+
+
+### Sixth candidate: pre-acquisition emulator network race and Java 8 lab (2d11e9f)
+
+[Android run 52907838822](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52907838822)
+passed mobile checks, bundled WASM verification, APK build, disposable signer
+v16->v17 upgrade (same UID and first install time, dark preference, one launcher),
+and actual offline Android WebView 12 checks. Core 52907843771 and AI
+52907843689 also passed. Its online stage nevertheless failed **before market
+acquisition**, at the instrumentation assertion `actual_network_state`.
+The raw shell dump reported default cellular network 101 already validated,
+but the app-UID ConnectivityManager returned no default at instrumentation
+startup. The previous instantaneous assertion ran before activity launch and
+before the original 40s/10s validated stable-window preflight. The evidence
+does not show whether or when a new app-UID network became available, and no
+BingX REST/WS admission request or strategy snapshot was reached. The dual-clock
+request fix is therefore still unverified against a completed actual online run.
+[Device artifact 18306979496](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52907838822/artifacts/18306979496)
+independently downloaded and ZIP-tested, SHA256
+`70915ad9cfbf45c4d86afa2e7ffef929d370908b94c4448d73a5327e0a29d5e8`,
+saved as `phase8-rolling-device-failure-2d11e9f.zip` in Library.
+
+Separately [standalone lab run 52907838804](https://github.com/HareRai/BTC-AI-PRO/actions/runs/52907838804)
+failed compiling the shared ClosedBarReader at --release 8 because the previous
+new boundary guard used a Java switch expression; the explicit Java 8 file
+list also lacked the new RollingRequestPacer. Preserve the guard's exact
+periods/boundary and all pacing/validation; change its implementation to the
+Java 8-compatible switch statement plus identical floorDiv offset formula;
+include the narrow pacing dependency in the standalone compile list rather
+than pulling in the rolling controller.
+
+Test-only preflight fix: offline retains strict immediate no-default
+assertion and guest firewall checks. Online traces initial app-UID network
+without claiming readiness. The existing 40s preflight now actually runs and
+requires the same real validated default-network identity and transport for
+10 consecutive seconds of observations, resetting on loss/change/validation
+failure, backwards time, or a sample gap >1s. Immediately before the explicit
+native click recheck the actual app-UID default again on the UI thread; if it
+changed, stay within the same original preflight, with no analysis click or
+request. No online result can be accepted until the actual two distinct
+minute snapshots, actual OS network loss, revocation, original bounded
+reconnection and fresh validated snapshot all pass. No widened 95s acquisition,
+strategy, risk, rate or reconnect gate. Network preflight is instrumentation
+only, not a substitute for market admission. Preserve shell default-network
+timeline and exact app-UID observations.
+
+Local retained pure native suite and 17 new named startup-window checks plus
+consecutive-sampling cases passed. The local slim JRE compiler exercised
+Java 8 syntax/class target (-source 8 -target 8); full --release 8 Android lab
+build requires the actual CI SDK. Static mobile and bridge regressions passed
+26/26 and 22/22. No real online Android acceptance or actual-user signer yet;
+no APK for user delivery. The already validated host safety test remains
+distinct from the unfinished device test.
