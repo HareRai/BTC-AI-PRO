@@ -127,3 +127,28 @@ def two_phase_elapsed(first,second,raw_first,raw_second):
     f0,f1=first;s0,s1=second
     require(f0<=f1<=s0<=s1 and s1-f0<=PHASE_US and 0<=raw_second-raw_first<=8000,'original 8s two-phase window')
     return True
+
+def prior_worker_elapsed(mapping,context,perf,worker_wall,before,wall_before):
+    """Forward-only worker bound: the actual native dispatch coordinate is
+    known, but the later callback has not happened. Never use later callback
+    to narrow the observed interval supplied to the two original engines."""
+    require(type(mapping) is Mapping and mapping.context==context and integer(perf) and
+            epoch(worker_wall) and integer(before) and epoch(wall_before),'worker context or timestamp')
+    d=perf-mapping.anchor.web_perf
+    require(0<=d<=MAX_AGE_US and before>=mapping.anchor.after and
+            wall_before<=worker_wall and worker_wall-wall_before<=2000 and
+            abs((wall_before-mapping.anchor.wall_before)*1000-(before-mapping.anchor.before))<=10000,
+            'prior calibration expired or raw continuity')
+    lo=max(before,perf+mapping.low-pad(d)-QUANTIZATION_US)
+    hi=perf+mapping.high+pad(d)+QUANTIZATION_US
+    require(lo<=hi<=before+HANDOFF_US,'prior mapped worker handoff')
+    return lo,hi
+
+def verify_worker_callback(mapping,context,perf,worker_wall,before,after,wall_before,wall_after,prior):
+    """Reproduce the exact original prior bound + require the actual causal
+    callback to corroborate it. The narrower intersection is NEVER returned
+    for decision use. Native wall and monotonic bounds stay mandatory."""
+    require(tuple(prior)==prior_worker_elapsed(mapping,context,perf,worker_wall,before,wall_before),
+            'worker prior interval changed')
+    actual_worker_elapsed(mapping,context,perf,worker_wall,before,after,wall_before,wall_after)
+    return True

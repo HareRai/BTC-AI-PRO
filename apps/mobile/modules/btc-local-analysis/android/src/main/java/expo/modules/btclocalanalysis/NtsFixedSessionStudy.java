@@ -53,6 +53,17 @@ final class NtsFixedSessionStudy {
             return new NtsTimeLedger.Bounds(fixed.low+d,fixed.high+d);
         }
     }
+    /** Exact raw outgoing/received REST timestamp check, no new event or
+     * advance of the worker batch token. A reference escape is terminal. */
+    synchronized NtsTimeLedger.Bounds external(long expected,String activeNetwork,NtsTimeLedger.Point point,NtsTimeLedger.Point now){
+        if(revoked||expected!=session||!network.equals(activeNetwork)||!ledger.generationActive(generation,network)||
+            point==null||point.elapsed<origin.elapsed||point.wall<origin.wall||
+            Math.abs((point.wall-origin.wall)-(point.elapsed-origin.elapsed))>500L){revoke();return null;}
+        NtsTimeLedger.Bounds actual=ledger.external(point,now,network);
+        long d=point.elapsed-origin.elapsed;
+        if(actual==null||actual.low<fixed.low+d||actual.high>fixed.high+d){revoke();return null;}
+        return new NtsTimeLedger.Bounds(fixed.low+d,fixed.high+d);
+    }
     synchronized void revoke(){revoked=true;latest=null;}
     synchronized boolean currentBatch(Batch b,NtsTimeLedger.Point now,String activeNetwork){
         if(revoked||b==null||latest!=b)return false;

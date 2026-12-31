@@ -7,7 +7,7 @@ import live_core as core
 from check_dual_observation import packet,trade_only,updates,MODE
 from check_continuous_observation import BASE,MONO,SETTINGS,SESSION,initial
 from projection_study import Point,Receipt
-from dual_continuous_study import DualContinuousStudy,initial_envelope,equal_private_economics
+from dual_continuous_study import DualContinuousStudy,initial_envelope,equal_private_economics,ObservedInterval
 
 def p(offset):return Point(BASE+offset,MONO+offset)
 def refs():
@@ -38,6 +38,18 @@ def make_coherent_synthetic():
     a["frames"]=trade_only(a["frames"]);a["frames"][0]["raw"]=json.dumps(dict(id=core.TOPIC,code=0,msg="",dataType="",data=None))
     return a,b
 class DualStudyChecks(unittest.TestCase):
+    def test_mapped_worker_prior_interval(self):
+        s,rp=make()
+        d=74000
+        packet=dict(session=SESSION,startWall=BASE,startElapsed=MONO,wall=BASE+d,elapsed=MONO+d,
+                    first=s.next,active=True,admissionMode=MODE,frames=trade_only(updates(d)),updates=[])
+        v=s.step(packet,ObservedInterval(BASE+d+4,MONO+d+2,MONO+d+6),rp)
+        self.assertTrue(v.get('conditional_current'),v)
+        self.assertEqual(s.last_observed,p(d+6).__class__(BASE+d+4,MONO+d+6))
+        # Uncertain upper handoff exceeding original deadline must refuse.
+        v=s.prepare(ObservedInterval(BASE+d+1996,MONO+d+1992,MONO+d+2001),rp)
+        self.assertFalse(v.get('conditional_prepared',False))
+        self.assertFalse(s.active)
     def test_exact_both_current(self):
         s,rp=make();v=step(s,rp,74000)
         self.assertTrue(v.get('conditional_current'),v);self.assertFalse(v['ready']);self.assertFalse(v['publish'])

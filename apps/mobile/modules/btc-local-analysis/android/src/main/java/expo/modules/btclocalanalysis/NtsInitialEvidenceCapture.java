@@ -23,6 +23,8 @@ final class NtsInitialEvidenceCapture {
     private static final String[] ORDER={"1w","1w","1d","1d","4h","4h","1h","1h","30m","30m","15m","15m","5m","5m","contracts","premiumIndex","fundingRate","1m","1m"};
     private final NtsStreamingProvider provider;
     private final Gate gate;
+    private final RollingGate rollingGate;
+    private NtsFixedSessionStudy fixed;
     private final BooleanSupplier originalOwner;
     private final ClosedPairPolicy.Clock clock=new ClosedPairPolicy.Clock(){
         public long wall(){return System.currentTimeMillis();}
@@ -40,6 +42,28 @@ final class NtsInitialEvidenceCapture {
         String observe(String envelope,long deadline)throws Exception;
         void rateLimit(long now,long cooldownMs);
     }
+    /** Additional callback for separately named isolated rolling lab only.
+     * The same original socket remains owned by this method until callback
+     * completes; no second initial read, never an executable publication. */
+    interface RollingGate extends Gate {
+        boolean continueSameConnection(Handoff evidence)throws Exception;
+    }
+    static final class Handoff {
+        final PublicObservationSocket transport;
+        final LiveFrameBuffer.Snapshot initial;
+        final List<RestClockLedger.Entry> initialReads;
+        final RollingRequestPacer pacer;
+        final NtsFixedSessionStudy fixed;
+        final NtsStreamingProvider source;
+        final ClosedPairPolicy.Clock clock;
+        final BooleanSupplier active;
+        Handoff(PublicObservationSocket transport,LiveFrameBuffer.Snapshot initial,List<RestClockLedger.Entry> initialReads,
+                RollingRequestPacer pacer,NtsFixedSessionStudy fixed,NtsStreamingProvider source,
+                ClosedPairPolicy.Clock clock,BooleanSupplier active){
+            this.transport=transport;this.initial=initial;this.initialReads=java.util.Collections.unmodifiableList(new ArrayList<>(initialReads));
+            this.pacer=pacer;this.fixed=fixed;this.source=source;this.clock=clock;this.active=active;
+        }
+    }
     static final class Result {
         final boolean conditionalBothEndpoints;
         final int reads;
@@ -50,7 +74,7 @@ final class NtsInitialEvidenceCapture {
     }
     NtsInitialEvidenceCapture(NtsStreamingProvider p,Gate g,BooleanSupplier owner){
         if(p==null||g==null||owner==null)throw new IllegalArgumentException("missing owner");
-        provider=p;gate=g;originalOwner=owner;
+        provider=p;gate=g;originalOwner=owner;rollingGate=g instanceof RollingGate?(RollingGate)g:null;
     }
     private boolean owner(){return !aborted&&!Thread.currentThread().isInterrupted()&&originalOwner.getAsBoolean();}
     private boolean active(){return owner()&&clock.elapsed()<deadline&&socket!=null&&socket.currentSession()==session&&socket.readyForReads()&&provider.current()!=null;}
@@ -63,7 +87,7 @@ final class NtsInitialEvidenceCapture {
             boundary(wall,300000L,0)==boundary(b.high,300000L,0);
     }
     private boolean exact(String label,long wanted,long wall,long elapsed){
-        NtsTimeLedger.Bounds b=provider.external(wall,elapsed);
+        NtsTimeLedger.Bounds b=fixed==null?provider.external(wall,elapsed):provider.rollingExternal(fixed,session,wall,elapsed);
         if(b==null)return false;
         long t=step(label);
         if(t==0L)return Arrays.asList(PublicRiskReader.INPUTS).contains(label);
@@ -138,7 +162,7 @@ final class NtsInitialEvidenceCapture {
      * and exact local reference proof. Untrusted JS never constructs it. */
     private String envelope(LiveFrameBuffer.Snapshot s,JSONObject risks,JSONObject periods,boolean full)throws Exception{
         if(!active()||s.session!=session)return null;
-        String proof=provider.captureProof(rawPoints(s,risks,periods),session);
+        String proof=fixed==null?provider.captureProof(rawPoints(s,risks,periods),session):provider.rollingProof(fixed,rawPoints(s,risks,periods),session);
         if(proof==null)return null;
         String raw=new JSONObject().put("scope","nonpublishing-native-nts-market-v1")
             .put("phase",full?"full":"prefix").put("packet",packet(s,risks))
@@ -156,7 +180,8 @@ final class NtsInitialEvidenceCapture {
         return challenge.equals(reply.optString("sha256"))&&phase.equals(reply.optString("phase"))&&session==number(reply,"session")&&
             Boolean.FALSE.equals(reply.opt("ready"))&&Boolean.FALSE.equals(reply.opt("publish"))&&
             Boolean.FALSE.equals(reply.opt("utc_authority_established"))&&
-            Boolean.TRUE.equals(reply.opt("prefix".equals(phase)?"prefix_ok":"conditional_both_endpoints_accept"));
+            Boolean.TRUE.equals(reply.opt("prefix".equals(phase)?"prefix_ok":"conditional_both_endpoints_accept"))&&
+            (rollingGate==null||"prefix".equals(phase)||Boolean.TRUE.equals(reply.opt("conditional_initial")));
     }
     private static long latestTrade(LiveFrameBuffer.Snapshot s)throws Exception{
         long latest=0L;
@@ -175,6 +200,7 @@ final class NtsInitialEvidenceCapture {
         }
         return latest;
     }
+    private static RestClockLedger.Entry entry(String label,JSONObject value){return new RestClockLedger.Entry(label,value.opt("requested"),value.opt("received"),value.opt("requestedElapsed"),value.opt("receivedElapsed"),value.opt("end"));}
     private Result result(boolean ok,String reason,String envelope){return new Result(ok,attempts,reason,envelope);}
     Result run()throws InterruptedException{
         if(used)return result(false,"same session only",null);used=true;
@@ -185,9 +211,17 @@ final class NtsInitialEvidenceCapture {
             start=clock.elapsed();deadline=start+ClosedPairPolicy.LIVE_BUDGET_MS;
             socket=new PublicObservationSocket(true);socket.start();
             while(owner()&&provider.current()!=null&&!socket.isClosed()&&clock.elapsed()<Math.min(deadline,start+25000L)){
-                if(socket.readyForReads()){session=socket.currentSession();break;}clock.sleep(100L);
+                long opened=socket.currentSession();
+                if(rollingGate!=null&&opened!=0L&&fixed==null){
+                    session=opened;
+                    CaptureClockBracket.Point origin=socket.captureClockStart(session);
+                    if(origin==null)return result(false,"native initial opening coordinate missing",null);
+                    fixed=provider.openFixedStudy(session,origin.wall,origin.mono,20L);
+                    if(fixed==null)return result(false,"predeclared fixed reference origin unavailable",null);
+                }
+                if(socket.readyForReads()){session=opened;break;}clock.sleep(100L);
             }
-            if(!active()||session<=0L)return result(false,"original trade channel/heartbeat not ready",null);
+            if(!active()||session<=0L||rollingGate!=null&&fixed==null)return result(false,"original trade channel/heartbeat or fixed reference not ready",null);
             LiveFrameBuffer.Snapshot p=socket.snapshot(session);
             if(p==null)return result(false,"original prefix snapshot unavailable",null);
             JSONObject risks=new JSONObject(),periods=new JSONObject();
@@ -196,6 +230,7 @@ final class NtsInitialEvidenceCapture {
             // Use exact existing raw sampler + actual native readers and pacer.
             ClosedPairPolicy sampler=new ClosedPairPolicy(clock,deadline);
             RollingRequestPacer pace=new RollingRequestPacer(clock);
+            ArrayList<RestClockLedger.Entry> initialReads=new ArrayList<>();
             ClosedPairPolicy.Reader<JSONObject> reader=(label,end)->read(pace,label,end);
             long minuteEnd=0L;
             for(int i=0;i<PERIODS.length;i++){
@@ -203,11 +238,11 @@ final class NtsInitialEvidenceCapture {
                 if("1m".equals(name))for(String risk:PublicRiskReader.INPUTS){
                     ClosedPairPolicy.Result<JSONObject> r=sampler.readOne(risk,reader,this::active);
                     if(r.reason!=null||r.pages.size()!=1)return result(false,aborted?refusal:"risk read refused",lastEnvelope);
-                    risks.put(risk,r.pages.get(0));
+                    risks.put(risk,r.pages.get(0));initialReads.add(entry(risk,r.pages.get(0)));
                 }
                 ClosedPairPolicy.Result<JSONObject> r=sampler.read(name,STEPS[i],"1w".equals(name)?345600000L:0L,reader,this::active);
                 if(r.reason!=null||r.pages.size()!=2)return result(false,aborted?refusal:"closed pair refused",lastEnvelope);
-                JSONArray pair=new JSONArray();for(JSONObject row:r.pages)pair.put(row);periods.put(name,pair);
+                JSONArray pair=new JSONArray();for(JSONObject row:r.pages){pair.put(row);initialReads.add(entry(name,row));}periods.put(name,pair);
                 if("1m".equals(name))minuteEnd=number(r.pages.get(0),"end");
             }
             if(attempts!=19||sampler.attempts()!=19||!active())return result(false,"no exact original 19-read capture",lastEnvelope);
@@ -217,13 +252,23 @@ final class NtsInitialEvidenceCapture {
             while(active()&&clock.elapsed()<until){
                 LiveFrameBuffer.Snapshot s=socket.snapshot(session);
                 if(s==null)break;
-                NtsTimeLedger.Bounds b=provider.external(s.wall,s.elapsed);
+                NtsTimeLedger.Bounds b=fixed==null?provider.external(s.wall,s.elapsed):provider.rollingExternal(fixed,session,s.wall,s.elapsed);
                 if(b==null)return result(false,"no certified capture point",lastEnvelope);
                 if(exact("1m",minuteEnd,s.wall,s.elapsed)&&minuteEnd<=b.low&&b.high-minuteEnd<59900L&&
                     LiveFrameBuffer.freshWaitSlice(s.wall,s.elapsed,until,minuteEnd)>0L&&b.eventFresh(latestTrade(s),10000L)){
                     lastEnvelope=envelope(s,risks,periods,true);
                     boolean pass=observe(lastEnvelope,"full",Math.min(deadline,s.elapsed+15000L));
-                    return result(pass,pass?"conditional original parser dual endpoints (no strategy)":"original independent endpoint capture refused",lastEnvelope);
+                    if(!pass||rollingGate==null)return result(pass,pass?"conditional original parser dual endpoints (no strategy)":"original independent endpoint capture refused",lastEnvelope);
+                    // The exact original native initial handoff and frame
+                    // identity check; neither old packet nor a reconstructed
+                    // transcript can activate rolling on a new socket.
+                    if(clock.elapsed()>=deadline||!active()||!socket.continueAfterVerifiedInitial(s,deadline))
+                        return result(false,"original same-connection handoff refused",lastEnvelope);
+                    final long currentSession=s.session;
+                    BooleanSupplier rollingActive=()->owner()&&socket.currentSession()==currentSession&&
+                        socket.readyForReads()&&provider.current()!=null;
+                    boolean continuous=rollingGate.continueSameConnection(new Handoff(socket,s,initialReads,pace,fixed,provider,clock,rollingActive));
+                    return result(continuous,continuous?"same-connection dual rolling research completed; no publication":"same-connection rolling research refused",lastEnvelope);
                 }
                 clock.sleep(100L);
             }

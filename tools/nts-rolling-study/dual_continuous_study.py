@@ -124,6 +124,25 @@ def equal_private_economics(a,b,stamp_pairs,observed_pair):
     except (KeyError,TypeError,ValueError,AttributeError):return False
     return aa==bb
 
+@dataclass(frozen=True)
+class ObservedInterval:
+    """Two conservative coordinate hypotheses from one actual worker raw
+    wall observation and prior native-relative mapping, NOT two native
+    timestamp readings. A later genuine native callback must independently
+    enclose at least one plausible instant before a result can be counted."""
+    wall:int
+    low_elapsed:int
+    high_elapsed:int
+    def points(self):
+        require(epoch(self.wall) and mono(self.low_elapsed) and mono(self.high_elapsed) and
+                self.low_elapsed<=self.high_elapsed,'worker elapsed interval')
+        return [Point(self.wall,self.low_elapsed),Point(self.wall,self.high_elapsed)]
+
+def observation_points(p):
+    if type(p) is Point:return [p]
+    require(type(p) is ObservedInterval,'mapped worker observation')
+    return p.points()
+
 class DualContinuousStudy:
     def __init__(self,env):
         self.env=env;self.workers=[ContinuousObservation(dual=True),ContinuousObservation(dual=True)]
@@ -147,13 +166,17 @@ class DualContinuousStudy:
             return self.receipt('conditional initial two original states, not current',conditional_initial=True)
         except (ValueError,TypeError,KeyError,IndexError,AttributeError,ArithmeticError,UnicodeError):return self.close('raw or dual initial refused')
     def _observed(self,p,refs):
-        require(self.active and type(p) is Point and p.wall>=self.cutoff.wall and p.elapsed>=self.cutoff.elapsed and
-                p.wall-self.cutoff.wall<=HANDOFF and p.elapsed-self.cutoff.elapsed<=HANDOFF and
-                abs((p.wall-self.cutoff.wall)-(p.elapsed-self.cutoff.elapsed))<=10,'original actual handoff')
+        pts=observation_points(p)
+        lo,hi=pts[0],pts[-1]
+        require(self.active and all(q.wall>=self.cutoff.wall and q.elapsed>=self.cutoff.elapsed and
+                q.wall-self.cutoff.wall<=HANDOFF and q.elapsed-self.cutoff.elapsed<=HANDOFF and
+                abs((q.wall-self.cutoff.wall)-(q.elapsed-self.cutoff.elapsed))<=10 for q in pts),'original actual handoff')
         if self.last_observed is not None:
-            require(p.wall>=self.last_observed.wall and p.elapsed>=self.last_observed.elapsed,'observed raw order')
-        self.env.verify(self.env.session,[self.cutoff,p],refs);self.last_observed=p
-        return self.env.at(p)
+            require(lo.wall>=self.last_observed.wall and lo.elapsed>=self.last_observed.elapsed,'observed raw order')
+        # No callback narrowing or new late source sample may reduce the
+        # interval used for an earlier original decision.
+        self.env.verify(self.env.session,[self.cutoff,*pts],refs);self.last_observed=hi
+        return self.env.at(lo)[0],self.env.at(hi)[1]
     def step(self,packet,observed,refs):
         self.current=False
         try:
@@ -161,7 +184,7 @@ class DualContinuousStudy:
                     (packet['startWall'],packet['startElapsed'])==(self.env.origin.wall,self.env.origin.elapsed) and packet['first']==self.next,'raw session or sequence')
             s=Point(packet['wall'],packet['elapsed']);prev=self.cutoff
             require(prev.wall<=s.wall<=prev.wall+HEARTBEAT and prev.elapsed<s.elapsed<=prev.elapsed+HEARTBEAT,'raw checkpoint age')
-            points=[prev,s,observed];last=prev;size=0
+            points=[prev,s,*observation_points(observed)];last=prev;size=0
             require(type(packet['frames']) is list and len(packet['frames'])<=MAX_FRAMES,'raw frame cap')
             for f in packet['frames']:
                 require(set(f)=={'wall','elapsed','raw'} and type(f['raw']) is str,'raw frame shape')

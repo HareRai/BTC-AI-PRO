@@ -208,6 +208,12 @@ final class NtsStreamingProvider implements AutoCloseable {
     /** Check only subsequent rolling reference receipts before original
      * native two-second worker acknowledgement. Not initial 15s handoff or
      * strategy authority; actual worker serial and socket remain required. */
+    synchronized NtsTimeLedger.Bounds rollingExternal(NtsFixedSessionStudy fixed,long marketSession,long wall,long elapsed){
+        if(plannedSamples!=365||!stillActive()||fixed==null)return null;
+        NtsTimeLedger.Bounds bounds=fixed.external(marketSession,network,new NtsTimeLedger.Point(wall,elapsed),now());
+        if(bounds==null)fail("rolling exact external reference refused");
+        return bounds;
+    }
     synchronized boolean rollingProofCurrent(NtsFixedSessionStudy fixed,long marketSession){
         if(!stillActive()||fixed==null||lastRollingProofBatch==null||lastRollingProofBatch.session!=marketSession)return false;
         if(!fixed.currentBatch(lastRollingProofBatch,now(),network))return fail("rolling reference handoff revoked");
