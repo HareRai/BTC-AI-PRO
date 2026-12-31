@@ -1,0 +1,137 @@
+package expo.modules.btclocalanalysis;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Conservative local reference ledger. No system clock change, market
+ * parser, strategy decision or publication. Receipts must originate in the
+ * authenticated native acquisition adapter; never accept them from JS/market.
+ * A group corroborates each activation/renewal, but only the newest sample's
+ * own wider interval is projected (no stale narrowing). Fail closed on any
+ * invalid evidence or lifecycle revocation. All times are milliseconds in the
+ * Android elapsedRealtime/UTC-wall domains, not modified wall timestamps. */
+final class NtsTimeLedger {
+    static final long MAX_AGE=45000L, MAX_WIDTH=300L, MIN_GAP=16000L,
+        MAX_CAPTURE=95000L, RAW_CONTINUITY=10L, OS_AGREEMENT=250L;
+    private static final long MIN_EPOCH=1500000000000L,MAX_EPOCH=9999999999999L;
+    private static boolean epoch(long t){return t>=MIN_EPOCH&&t<=MAX_EPOCH;}
+    private static boolean elapsed(long t){return t>=0L&&t<Long.MAX_VALUE-200000L;}
+    private static long drift(long d){return (d*100L+999999L)/1000000L;}
+    static final class Point {
+        final long wall,elapsed;
+        Point(long wall,long elapsed){this.wall=wall;this.elapsed=elapsed;}
+        @Override public boolean equals(Object other){return other instanceof Point&&((Point)other).wall==wall&&((Point)other).elapsed==elapsed;}
+        @Override public int hashCode(){return 31*Long.hashCode(wall)+Long.hashCode(elapsed);}
+    }
+    static final class Bounds {
+        final long low,high;
+        Bounds(long low,long high){this.low=low;this.high=high;}
+        boolean valid(){return epoch(low)&&epoch(high)&&low<=high&&high-low<=MAX_WIDTH;}
+        boolean eventFresh(long event,long maxAge){return valid()&&epoch(event)&&maxAge>=0L&&event<=low&&high-event<=maxAge;}
+        boolean sameBoundary(long step,long offset){return step>0L&&offset>=0L&&offset<=step&&Math.floorDiv(low-offset,step)==Math.floorDiv(high-offset,step);}
+    }
+    /** Internal detached authenticated receipt produced by the local adapter.
+     * Source authentication is checked in native code; this class verifies
+     * receipt lineage, uncertainty, clock continuity and corroboration only. */
+    static final class Sample {
+        final String generation,uid,network;
+        final Point point;
+        final Bounds bounds;
+        final long osTime,osElapsed,osWall;
+        Sample(String generation,String uid,String network,long wall,long elapsed,long low,long high,
+               long osTime,long osElapsed,long osWall){
+            this.generation=generation;this.uid=uid;this.network=network;this.point=new Point(wall,elapsed);
+            this.bounds=new Bounds(low,high);this.osTime=osTime;this.osElapsed=osElapsed;this.osWall=osWall;
+        }
+        Bounds at(Point p){
+            if(p==null||!epoch(p.wall)||!elapsed(p.elapsed))return null;
+            long d=p.elapsed-point.elapsed;
+            if(d<0L||d>MAX_AGE||Math.abs((p.wall-point.wall)-d)>RAW_CONTINUITY)return null;
+            long pad=drift(d);Bounds b=new Bounds(bounds.low+d-pad,bounds.high+d+pad);
+            return b.valid()?b:null;
+        }
+    }
+    static final class Hull {
+        final Point origin;
+        final Bounds bounds;
+        private final Set<Point> points;
+        Hull(Point origin,Bounds bounds,List<Point> points){this.origin=origin;this.bounds=bounds;this.points=new HashSet<>(points);}
+        Bounds at(Point p){
+            if(!points.contains(p))return null;
+            long d=p.elapsed-origin.elapsed;return new Bounds(bounds.low+d,bounds.high+d);
+        }
+    }
+    private String generation,network;
+    private boolean revoked=true;
+    private String failure="no reference";
+    private final Set<String> receipts=new HashSet<>();
+    private final ArrayList<Sample> all=new ArrayList<>(),certified=new ArrayList<>();
+    private Sample latest;
+    private Point lastObserved;
+    synchronized void begin(String generation,String network){
+        revoke("new reference generation");
+        if(generation==null||generation.isEmpty()||generation.length()>64||network==null||network.isEmpty()||network.length()>128)return;
+        this.generation=generation;this.network=network;this.revoked=false;failure="warming reference";
+    }
+    synchronized void revoke(String reason){revoked=true;failure=reason;receipts.clear();all.clear();certified.clear();latest=null;lastObserved=null;generation=null;network=null;}
+    synchronized String reason(){return failure;}
+    private boolean deny(String reason){revoke(reason);return false;}
+    private static boolean hash(String s){if(s==null||s.length()!=64)return false;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;}return true;}
+    synchronized boolean accept(Sample s,Point observed,String activeNetwork){
+        if(revoked)return false;
+        if(s==null||observed==null||!this.network.equals(activeNetwork)||!generation.equals(s.generation)||!network.equals(s.network)||!hash(s.uid)||!receipts.add(s.uid))return deny("reference identity or duplicate");
+        if(receipts.size()>1024)return deny("reference session evidence cap");
+        long w=s.point.wall,m=s.point.elapsed;
+        if(!epoch(w)||!elapsed(m)||!epoch(observed.wall)||!elapsed(observed.elapsed)||observed.elapsed<m||observed.elapsed-m>2000L||Math.abs((observed.wall-w)-(observed.elapsed-m))>RAW_CONTINUITY||!s.bounds.valid()||s.bounds.low<w-5000L||s.bounds.high>w+5000L)return deny("reference interval or clock range");
+        if(!epoch(s.osWall)||!epoch(s.osTime)||!elapsed(s.osElapsed)||Math.abs(s.osElapsed-m)>2000L||Math.abs((s.osWall-w)-(s.osElapsed-m))>RAW_CONTINUITY)return deny("independent OS time unavailable");
+        // Auxiliary OS time can only reject; it never narrows any interval.
+        long osDelta=s.osElapsed-m,pad=drift(Math.abs(osDelta));
+        if(s.osTime<s.bounds.low+osDelta-pad-OS_AGREEMENT||s.osTime>s.bounds.high+osDelta+pad+OS_AGREEMENT)return deny("independent OS time disagreement");
+        if(latest!=null){
+            long d=m-latest.point.elapsed;
+            if(d<MIN_GAP||d>MAX_AGE||w<latest.point.wall||Math.abs((w-latest.point.wall)-d)>RAW_CONTINUITY)return deny("reference cadence or clock discontinuity");
+            Bounds old=latest.at(s.point);
+            if(old==null||Math.max(old.low,s.bounds.low)>Math.min(old.high,s.bounds.high))return deny("reference renewal contradiction");
+            if(Math.abs((s.osTime-latest.osTime)-(s.osElapsed-latest.osElapsed))>20L)return deny("independent OS clock changed");
+        }
+        if(lastObserved!=null&&(observed.elapsed<lastObserved.elapsed||observed.wall<lastObserved.wall||Math.abs((observed.wall-lastObserved.wall)-(observed.elapsed-lastObserved.elapsed))>RAW_CONTINUITY))return deny("reference delivery clock discontinuity");
+        lastObserved=observed;latest=s;all.add(s);
+        long lo=s.bounds.low,hi=s.bounds.high;int fresh=0;
+        for(Sample q:all){if(m-q.point.elapsed>MAX_AGE)continue;Bounds b=q.at(s.point);if(b==null)return deny("fresh reference projection failed");lo=Math.max(lo,b.low);hi=Math.min(hi,b.high);fresh++;}
+        if(lo>hi)return deny("contemporary reference conflict");
+        if(fresh>=3){certified.add(s);failure="conditional reference available";}
+        else if(!certified.isEmpty())return deny("renewal lost corroboration");
+        // A 95s raw capture plus 45s prior evidence fits the retention span.
+        all.removeIf(q->m-q.point.elapsed>180000L);certified.removeIf(q->m-q.point.elapsed>180000L);
+        return true;
+    }
+    private Bounds prior(Point p){
+        if(p==null||!epoch(p.wall)||!elapsed(p.elapsed))return null;
+        for(int i=certified.size()-1;i>=0;i--){Sample s=certified.get(i);if(s.point.elapsed<=p.elapsed)return s.at(p);}
+        return null;
+    }
+    synchronized Bounds current(Point p,String network){
+        if(revoked)return null;
+        if(!this.network.equals(network)||p==null||!epoch(p.wall)||!elapsed(p.elapsed)||lastObserved!=null&&(p.elapsed<lastObserved.elapsed||p.wall<lastObserved.wall||Math.abs((p.wall-lastObserved.wall)-(p.elapsed-lastObserved.elapsed))>RAW_CONTINUITY)){deny("network or raw clock changed");return null;}
+        lastObserved=p;if(certified.isEmpty())return null;
+        if(latest==null||p.elapsed<latest.point.elapsed){deny("raw clock changed");return null;}
+        Bounds b=prior(p);if(b==null){deny("reference expired or discontinuous");return null;}return b;
+    }
+    /** Broad union enclosing each raw point's own prior reference. No later
+     * receipt can retroactively narrow a prior event. No strategy is produced. */
+    synchronized Hull capture(List<Point> points,Point now,String network){
+        if(current(now,network)==null||points==null||points.isEmpty()||points.size()>8192)return null;
+        Point start=points.get(0),last=null;long lo=Long.MAX_VALUE,hi=Long.MIN_VALUE;
+        for(Point p:points){
+            if(p==null||start==null||!epoch(start.wall)||!elapsed(start.elapsed)||!epoch(p.wall)||!elapsed(p.elapsed)||p.elapsed<start.elapsed||p.elapsed-start.elapsed>=MAX_CAPTURE||p.elapsed>now.elapsed||
+               Math.abs((p.wall-start.wall)-(p.elapsed-start.elapsed))>RAW_CONTINUITY||
+               last!=null&&(p.elapsed<last.elapsed||p.wall<last.wall)){deny("raw capture discontinuity");return null;}
+            Bounds b=prior(p);if(b==null){deny("missing prior capture anchor");return null;}
+            long d=p.elapsed-start.elapsed;lo=Math.min(lo,b.low-d);hi=Math.max(hi,b.high-d);last=p;
+        }
+        Bounds b=new Bounds(lo,hi);if(!b.valid()){deny("capture hull too wide");return null;}
+        return new Hull(start,b,points);
+    }
+}

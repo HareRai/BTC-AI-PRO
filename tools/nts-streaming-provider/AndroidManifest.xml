@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.ntsstreamlab" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <application android:label="NONPUBLISHING native clock streaming lab" android:usesCleartextTraffic="false" android:extractNativeLibs="true" android:hasCode="true"/>
+    <instrumentation android:name="expo.modules.btclocalanalysis.StreamingClockInstrumentation" android:targetPackage="org.btcaipro.ntsstreamlab"/>
+</manifest>

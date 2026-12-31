@@ -9,10 +9,11 @@ from receipt_replay import replay
 from renewal_study import study, Snapshot
 
 
-def replay_series(raw,platform,expected_count=5):
+def replay_series(raw,platform,expected_count=5,*,declared_count=None):
     rows=[json.loads(x) for x in raw.splitlines() if x.strip()]
     require(expected_count in (5,9) and len(rows)==2+expected_count*2,'complete fixed acquisition stream required')
-    head,tls=rows[:2];g=head.get('generation');require(head.get('kind')=='start' and head.get('os')==platform and head.get('count')==expected_count and head.get('host')=='time.cloudflare.com' and type(g) is str and len(g)==32 and head.get('ready') is False and head.get('publish') is False,'series start')
+    require(declared_count is None or (platform,expected_count,declared_count)==('android',5,9),'unsupported explicitly canceled stream')
+    head,tls=rows[:2];g=head.get('generation');require(head.get('kind')=='start' and head.get('os')==platform and head.get('count')==(expected_count if declared_count is None else declared_count) and head.get('host')=='time.cloudflare.com' and type(g) is str and len(g)==32 and head.get('ready') is False and head.get('publish') is False,'series start')
     require(tls.get('kind')=='tls' and tls.get('server')=='time.cloudflare.com:4460' and tls.get('verified') is True and tls.get('alpn')=='ntske/1' and tls.get('dial_target')==('162.159.200.1:4460' if platform=='android' else 'time.cloudflare.com:4460'),'TLS evidence')
     require(type(tls.get('cert_sha256')) is str and len(tls['cert_sha256'])==64,'TLS certificate digest')
     snapshots=[];previous=None;dest=None

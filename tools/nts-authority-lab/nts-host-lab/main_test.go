@@ -94,3 +94,10 @@ func TestProbeInvalidModeFailsWithoutExiting(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestControlledCancellationBeforeNetwork(t *testing.T) {
+	var out bytes.Buffer
+	if err := runControlledProbe(5, &out, func() bool { return false }); err == nil || out.Len() != 0 {
+		t.Fatal(err, out.String())
+	}
+}
