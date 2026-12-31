@@ -1,6 +1,6 @@
 """Synthetic clock-coordinate controls only, cannot prove platform timing."""
 import unittest
-from web_monotonic_mapping_study import Sample,calibrate,actual_worker_elapsed,observed_utc,two_phase_elapsed
+from web_monotonic_mapping_study import Sample,calibrate,calibrate_many,actual_worker_elapsed,observed_utc,two_phase_elapsed
 W=1798750800000
 # Synthetic web context relative time is 10 seconds behind native elapsed.
 def sample(d,context='SYNTHETIC_ONLY',wall_offset=0,bracket=4000):
@@ -20,6 +20,16 @@ class WebMappingChecks(unittest.TestCase):
         with self.assertRaises(ValueError):calibrate([sample(0),sample(100000,wall_offset=100),sample(200000)],self.c)
         with self.assertRaises(ValueError):actual_worker_elapsed(self.m,self.c,500000,W+302,10300000,10304000,W+300,W+304)
         with self.assertRaises(ValueError):actual_worker_elapsed(self.m,self.c,302000,W+400,10300000,10304000,W+300,W+304)
+    def test_predeclared_wide_reject_only(self):
+        # Synthetic fixed schedule, not real timing. Wide brackets contain
+        # the same true mapping but grant no precision.
+        samples=[sample(i*400000,bracket=4000 if i in (1,7,12) else 260000) for i in range(16)]
+        m=calibrate_many(samples,self.c)
+        self.assertEqual(m.anchor,samples[12])
+        self.assertLessEqual(m.high-m.low,22000)
+        with self.assertRaises(ValueError):calibrate_many([sample(i*400000,bracket=260000) for i in range(16)],self.c)
+        bad=list(samples);bad[10]=sample(10*400000,wall_offset=100,bracket=260000)
+        with self.assertRaises(ValueError):calibrate_many(bad,self.c)
     def test_original_deadlines(self):
         with self.assertRaises(ValueError):observed_utc(W-40,W+40,10000000,10290000,W+290,W+2000,(12290000,12290001))
         self.assertTrue(two_phase_elapsed((1000000,1000100),(8990000,9000000),W,W+7999))

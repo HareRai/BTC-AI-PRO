@@ -71,10 +71,10 @@ public final class ClockMapInstrumentation extends Instrumentation {
             if(!warmed)throw new IllegalStateException("real WebView/worker unavailable");
             for(String phase:new String[]{"calibrate","observe"}){
                 for(String kind:new String[]{"page","worker"}){
-                    for(int n=0;n<3;n++){probe(kind,("observe".equals(phase)?100:0)+("worker".equals(kind)?10:0)+n,phase);Thread.sleep(75);}
+                    for(int n=0;n<("calibrate".equals(phase)?16:3);n++){probe(kind,("observe".equals(phase)?100:0)+("worker".equals(kind)?40:0)+n,phase);Thread.sleep(75);}
                 }
             }
-            result.putString("stream","\nCLOCK_MAP_COMPLETE samples=12 no_market=true ready=false publish=false\n");
+            result.putString("stream","\nCLOCK_MAP_COMPLETE samples=38 no_market=true ready=false publish=false\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
             result.putString("stream","\nCLOCK_MAP_REFUSED "+e.getClass().getSimpleName()+":"+e.getMessage()+" ready=false publish=false\n");

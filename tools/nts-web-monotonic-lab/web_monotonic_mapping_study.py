@@ -30,12 +30,13 @@ class Sample:
     wall_after:int
     web_perf:int
     web_wall:int
-    def bounds(self):
-        bounded_native(self.before,self.after,self.wall_before,self.wall_after,MAX_CALIBRATION_US)
+    def full_bounds(self,limit):
+        bounded_native(self.before,self.after,self.wall_before,self.wall_after,limit)
         require(type(self.context) is str and bool(self.context) and integer(self.web_perf) and self.web_perf>=0 and
                 epoch(self.web_wall) and self.wall_before<=self.web_wall<=self.wall_after,'web timing/context')
         # Outward bound on native elapsed - measured web performance.
         return self.before-self.web_perf-QUANTIZATION_US,self.after-self.web_perf+QUANTIZATION_US
+    def bounds(self):return self.full_bounds(MAX_CALIBRATION_US)
 
 @dataclass(frozen=True)
 class Mapping:
@@ -67,6 +68,37 @@ def calibrate(samples,context):
     # Earlier measurements corroborate; use latest OWN wider interval,
     # no false precision from stale narrowing.
     return Mapping(context,last,*bounds[-1])
+
+def calibrate_many(samples,context):
+    """Exactly sixteen predetermined local probes. ALL raw brackets and
+    context/clock order checked. Wide callbacks do not confer precision, but
+    participate as reject-only consistency bounds. At least three <=20ms
+    short callbacks required. No retry or selection based on market data.
+    Use latest short's OWN wider interval, NOT a fitted intersection.
+    """
+    require(type(samples) is list and len(samples)==16 and bool(context),'predeclared sixteen calibration attempts')
+    records=[];short=[];previous=None
+    for s in samples:
+        require(type(s) is Sample and s.context==context,'worker context changed')
+        # Existing 1s JS callback waiting bound. A wide sample is never an
+        # authority or used to tighten the <=20ms precision bound.
+        lo,hi=s.full_bounds(1_000_000)
+        if previous:
+            require(s.before>previous.after and s.web_perf>previous.web_perf and s.web_wall>=previous.web_wall,'calibration order')
+            dt=s.before-previous.before
+            require(abs((s.wall_before-previous.wall_before)*1000-dt)<=10000,'raw calibration continuity')
+        records.append((s,lo,hi))
+        if s.after-s.before<=MAX_CALIBRATION_US:short.append((s,lo,hi))
+        previous=s
+    require(len(short)>=3,'insufficient short actual callbacks')
+    final=samples[-1];intervals=[]
+    for s,a,b in records:
+        d=final.web_perf-s.web_perf
+        require(0<=d<=MAX_AGE_US,'calibration set expired')
+        intervals.append((a-pad(d),b+pad(d)))
+    require(max(l for l,h in intervals)<=min(h for l,h in intervals),'all callback brackets contradict')
+    latest,lo,hi=short[-1]
+    return Mapping(context,latest,lo,hi)
 
 def actual_worker_elapsed(mapping,context,perf,worker_wall,before,after,wall_before,wall_after):
     require(type(mapping) is Mapping and mapping.context==context and integer(perf) and epoch(worker_wall),'worker context or timestamp')
