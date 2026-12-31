@@ -24,15 +24,26 @@ public final class StreamingClockInstrumentation extends Instrumentation {
             while(SystemClock.elapsedRealtime()<end){
                 android.net.Network n=cm.getActiveNetwork();android.net.NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
                 String curr=n!=null&&cap!=null&&cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)&&cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)?n.toString():"";
-                long now=SystemClock.elapsedRealtime();if(!curr.equals(prior)){prior=curr;since=now;}else if(!curr.isEmpty()&&now-since>=10000){stable=true;break;}Thread.sleep(250);
+                long now=SystemClock.elapsedRealtime();if(!curr.equals(prior)){prior=curr;since=now;}else if(!curr.isEmpty()&&now-since>=10000){
+                    // Stock cached network time is only a rejection comparator.
+                    // Do not initiate a new request, adjust time, or start NTS
+                    // until this independently required comparator is available.
+                    try{
+                        long nt=SystemClock.currentNetworkTimeClock().millis();
+                        if(nt>=1500000000000L&&nt<=9999999999999L){
+                            emit("NTS_STREAM_PREFLIGHT",new JSONObject().put("network",curr).put("elapsed",now).put("osTime",nt).toString());
+                            stable=true;break;
+                        }
+                    }catch(RuntimeException notReady){/* wait only inside existing preflight bound */}
+                }Thread.sleep(250);
             }
-            check(stable,"validated network never stable");p=new NtsStreamingProvider(c);check(p.start(),p.reason());
+            check(stable,"validated network or cached OS comparator not ready");p=new NtsStreamingProvider(c);check(p.start(),p.reason());
             ArrayList<NtsTimeLedger.Point> points=new ArrayList<>();long deadline=SystemClock.elapsedRealtime()+110000;
             boolean certified=false;long last=0;
             while(SystemClock.elapsedRealtime()<deadline){
                 NtsTimeLedger.Bounds b=p.current();int accepted=count(p,"authenticated_sample");
                 if(accepted<3)check(b==null,"authority before three samples");
-                if(b!=null){certified=true;long e=SystemClock.elapsedRealtime();if(e-last>=1000){NtsTimeLedger.Point q=new NtsTimeLedger.Point(System.currentTimeMillis(),e);points.add(q);last=e;}}
+                if(b!=null){if(!certified){certified=true;Thread.sleep(2L);}long e=SystemClock.elapsedRealtime();if(e-last>=1000){NtsTimeLedger.Point q=new NtsTimeLedger.Point(System.currentTimeMillis(),e);points.add(q);last=e;}}
                 if(accepted>=5){check(certified&&b!=null,"no fresh certified interval");break;}
                 check(!p.finished(),p.reason());Thread.sleep(100);
             }
@@ -46,7 +57,7 @@ public final class StreamingClockInstrumentation extends Instrumentation {
             for(String r:p.rawEvidence())emit("NTS_STREAM_RAW",r);
             for(String r:p.corroborationEvidence())emit("NTS_STREAM_OS",r);
             result.putString("stream","\nNTS_STREAM_CANCELED attempts=5 samples=5 ready=false publish=false\n");finish(Activity.RESULT_OK,result);
-        }catch(Throwable e){if(p!=null){p.close();for(String r:p.rawEvidence())emit("NTS_STREAM_RAW",r);for(String r:p.corroborationEvidence())emit("NTS_STREAM_OS",r);}result.putString("stream","\nNTS_STREAM_REFUSED "+e.getClass().getSimpleName()+": "+e.getMessage()+" ready=false publish=false\n");finish(Activity.RESULT_CANCELED,result);}
+        }catch(Throwable e){if(p!=null){String denied=p.denialEvidence();if(!denied.isEmpty())emit("NTS_STREAM_DENIAL",denied);p.close();for(String r:p.rawEvidence())emit("NTS_STREAM_RAW",r);for(String r:p.corroborationEvidence())emit("NTS_STREAM_OS",r);}result.putString("stream","\nNTS_STREAM_REFUSED "+e.getClass().getSimpleName()+": "+e.getMessage()+" ready=false publish=false\n");finish(Activity.RESULT_CANCELED,result);}
         finally{if(p!=null)p.close();}
     }
 }

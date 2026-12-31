@@ -65,6 +65,7 @@ jobs:
           javac --release 11 -d "$p/pure" "$module/NtsTimeLedger.java" "$module/NtsReceiptMath.java" "$pure/NtsTimeLedgerCheck.java" "$pure/NtsReceiptMathCheck.java"
           java -cp "$p/pure" expo.modules.btclocalanalysis.NtsTimeLedgerCheck | tee "$e/java-ledger-controls.txt"
           java -cp "$p/pure" expo.modules.btclocalanalysis.NtsReceiptMathCheck | tee "$e/java-receipt-controls.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$pure:$lab" python -m unittest test_native_capture_replay -v 2>&1 | tee "$e/native-proof-offline-controls.txt"
           javac --release 8 -cp "$platform" -d "$p/classes" "$module/NtsTimeLedger.java" "$module/NtsReceiptMath.java" "$module/NtsStreamingProvider.java" "$lab/StreamingClockInstrumentation.java"
           "$sdk/d8" --min-api 33 --lib "$platform" --output "$p/dex" $(find "$p/classes" -name '*.class')
           "$sdk/aapt" package -f -M "$lab/AndroidManifest.xml" -I "$platform" -F "$p/raw.apk"

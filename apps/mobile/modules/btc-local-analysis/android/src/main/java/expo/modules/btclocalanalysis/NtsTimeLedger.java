@@ -67,7 +67,12 @@ final class NtsTimeLedger {
     private boolean revoked=true;
     private String failure="no reference";
     private final Set<String> receipts=new HashSet<>();
-    private final ArrayList<Sample> all=new ArrayList<>(),certified=new ArrayList<>();
+    private final ArrayList<Sample> all=new ArrayList<>();
+    private static final class Activation {
+        final Sample sample;final Point delivered;
+        Activation(Sample sample,Point delivered){this.sample=sample;this.delivered=delivered;}
+    }
+    private final ArrayList<Activation> certified=new ArrayList<>();
     private Sample latest;
     private Point lastObserved;
     synchronized void begin(String generation,String network){
@@ -101,15 +106,15 @@ final class NtsTimeLedger {
         long lo=s.bounds.low,hi=s.bounds.high;int fresh=0;
         for(Sample q:all){if(m-q.point.elapsed>MAX_AGE)continue;Bounds b=q.at(s.point);if(b==null)return deny("fresh reference projection failed");lo=Math.max(lo,b.low);hi=Math.min(hi,b.high);fresh++;}
         if(lo>hi)return deny("contemporary reference conflict");
-        if(fresh>=3){certified.add(s);failure="conditional reference available";}
+        if(fresh>=3){certified.add(new Activation(s,observed));failure="conditional reference available";}
         else if(!certified.isEmpty())return deny("renewal lost corroboration");
         // A 95s raw capture plus 45s prior evidence fits the retention span.
-        all.removeIf(q->m-q.point.elapsed>180000L);certified.removeIf(q->m-q.point.elapsed>180000L);
+        all.removeIf(q->m-q.point.elapsed>180000L);certified.removeIf(q->m-q.sample.point.elapsed>180000L);
         return true;
     }
-    private Bounds prior(Point p){
+    private Bounds prior(Point p,boolean external){
         if(p==null||!epoch(p.wall)||!elapsed(p.elapsed))return null;
-        for(int i=certified.size()-1;i>=0;i--){Sample s=certified.get(i);if(s.point.elapsed<=p.elapsed)return s.at(p);}
+        for(int i=certified.size()-1;i>=0;i--){Activation a=certified.get(i);if((external?a.delivered.elapsed<p.elapsed:a.delivered.elapsed<=p.elapsed)&&a.delivered.wall<=p.wall)return a.sample.at(p);}
         return null;
     }
     synchronized Bounds current(Point p,String network){
@@ -117,7 +122,7 @@ final class NtsTimeLedger {
         if(!this.network.equals(network)||p==null||!epoch(p.wall)||!elapsed(p.elapsed)||lastObserved!=null&&(p.elapsed<lastObserved.elapsed||p.wall<lastObserved.wall||Math.abs((p.wall-lastObserved.wall)-(p.elapsed-lastObserved.elapsed))>RAW_CONTINUITY)){deny("network or raw clock changed");return null;}
         lastObserved=p;if(certified.isEmpty())return null;
         if(latest==null||p.elapsed<latest.point.elapsed){deny("raw clock changed");return null;}
-        Bounds b=prior(p);if(b==null){deny("reference expired or discontinuous");return null;}return b;
+        Bounds b=prior(p,false);if(b==null){deny("reference expired or discontinuous");return null;}return b;
     }
     /** Broad union enclosing each raw point's own prior reference. No later
      * receipt can retroactively narrow a prior event. No strategy is produced. */
@@ -128,7 +133,7 @@ final class NtsTimeLedger {
             if(p==null||start==null||!epoch(start.wall)||!elapsed(start.elapsed)||!epoch(p.wall)||!elapsed(p.elapsed)||p.elapsed<start.elapsed||p.elapsed-start.elapsed>=MAX_CAPTURE||p.elapsed>now.elapsed||
                Math.abs((p.wall-start.wall)-(p.elapsed-start.elapsed))>RAW_CONTINUITY||
                last!=null&&(p.elapsed<last.elapsed||p.wall<last.wall)){deny("raw capture discontinuity");return null;}
-            Bounds b=prior(p);if(b==null){deny("missing prior capture anchor");return null;}
+            Bounds b=prior(p,true);if(b==null){deny("missing prior capture anchor");return null;}
             long d=p.elapsed-start.elapsed;lo=Math.min(lo,b.low-d);hi=Math.max(hi,b.high-d);last=p;
         }
         Bounds b=new Bounds(lo,hi);if(!b.valid()){deny("capture hull too wide");return null;}

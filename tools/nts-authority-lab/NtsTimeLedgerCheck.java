@@ -19,10 +19,17 @@ public final class NtsTimeLedgerCheck {
         l=ready();check(!accept(l,sample(2)),"duplicate uid");
         l=ready();check(!accept(l,new NtsTimeLedger.Sample("g",uid(3),"net",W+48000,M+48000,W+49000,W+49100,W+48450,M+48000,W+48000)),"contradiction");
         l=ready();check(!accept(l,new NtsTimeLedger.Sample("g",uid(3),"net",W+48000,M+48000,W+48800,W+48890,W+48000,M+48000,W+48000)),"OS disagreement");
-        l=ready();for(int i=3;i<=8;i++)check(accept(l,sample(i)),"capture renewals");ArrayList<NtsTimeLedger.Point> pts=new ArrayList<>();for(int i=0;i<95;i++)pts.add(point(32000+i*1000));var h=l.capture(pts,point(128000),"net");check(h!=null,"capture hull");var a=h.at(pts.get(0));var z=h.at(pts.get(94));check(z.low-a.low==94000&&z.high-a.high==94000,"constant domain");check(h.at(point(100))==null,"unvalidated point");check(h.at(point(32000))!=null,"value coordinate equality");check(!a.eventFresh(a.low+1,10000),"hull future");
+        l=ready();for(int i=3;i<=8;i++)check(accept(l,sample(i)),"capture renewals");ArrayList<NtsTimeLedger.Point> pts=new ArrayList<>();for(int i=0;i<95;i++)pts.add(point(32001+i*1000));var h=l.capture(pts,point(128000),"net");check(h!=null,"capture hull");var a=h.at(pts.get(0));var z=h.at(pts.get(94));check(z.low-a.low==94000&&z.high-a.high==94000,"constant domain");check(h.at(point(100))==null,"unvalidated point");check(h.at(point(32001))!=null,"value coordinate equality");check(!a.eventFresh(a.low+1,10000),"hull future");
         l=ready();pts=new ArrayList<>();pts.add(point(31999));check(l.capture(pts,point(32000),"net")==null,"no future reference");
         l=ready();check(!l.accept(sample(3),point(50001),"net"),"late callback refused");
         l=newLedger();check(accept(l,sample(0)),"warming");check(l.current(point(100),"other")==null,"warming network revoke");check(!accept(l,sample(1)),"warming generation discarded");
+        l=newLedger();check(accept(l,sample(0)), "delayed fixture first");check(accept(l,sample(1)), "delayed fixture second");
+        check(l.accept(sample(2),point(32010),"net"),"delivered third");pts=new ArrayList<>();pts.add(point(32005));
+        check(l.capture(pts,point(32010),"net")==null,"never certify frame before actual Java receipt delivery");
+        l=newLedger();check(accept(l,sample(0)), "same-ms first");check(accept(l,sample(1)), "same-ms second");check(l.accept(sample(2),point(32010),"net"),"same-ms third");pts=new ArrayList<>();pts.add(point(32010));check(l.capture(pts,point(32011),"net")==null,"same-ms external order ambiguous");
+        l=ready();check(l.accept(sample(3),point(48010),"net"),"delayed fourth");
+        pts=new ArrayList<>();pts.add(point(48005));h=l.capture(pts,point(48010),"net");
+        check(h!=null&&h.bounds.low==sample(2).at(pts.get(0)).low&&h.bounds.high==sample(2).at(pts.get(0)).high,"prior certified delivery not retroactive renewal");
         l=ready();l.revoke("owner stop");check(l.current(point(32000),"net")==null,"explicit revocation");
         System.out.println("NtsTimeLedger checks="+checks+" (synthetic; no market or runtime activation)");
     }

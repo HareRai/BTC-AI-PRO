@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 /** Foreground-only native independent clock research provider. Not exported
  * to JS, cannot accept a caller-provided time or market data. Bounded nine
@@ -32,6 +33,7 @@ final class NtsStreamingProvider implements AutoCloseable {
     private long attemptM,attemptW,attemptB;
     private boolean pendingAttempt;
     private String failure="not started";
+    private String deniedCoordinate="";
     NtsStreamingProvider(Context context){cm=(ConnectivityManager)context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);}
     private static NtsTimeLedger.Point now(){return new NtsTimeLedger.Point(System.currentTimeMillis(),SystemClock.elapsedRealtime());}
     private String activeNetwork(){
@@ -43,6 +45,7 @@ final class NtsStreamingProvider implements AutoCloseable {
     }
     synchronized String reason(){return failure;}
     synchronized boolean finished(){return finished;}
+    synchronized String denialEvidence(){return deniedCoordinate;}
     private synchronized boolean fail(String reason){failure=reason;active.set(false);ledger.revoke(reason);return false;}
     private boolean stillActive(){if(!active.get())return false;try{if(!network.equals(activeNetwork()))return fail("network revoked");return true;}catch(RuntimeException e){return fail("network unavailable");}}
     synchronized boolean start(){
@@ -58,8 +61,8 @@ final class NtsStreamingProvider implements AutoCloseable {
         };
         try{cm.registerDefaultNetworkCallback(callback);}catch(RuntimeException e){return fail("network listener unavailable");}
         worker=new Thread(()->{
-            try{int status=nativeStream(new Receiver());synchronized(this){finished=true;if(status!=0||index!=9||pendingAttempt)fail("NTS capture reference ended or refused");}}
-            catch(Throwable e){synchronized(this){finished=true;fail("NTS native acquisition failed");}}
+            try{int status=nativeStream(new Receiver());synchronized(this){finished=true;if(active.get()&&(status!=0||index!=9||pendingAttempt))fail("NTS capture reference ended or refused");}}
+            catch(Throwable e){synchronized(this){finished=true;if(active.get())fail("NTS native acquisition failed: "+e.getClass().getSimpleName());}}
         },"btc-nts-research");worker.start();return true;
     }
     /** Synchronous callback held only while nativeStream runs; never exported
@@ -91,18 +94,52 @@ final class NtsStreamingProvider implements AutoCloseable {
                 attemptM=n(j,"m0_ns");attemptW=n(j,"w0_ns");attemptB=n(j,"boot0_ns");pendingAttempt=true;return true;
             }
             if(!"authenticated_sample".equals(kind)||!pendingAttempt||rows.size()!=4+2*index||n(j,"m0_ns")!=attemptM||n(j,"w0_ns")!=attemptW||n(j,"boot0_ns")!=attemptB||!flag(j,"authenticated",true)||!flag(j,"conditional_valid",true)||!flag(j,"ready",false)||!flag(j,"publish",false)||!flag(j,"utc_authority_established",false))return fail("native sample refused or malformed");
-            long a=SystemClock.elapsedRealtime(),w=System.currentTimeMillis();long os=SystemClock.currentNetworkTimeClock().millis();long osEnd=SystemClock.elapsedRealtime();
+            long a=SystemClock.elapsedRealtime(),w=System.currentTimeMillis();
+            long os;
+            try{os=SystemClock.currentNetworkTimeClock().millis();}
+            catch(RuntimeException e){deniedCoordinate=new JSONObject().put("phase","os_read").put("elapsed",a).put("wall",w).put("exception",e.getClass().getSimpleName()).toString();return fail("OS network clock unavailable");}
+            long osEnd=SystemClock.elapsedRealtime();
+            deniedCoordinate=new JSONObject().put("phase","os_bracket").put("elapsed",a).put("wall",w).put("os",os).put("endElapsed",osEnd).toString();
             if(osEnd<a||osEnd-a>5L)return fail("OS corroboration clock read bound");
             int stratum=Math.toIntExact(n(j,"stratum")),leap=Math.toIntExact(n(j,"leap"));
             NtsReceiptMath.WireReceipt raw=new NtsReceiptMath.WireReceipt(generation,str(j,"uid_sha256"),network,str(j,"source"),str(j,"ntp_destination"),str(j,"public_header_hex"),true,true,false,false,4,stratum,leap,
                 n(j,"m0_ns"),n(j,"m1_ns"),n(j,"boot0_ns"),n(j,"boot1_ns"),n(j,"w0_ns"),n(j,"w1_ns"),n(j,"t1_ns"),n(j,"t2_ns"),n(j,"t3_ns"),n(j,"t4_ns"),n(j,"reference_ns"),n(j,"root_delay_ns"),n(j,"root_dispersion_ns"),n(j,"precision_ns"),n(j,"round_trip_ns"));
-            NtsTimeLedger.Sample sample=NtsReceiptMath.derive(raw,os,a,w);NtsTimeLedger.Point observed=now();if(sample==null||!ledger.accept(sample,observed,activeNetwork()))return fail("native reference rejected: "+ledger.reason());
+            NtsTimeLedger.Sample sample=NtsReceiptMath.derive(raw,os,a,w);NtsTimeLedger.Point observed=now();
+            if(sample==null)return fail("native independent receipt arithmetic rejected");
+            deniedCoordinate=new JSONObject(deniedCoordinate).put("phase","ledger_accept").put("observedElapsed",observed.elapsed).put("observedWall",observed.wall).put("low",sample.bounds.low).put("high",sample.bounds.high).toString();
+            if(!ledger.accept(sample,observed,activeNetwork()))return fail("native reference rejected: "+ledger.reason());
             corroboration.add(new JSONObject().put("generation",generation).put("uid",raw.uid).put("osTime",os).put("osElapsed",a).put("osWall",w).put("observedWall",observed.wall).put("observedElapsed",observed.elapsed).put("network",network).toString());
-            pendingAttempt=false;index++;failure=ledger.reason();return true;
-        }catch(Exception e){return fail("native receipt or OS corroboration refused");}
+            pendingAttempt=false;index++;failure=ledger.reason();deniedCoordinate="";return true;
+        }catch(Exception e){return fail("native receipt or OS corroboration refused: "+e.getClass().getSimpleName());}
     }
     synchronized NtsTimeLedger.Bounds current(){if(!stillActive())return null;return ledger.current(now(),network);}
     synchronized NtsTimeLedger.Hull capture(List<NtsTimeLedger.Point> points){if(!stillActive())return null;return ledger.capture(points,now(),network);}
+    /** Snapshot completed cryptographically validated receipt pairs and the
+     * exact external raw-point hull under one provider monitor. A pending
+     * attempt remains in the raw audit; it cannot certify any point. This
+     * private object is only for the nonpublishing native capture handoff. */
+    synchronized String captureProof(List<NtsTimeLedger.Point> points,long marketSession){
+        if(marketSession<=0L||!stillActive()||index<3||index>9||generation==null||
+            corroboration.size()!=index||rows.size()!=2+2*index+(pendingAttempt?1:0))return null;
+        NtsTimeLedger.Point observed=now();
+        NtsTimeLedger.Hull hull=ledger.capture(points,observed,network);
+        if(hull==null){fail("external point proof refused");return null;}
+        try{
+            JSONArray completed=new JSONArray(),os=new JSONArray();
+            for(int i=0;i<2+2*index;i++)completed.put(new JSONObject(rows.get(i)));
+            for(String line:corroboration)os.put(new JSONObject(line));
+            JSONObject result=new JSONObject().put("kind","native-nts-capture-research-v1")
+                .put("marketSession",marketSession).put("generation",generation).put("network",network)
+                .put("capturedWall",observed.wall).put("capturedElapsed",observed.elapsed)
+                .put("samples",index).put("attemptPending",pendingAttempt)
+                .put("rows",completed).put("os",os)
+                .put("hull",new JSONObject().put("origin",hull.origin.elapsed).put("low",hull.bounds.low).put("high",hull.bounds.high))
+                .put("ready",false).put("publish",false);
+            // Bound all serialized evidence; JavaScript never supplies it.
+            String encoded=result.toString();if(encoded.length()>65536){fail("reference proof exceeds evidence cap");return null;}
+            return encoded;
+        }catch(Exception e){fail("reference evidence serialization");return null;}
+    }
     synchronized List<String> rawEvidence(){return new ArrayList<>(rows);}
     synchronized List<String> corroborationEvidence(){return new ArrayList<>(corroboration);}
     @Override public void close(){

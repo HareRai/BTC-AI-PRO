@@ -31,7 +31,7 @@ def stream_replay(text):
         if prior:
             require(m-prior[0]>=16000 and abs((t-prior[1])-(a-prior[2]))<=20 and abs((w-prior[3])-(m-prior[0]))<=10,'Java renewal continuity')
         prior=(m,t,a,w)
-        receipts.append(Receipt(generation,r['uid_sha256'],m,w,lo,hi))
+        receipts.append(Receipt(generation,r['uid_sha256'],m,w,lo,hi,b,v))
     points=[Point(p['wall'],p['elapsed']) for p in pts]
     require(points[0].elapsed>=clocks[2]['observedElapsed'] and points[-1].elapsed<=clocks[-1]['observedElapsed']+2000,'no retrospective anchors')
     bound=build_hull(points,receipts,generation);expected={'origin':bound.start_elapsed,'low':bound.low,'high':bound.high,'width':bound.high-bound.low}

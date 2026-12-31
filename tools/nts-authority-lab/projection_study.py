@@ -19,6 +19,10 @@ class Receipt:
     wall:int
     low:int
     high:int
+    delivered:int|None=None
+    delivered_wall:int|None=None
+    def available(self,p):
+        return (self.elapsed<=p.elapsed if self.delivered is None else self.delivered<p.elapsed) and (self.wall if self.delivered_wall is None else self.delivered_wall)<=p.wall
     def at(self,m):
         require(0<=m-self.elapsed<=MAX_AGE,'no future reference or expired anchor')
         d=m-self.elapsed;p=drift(d)
@@ -61,6 +65,9 @@ def build_hull(points,receipts,generation):
         seen.add(r.uid)
         require(epoch(r.wall) and epoch(r.low) and epoch(r.high) and mono(r.elapsed) and r.low<=r.high and r.high-r.low<=MAX_WIDTH,'bad receipt')
         require(r.wall-5000<=r.low<=r.high<=r.wall+5000 and abs((r.wall-start.wall)-(r.elapsed-start.elapsed))<=10,'raw/independent clock conflict')
+        require((r.delivered is None)==(r.delivered_wall is None),'partial delivery stamp')
+        if r.delivered is not None:
+            require(mono(r.delivered) and epoch(r.delivered_wall) and 0<=r.delivered-r.elapsed<=2000 and abs((r.delivered_wall-r.wall)-(r.delivered-r.elapsed))<=10,'invalid delivery stamp')
         if previous:
             require(0<r.elapsed-previous.elapsed<=MAX_AGE,'reference sequence/renewal gap')
             a,b=previous.at(r.elapsed);require(max(a,r.low)<=min(b,r.high),'renewal contradiction')
@@ -82,7 +89,7 @@ def build_hull(points,receipts,generation):
         certified.append(r)
     lo=[];hi=[]
     for p in points:
-        available=[r for r in certified if 0<=p.elapsed-r.elapsed<=MAX_AGE]
+        available=[r for r in certified if 0<=p.elapsed-r.elapsed<=MAX_AGE and r.available(p)]
         require(bool(available),'no fresh certified anchor')
         a,b=available[-1].at(p.elapsed)
         # Hull union, not intersection across events. Map earliest and latest
