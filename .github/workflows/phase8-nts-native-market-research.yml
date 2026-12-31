@@ -134,7 +134,10 @@ jobs:
           "$toolsdir/zipalign" -f 4 "$t/raw.apk" "$t/aligned.apk"
           "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$t/test.apk" "$t/aligned.apk"
           "$sdk" verify --print-certs "$t/test.apk" > "$e/lab-test-cert.txt"
-          cmp <(grep 'certificate SHA-256 digest:' "$e/lab-test-cert.txt") <(grep 'certificate SHA-256 digest:' "$e/lab-app-cert.txt")
+          # Exact certificate identity, not a false mismatch caused by
+          # apksigner labeling identical X.509 data V2 vs V3.0.
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/android-runtime-lab" python -m unittest test_verify_lab_signers -v 2>&1 | tee "$e/signer-offline-controls.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify_lab_signers.py" "$e/lab-app-cert.txt" "$e/lab-test-cert.txt" | tee "$e/disposable-certificate-match.json"
           cp "$apk" "$t/app.apk"
           sha256sum "$t/app.apk" "$t/test.apk" > "$e/disposable-apks-sha256.txt"
           echo "$GITHUB_SHA" > "$e/commit.txt"

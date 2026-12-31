@@ -34,7 +34,7 @@
       const exact=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
       const raw=JSON.parse(exact);
       const full=state.phase==="full",limit=full?15000:6000;
-      if(raw.scope!=="nonpublishing-native-nts-market-v1"||raw.phase!==state.phase||
+      if(raw.scope!=="nonpublishing-native-nts-market-v1"||raw.phase!==state.phase||raw.proof?.kind!=="native-nts-capture-research-v2"||
           !Number.isSafeInteger(raw.packet?.session)||raw.packet.session<=0||
           !Number.isSafeInteger(raw.packet.wall)||raw.packet.wall>Date.now()||Date.now()-raw.packet.wall>limit)throw Error("scope or deadline");
       pythonRuntime.globals.set("_nts_native_exact",exact);installed=true;
