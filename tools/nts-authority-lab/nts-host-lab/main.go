@@ -119,7 +119,9 @@ func main() {
 	count := 1
 	if len(os.Args) == 2 && os.Args[1] == "--series" {
 		count = 5
-	} else if len(os.Args) != 1 {
+	} else if len(os.Args) == 2 && os.Args[1] == "--capture-series" {
+        count=9
+    } else if len(os.Args) != 1 {
 		fmt.Fprintln(os.Stderr, "unsupported mode")
 		os.Exit(1)
 	}
@@ -138,7 +140,7 @@ func runProbe(count int, out io.Writer) error {
 		emit(map[string]any{"stage": stage, "error": e.Error(), "conditional": true, "ready": false, "publish": false})
 		return e
 	}
-	if count != 1 && count != 5 {
+	if count != 1 && count != 5 && count != 9 {
 		return fail("ARGS", errors.New("unsupported mode"))
 	}
 	generationBytes := make([]byte, 16)
@@ -193,7 +195,7 @@ func runProbe(count int, out io.Writer) error {
 			return fail("BOOT_CLOCK", err)
 		}
 		m0, w0 := mono(), time.Now().UnixNano()
-		if count == 5 {
+		if count > 1 {
 			emit(map[string]any{"kind": "attempt", "index": index, "generation": generation, "m0_ns": m0, "w0_ns": w0, "boot0_ns": b0})
 		}
 		r, e := session.QueryWithOptions(&ntp.QueryOptions{Timeout: 5 * time.Second, Version: 4, Extensions: []ntp.Extension{ev}})
@@ -212,7 +214,7 @@ func runProbe(count int, out io.Writer) error {
 			return fail("RESPONSE", errors.New("response rejected"))
 		}
 		emit(map[string]any{"kind": "authenticated_sample", "index": index, "generation": generation, "boot0_ns": b0, "boot1_ns": b1, "poll_ns": int64(r.Poll), "authenticated": true, "source": host, "ntp_destination": session.Address(), "m0_ns": m0, "m1_ns": m1, "w0_ns": w0, "w1_ns": w1, "t1_ns": r.Timestamps.ClientXmit.UnixNano(), "t2_ns": r.Timestamps.ServerRecv.UnixNano(), "t3_ns": r.Timestamps.ServerXmit.UnixNano(), "t4_ns": r.Timestamps.ClientRecv.UnixNano(), "reference_ns": r.ReferenceTime.UnixNano(), "root_delay_ns": int64(r.RootDelay), "root_dispersion_ns": int64(r.RootDispersion), "precision_ns": int64(r.Precision), "round_trip_ns": int64(r.RTT), "stratum": r.Stratum, "leap": r.Leap, "public_header_hex": ev.header, "uid_sha256": ev.uid, "ready": false, "publish": false, "utc_authority_established": false})
-		if count == 5 {
+		if count > 1 {
 			d := m1 - m0
 			rd, dp, prec := int64(r.RootDelay), int64(r.RootDispersion), int64(r.Precision)
 			if d <= 0 || d > 300_000_000 || abs((b1-b0)-d) > 5_000_000 || abs((w1-w0)-d) > 5_000_000 || rd < 0 || dp < 0 || prec < 0 || d-(r.Timestamps.ServerXmit.UnixNano()-r.Timestamps.ServerRecv.UnixNano())+rd+2*(dp+prec+28_000_000) > 300_000_000 {

@@ -17,6 +17,9 @@ def fixture():
 
 def encode(lines,clocks):return '\n'.join(['NTS_APP_CLOCK '+json.dumps(c) for c in clocks]+['NTS_APP_RAW '+l for l in lines]+['NTS_APP_ACQUISITION_COMPLETE attempts=5 ready=false publish=false'])
 class AppReplay(unittest.TestCase):
+    def test_actual_disposable_app_receipt(self):
+        r=app_replay((BASE.parent/'app-series-53026599559.txt').read_text())
+        self.assertTrue(r['java_go_boot_lineage_consistent']);self.assertEqual(r['series'][-1]['width_ms'],90);self.assertFalse(r['ready'])
     def test_synthetic_brackets(self):
         lines,c=fixture();r=app_replay(encode(lines,c));self.assertTrue(r['java_go_boot_lineage_consistent']);self.assertFalse(r['ready'])
     def test_conflict_or_missing(self):

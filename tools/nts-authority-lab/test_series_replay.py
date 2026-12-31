@@ -8,11 +8,11 @@ from series_replay import replay_series
 BASE=Path(__file__).with_name('evidence')/'host-53021191128.json'
 G='a'*32
 
-def synthetic_stream():
-    head={'kind':'start','os':'linux','host':'time.cloudflare.com','count':5,'generation':G,'ready':False,'publish':False}
+def synthetic_stream(count=5):
+    head={'kind':'start','os':'linux','host':'time.cloudflare.com','count':count,'generation':G,'ready':False,'publish':False}
     tls={'kind':'tls','server':'time.cloudflare.com:4460','verified':True,'alpn':'ntske/1','dial_target':'time.cloudflare.com:4460','cert_sha256':'b'*64}
     rows=[head,tls]
-    for i in range(5):
+    for i in range(count):
         # Integer 17s shifts preserve packet fractional fields and all four
         # NTP times. UID/session are synthetic labels, not crypto proof.
         r=json.loads(BASE.read_text());d=i*17;delta=d*1_000_000_000
@@ -29,6 +29,9 @@ class SeriesReplay(unittest.TestCase):
         for platform,width in [('linux',77),('android',78)]:
             raw=(BASE.parent/f'{platform}-series-53024222112.jsonl').read_text()
             r=replay_series(raw,platform);self.assertEqual(r['series'][-1]['width_ms'],width);self.assertFalse(r['ready'])
+    def test_nine_capture_series_synthetic(self):
+        r=replay_series(encode(synthetic_stream(9)),'linux',expected_count=9);self.assertEqual(len(r['series']),9);self.assertFalse(r['ready'])
+        with self.assertRaises(ValueError):replay_series(encode(synthetic_stream(9)),'linux')
     def test_all_five_synthetic(self):
         r=replay_series(encode(synthetic_stream()),'linux');self.assertEqual(r['series'][-1]['fresh_samples'],3);self.assertFalse(r['ready']);self.assertFalse(r['publish'])
     def test_missing_attempt(self):

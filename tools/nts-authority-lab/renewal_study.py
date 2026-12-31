@@ -28,8 +28,8 @@ class Snapshot:
         return lo,hi
 
 
-def study(samples,generation):
-    require(type(samples) is list and len(samples)==5 and bool(generation),'exact five scheduled samples required')
+def study(samples,generation,expected_count=5):
+    require(expected_count in (5,9) and type(samples) is list and len(samples)==expected_count and bool(generation),'exact scheduled sample count required')
     uid=set();prior=None;results=[];accepted=[]
     for s in samples:
         require(s.generation==generation and bool(s.uid) and s.uid not in uid,'generation or duplicate receipt')

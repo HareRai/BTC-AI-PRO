@@ -9,14 +9,14 @@ from receipt_replay import replay
 from renewal_study import study, Snapshot
 
 
-def replay_series(raw,platform):
+def replay_series(raw,platform,expected_count=5):
     rows=[json.loads(x) for x in raw.splitlines() if x.strip()]
-    require(len(rows)==12,'one start, one KE, five starts and samples required')
-    head,tls=rows[:2];g=head.get('generation');require(head.get('kind')=='start' and head.get('os')==platform and head.get('count')==5 and head.get('host')=='time.cloudflare.com' and type(g) is str and len(g)==32 and head.get('ready') is False and head.get('publish') is False,'series start')
+    require(expected_count in (5,9) and len(rows)==2+expected_count*2,'complete fixed acquisition stream required')
+    head,tls=rows[:2];g=head.get('generation');require(head.get('kind')=='start' and head.get('os')==platform and head.get('count')==expected_count and head.get('host')=='time.cloudflare.com' and type(g) is str and len(g)==32 and head.get('ready') is False and head.get('publish') is False,'series start')
     require(tls.get('kind')=='tls' and tls.get('server')=='time.cloudflare.com:4460' and tls.get('verified') is True and tls.get('alpn')=='ntske/1' and tls.get('dial_target')==('162.159.200.1:4460' if platform=='android' else 'time.cloudflare.com:4460'),'TLS evidence')
     require(type(tls.get('cert_sha256')) is str and len(tls['cert_sha256'])==64,'TLS certificate digest')
     snapshots=[];previous=None;dest=None
-    for i in range(5):
+    for i in range(expected_count):
         a,r=rows[2+i*2:4+i*2]
         require(a.get('kind')=='attempt' and a.get('index')==i and r.get('index')==i and a.get('generation')==r.get('generation')==g,'attempt lineage')
         require(all(a[k]==r[k] for k in ('m0_ns','w0_ns','boot0_ns')),'attempt coordinate mismatch')
@@ -35,6 +35,6 @@ def replay_series(raw,platform):
         # floor the relative anchor to integer ms and expand by one ms to
         # preserve the nanosecond boundary rather than pretending exactness.
         snapshots.append(Snapshot(g,r['uid_sha256'],r['m0_ns']//1_000_000,r['m1_ns']//1_000_000,out['low_epoch_ms']-1,out['high_epoch_ms']+1))
-    return {'platform':platform,**study(snapshots,g),'independent_cryptographic_reauthentication':False}
+    return {'platform':platform,**study(snapshots,g,expected_count=expected_count),'independent_cryptographic_reauthentication':False}
 
 if __name__=='__main__':print(json.dumps(replay_series(Path(sys.argv[1]).read_text(),sys.argv[2]),indent=2))
