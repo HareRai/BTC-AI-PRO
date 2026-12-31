@@ -113,6 +113,10 @@ final class NtsStreamingProvider implements AutoCloseable {
         }catch(Exception e){return fail("native receipt or OS corroboration refused: "+e.getClass().getSimpleName());}
     }
     synchronized NtsTimeLedger.Bounds current(){if(!stillActive())return null;return ledger.current(now(),network);}
+    synchronized NtsTimeLedger.Bounds external(long wall,long elapsed){
+        if(!stillActive())return null;
+        return ledger.external(new NtsTimeLedger.Point(wall,elapsed),now(),network);
+    }
     synchronized NtsTimeLedger.Hull capture(List<NtsTimeLedger.Point> points){if(!stillActive())return null;return ledger.capture(points,now(),network);}
     /** Snapshot completed cryptographically validated receipt pairs and the
      * exact external raw-point hull under one provider monitor. A pending

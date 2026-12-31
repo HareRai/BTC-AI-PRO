@@ -124,6 +124,15 @@ final class NtsTimeLedger {
         if(latest==null||p.elapsed<latest.point.elapsed){deny("raw clock changed");return null;}
         Bounds b=prior(p,false);if(b==null){deny("reference expired or discontinuous");return null;}return b;
     }
+    /** Exact external point from an existing native reader, not supplied by
+     * JS. The sampler recorded it just before/after its original I/O call.
+     * Never use later receipt delivery to certify the point. */
+    synchronized Bounds external(Point p,Point now,String network){
+        if(current(now,network)==null||p==null||!epoch(p.wall)||!elapsed(p.elapsed)||
+            p.elapsed>now.elapsed||now.elapsed-p.elapsed>2000L||p.wall>now.wall||
+            Math.abs((now.wall-p.wall)-(now.elapsed-p.elapsed))>RAW_CONTINUITY)return null;
+        return prior(p,true);
+    }
     /** Broad union enclosing each raw point's own prior reference. No later
      * receipt can retroactively narrow a prior event. No strategy is produced. */
     synchronized Hull capture(List<Point> points,Point now,String network){

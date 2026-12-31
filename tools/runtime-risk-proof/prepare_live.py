@@ -51,4 +51,10 @@ sources["dual_observation.py"] = (Path(__file__).parent/"dual_observation.py").r
 sources["cross_period_coherence.py"] = (Path(__file__).parent/"cross_period_coherence.py").read_text()
 sources["live_replay.py"] = (Path(__file__).parent/"live_replay.py").read_text()
 sources["reference_clock.py"] = (Path(__file__).parent/"reference_clock.py").read_text()
+# Exact independent clock observation-only modules; never install in risk worker.
+tools=Path(__file__).parent.parent
+for folder,names in (("clock-authority-lab",("interval_study.py",)),
+    ("nts-authority-lab",("receipt_replay.py","projection_study.py","market_projection_study.py")),
+    ("nts-streaming-provider",("native_capture_replay.py",))):
+    for name in names:sources[name]=(tools/folder/name).read_text()
 output.write_text(json.dumps(sources,ensure_ascii=False))

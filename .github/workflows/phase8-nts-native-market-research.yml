@@ -1,0 +1,220 @@
+name: Phase 8 isolated actual Android native market and WASM reference research
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-native-market-research.yml'
+      - 'tools/android-runtime-lab/NtsInitialMarketInstrumentation.java'
+      - 'tools/runtime-risk-proof/nts-observation.js'
+      - 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/NtsInitialEvidenceCapture.java'
+permissions:
+  contents: read
+jobs:
+  native-initial:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r ../../backend/requirements.txt && python -m pip check
+      - run: npm ci
+      - run: bash scripts/prepare-local-analysis.sh
+      - run: bash scripts/verify-local-analysis.sh
+      - run: npm run check && npm test
+      - name: Build exact independent clock JNI libraries for disposable app only
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-native-market-evidence"
+          mkdir -p "$e" "$RUNNER_TEMP/nts-native-market-go" "$RUNNER_TEMP/nts-native-market-source"
+          cd "$RUNNER_TEMP/nts-native-market-go"
+          curl -fL --max-time 120 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o go.tar.gz
+          echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum -c -
+          tar -xzf go.tar.gz
+          export PATH="$PWD/go/bin:$PATH"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'ndk;27.2.12479018' 'platforms;android-35' 'build-tools;35.0.0'
+          ndk="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd "$RUNNER_TEMP/nts-native-market-source"
+          cp "$GITHUB_WORKSPACE/tools/nts-authority-lab/nts-host-lab/"{main.go,go.mod,go.sum} .
+          cp "$GITHUB_WORKSPACE/tools/nts-streaming-provider/"{nts_stream_jni.go,nts_stream_jni_bridge.c} .
+          go mod download
+          go mod verify
+          libs="$GITHUB_WORKSPACE/apps/mobile/modules/btc-local-analysis/android/src/main/jniLibs"
+          mkdir -p "$libs/x86_64" "$libs/arm64-v8a"
+          GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC="$ndk/x86_64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$libs/x86_64/libntsclockauthority.so" .
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$ndk/aarch64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$libs/arm64-v8a/libntsclockauthority.so" .
+          for abi in x86_64 arm64-v8a; do
+            "$ndk/llvm-nm" -D "$libs/$abi/libntsclockauthority.so" | grep 'Java_expo_modules_btclocalanalysis_NtsStreamingProvider_nativeStream' > "$e/jni-$abi-symbol.txt"
+            sha256sum "$libs/$abi/libntsclockauthority.so" > "$e/jni-$abi-sha256.txt"
+            rm -f "$libs/$abi/libntsclockauthority.h"
+          done
+      - name: Configure isolated package (never distributable user APK)
+        run: |
+          node - <<'JS'
+          const fs=require('fs'),p=JSON.parse(fs.readFileSync('app.json','utf8'));
+          if(p.expo.android.package!=='com.btcaipro.app'||p.expo.android.versionCode!==8)throw Error('original identity');
+          p.expo.name='BTC AI Pro NTS nonpublishing lab';
+          p.expo.android.package='com.btcaipro.app.ntsinitiallab';p.expo.android.versionCode=17;
+          p.expo.version='1.0.0-nts-research';
+          fs.writeFileSync('app.json',JSON.stringify(p,null,2)+'\n');
+          JS
+          npx expo prebuild -p android --no-install
+      - name: Compile actual app module, exact local engine and disposable instrumentation
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-native-market-evidence"
+          secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret"
+          export TEST_STORE_PASS="$secret"
+          sed -i -e "s/file('debug.keystore')/file('temporary.keystore')/" -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
+          grep -q 'com.btcaipro.app.ntsinitiallab' app/build.gradle
+          grep -q temporary.keystore app/build.gradle
+          trap 'rm -f app/temporary.keystore' EXIT
+          keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA -keysize 3072 -validity 30 -dname 'CN=Isolated Android NTS Native Market Research'
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,x86_64
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          unzip -t "$apk" >/dev/null
+          sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          toolsdir="$(dirname "$sdk")"
+          platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          "$sdk" verify --print-certs "$apk" > "$e/lab-app-cert.txt"
+          "$toolsdir/aapt" dump badging "$apk" > "$e/lab-app-badging.txt"
+          grep -E "^package: name='com.btcaipro.app.ntsinitiallab'.*versionCode='17'" "$e/lab-app-badging.txt"
+          ! grep -Fq '8c156aaa867ab014b2dd6f310109244bfd0fccf1d9e352dc5be0409b5bfc2311' "$e/lab-app-cert.txt"
+          assetroot=../modules/btc-local-analysis/android/src/main/assets/btc-local
+          for name in index.html lab.js live-pane.js risk-worker.js source-subset.json risk-subset.json pyodide.asm.wasm pyodide.js pyodide.mjs python_stdlib.zip; do
+            unzip -p "$apk" "assets/btc-local/$name" | cmp - "$assetroot/$name"
+          done
+          for abi in arm64-v8a x86_64; do unzip -p "$apk" "lib/$abi/libntsclockauthority.so" > "$e/packed-$abi.so.tmp"; test -s "$e/packed-$abi.so.tmp"; sha256sum "$e/packed-$abi.so.tmp" > "$e/packed-$abi-sha256.txt"; rm "$e/packed-$abi.so.tmp"; done
+          python - "$assetroot" "$GITHUB_WORKSPACE/tools" <<'PY'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1]);tools=pathlib.Path(sys.argv[2])
+          observation=json.load(open(root/'source-subset.json'));risk=json.load(open(root/'risk-subset.json'))
+          for directory,names in (('runtime-risk-proof',('reference_clock.py','live_replay.py')),('clock-authority-lab',('interval_study.py',)),('nts-authority-lab',('receipt_replay.py','projection_study.py','market_projection_study.py')),('nts-streaming-provider',('native_capture_replay.py',))):
+              for name in names:
+                  assert observation[name]==(tools/directory/name).read_text(),name
+                  if name!='live_replay.py':assert name not in risk,name
+          assert risk['live_replay.py']==observation['live_replay.py']
+          PY
+          t="$RUNNER_TEMP/nts-native-market-instrument"
+          mkdir -p "$t/classes" "$t/dex" "$t/assets"
+          cp "$GITHUB_WORKSPACE/tools/runtime-risk-proof/nts-observation.js" "$t/assets/"
+          node --check "$t/assets/nts-observation.js"
+          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/android-runtime-lab/NtsInitialMarketInstrumentation.java"
+          "$toolsdir/d8" --min-api 33 --lib "$platform" --output "$t/dex" $(find "$t/classes" -name '*.class')
+          cat > "$t/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.ntsinitiallab" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+            <application android:label="NTS actual module nonpublishing lab" android:hasCode="true"/>
+            <instrumentation android:name="org.btcaipro.ntsinitiallab.NtsInitialMarketInstrumentation" android:targetPackage="com.btcaipro.app.ntsinitiallab"/>
+          </manifest>
+          XML
+          "$toolsdir/aapt" package -f -M "$t/AndroidManifest.xml" -I "$platform" -A "$t/assets" -F "$t/raw.apk"
+          (cd "$t/dex"; zip -q -j "$t/raw.apk" classes.dex)
+          "$toolsdir/zipalign" -f 4 "$t/raw.apk" "$t/aligned.apk"
+          "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$t/test.apk" "$t/aligned.apk"
+          "$sdk" verify --print-certs "$t/test.apk" > "$e/lab-test-cert.txt"
+          cmp <(grep 'certificate SHA-256 digest:' "$e/lab-test-cert.txt") <(grep 'certificate SHA-256 digest:' "$e/lab-app-cert.txt")
+          cp "$apk" "$t/app.apk"
+          sha256sum "$t/app.apk" "$t/test.apk" > "$e/disposable-apks-sha256.txt"
+          echo "$GITHUB_SHA" > "$e/commit.txt"
+      - name: Genuine Android emulator initial market capture and independent endpoint replay
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-native-market-evidence"
+          t="$RUNNER_TEMP/nts-native-market-instrument"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME" ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb"; emulator="$ANDROID_HOME/emulator/emulator"
+          name=btc-nts-native-market
+          avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"; fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" root "$emu" | tee "$e/adb-root.jsonl"
+          "$adb" install "$t/app.apk"
+          "$adb" install "$t/test.apk"
+          "$adb" shell cmd connectivity airplane-mode disable
+          "$adb" shell svc wifi enable
+          "$adb" shell svc data enable
+          set +e
+          timeout 590 "$adb" shell am instrument -w org.btcaipro.ntsinitiallab/.NtsInitialMarketInstrumentation | tee "$e/market-online.txt"
+          rc=$?
+          set -e
+          "$adb" logcat -d -v threadtime > "$e/logcat.txt"
+          for phase in prefix full; do
+            path="/data/user/0/com.btcaipro.app.ntsinitiallab/files/nts-$phase.json"
+            if "$adb" shell test -f "$path"; then "$adb" pull "$path" "$e/nts-$phase.json"; fi
+          done
+          # Re-run the exact packed observation-only Python modules on immutable
+          # native/device evidence. No market network, no strategy worker.
+          pure="$RUNNER_TEMP/nts-native-market-pure"
+          mkdir -p "$pure"
+          python - modules/btc-local-analysis/android/src/main/assets/btc-local/source-subset.json "$pure" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[2])
+          for k,v in json.load(open(sys.argv[1])).items():
+              f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
+          PY
+          PYTHONPATH="$pure" python - "$e" <<'PY'
+          import hashlib,json,pathlib,sys
+          from native_capture_replay import native_replay
+          root=pathlib.Path(sys.argv[1]);results={}
+          for phase in ('prefix','full'):
+              path=root/f'nts-{phase}.json'
+              if path.exists():
+                  raw=path.read_bytes();v=json.loads(raw);r=native_replay(v['packet'],v['periods'],v['proof'],full=phase=='full')
+                  r.update(sha256=hashlib.sha256(raw).hexdigest(),session=v['packet']['session'],phase=phase)
+                  results[phase]=r
+          (root/'independent-replay.json').write_text(json.dumps(results,indent=2))
+          assert set(results)=={'prefix','full'} and results['prefix']['prefix_ok'] is True and results['full']['conditional_both_endpoints_accept'] is True
+          assert all(x['ready'] is False and x['publish'] is False for x in results.values())
+          logs=(root/'market-online.txt').read_text()
+          for phase,r in results.items():
+              rows=[json.loads(l.split('NTS_MARKET_WEBVIEW ',1)[1]) for l in logs.splitlines() if l.startswith('NTS_MARKET_WEBVIEW ')]
+              assert any(x.get('phase')==phase and x.get('session')==r['session'] and x.get('sha256')==r['sha256'] and x.get('ready') is False and x.get('publish') is False for x in rows)
+          PY
+          test "$rc" = 0
+          grep -q 'NTS_ANDROID_INITIAL_MARKET_PASS reads=19 ready=false publish=false' "$e/market-online.txt"
+          ! grep -q 'NTS_ANDROID_INITIAL_MARKET_REFUSED' "$e/market-online.txt"
+      - name: Public sanitized device evidence (not APK delivery)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-native-market-research-${{ github.sha }}
+          path: ${{ runner.temp }}/nts-native-market-evidence
+          if-no-files-found: warn
+          retention-days: 7

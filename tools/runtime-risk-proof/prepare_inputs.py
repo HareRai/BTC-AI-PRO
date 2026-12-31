@@ -7,7 +7,9 @@ from pathlib import Path
 backend, existing, output = map(Path, sys.argv[1:])
 sources=json.loads(existing.read_text())
 # Conditional reference is an observation-only module, never installed into the strategy worker.
-sources.pop("reference_clock.py",None)
+for name in ("reference_clock.py","interval_study.py","receipt_replay.py","projection_study.py",
+             "market_projection_study.py","native_capture_replay.py"):
+    sources.pop(name,None)
 for name in ("config","engine","validation","risk","lifecycle","repository"):
     path=f"app/strategy/{name}.py"
     sources[path]=(backend/path).read_text()
