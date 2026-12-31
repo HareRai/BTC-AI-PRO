@@ -26,6 +26,19 @@ class NativeProofControls(unittest.TestCase):
             g,net,refs=evidence(self.raw[:2+2*n],self.clocks[:n])
             self.assertEqual(len(refs),n)
             self.assertEqual(net,'SYNTHETIC_TEST_ONLY')
+    def test_full_os_bracket(self):
+        # Synthetic only: actual archived old batch has no end bracket.
+        clocks=copy.deepcopy(self.clocks)
+        for q in clocks:
+            q['osEndElapsed']=q['osElapsed']+12;q['osEndWall']=q['osWall']+12
+            q['observedElapsed']=q['osEndElapsed']+1;q['observedWall']=q['osEndWall']+1
+        self.assertEqual(len(evidence(self.raw,clocks,require_bracket=True)[2]),5)
+        with self.assertRaises(ValueError):evidence(self.raw,self.clocks,require_bracket=True)
+        late=copy.deepcopy(clocks);late[0]['osEndElapsed']=late[0]['osElapsed']+21
+        late[0]['osEndWall']=late[0]['osWall']+21;late[0]['observedElapsed']=late[0]['osEndElapsed']+1;late[0]['observedWall']=late[0]['osEndWall']+1
+        with self.assertRaises(ValueError):evidence(self.raw,late,require_bracket=True)
+        bad=copy.deepcopy(clocks);bad[0]['osEndWall']+=6;bad[0]['observedWall']+=6
+        with self.assertRaises(ValueError):evidence(self.raw,bad,require_bracket=True)
     def test_not_retroactive(self):
         g,_,refs=evidence(self.raw[:8],self.clocks[:3]);p=refs[2]
         for t in (p.elapsed,p.delivered):

@@ -30,6 +30,14 @@ public final class NtsTimeLedgerCheck {
         l=ready();check(l.accept(sample(3),point(48010),"net"),"delayed fourth");
         pts=new ArrayList<>();pts.add(point(48005));h=l.capture(pts,point(48010),"net");
         check(h!=null&&h.bounds.low==sample(2).at(pts.get(0)).low&&h.bounds.high==sample(2).at(pts.get(0)).high,"prior certified delivery not retroactive renewal");
+        l=ready();check(l.accept(new NtsTimeLedger.Sample("g",uid(3),"net",W+48000,M+48000,W+48800,W+48890,
+            W+48850,M+48001,W+48001,M+48013,W+48013),point(48014),"net"),"synthetic 12ms full bracket agrees at both endpoints");
+        l=ready();check(!l.accept(new NtsTimeLedger.Sample("g",uid(3),"net",W+48000,M+48000,W+48800,W+48890,
+            W+48550,M+48000,W+48000,M+48012,W+48012),point(48014),"net"),"start-only OS comparator would accept; full bracket refuses");
+        l=ready();check(!l.accept(new NtsTimeLedger.Sample("g",uid(3),"net",W+48000,M+48000,W+48800,W+48890,
+            W+48850,M+48000,W+48000,M+48021,W+48021),point(48022),"net"),"21ms read rejected");
+        l=ready();check(!l.accept(new NtsTimeLedger.Sample("g",uid(3),"net",W+48000,M+48000,W+48800,W+48890,
+            W+48850,M+48000,W+48000,M+48012,W+48018),point(48019),"net"),"raw 6ms continuity mismatch rejected");
         l=ready();l.revoke("owner stop");check(l.current(point(32000),"net")==null,"explicit revocation");
         System.out.println("NtsTimeLedger checks="+checks+" (synthetic; no market or runtime activation)");
     }

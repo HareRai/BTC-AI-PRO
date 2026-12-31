@@ -10,7 +10,7 @@ from receipt_replay import replay
 from projection_study import Receipt,Point,build_hull
 from market_projection_study import prefix,assess,raw_points
 
-def evidence(rows,clocks):
+def evidence(rows,clocks,*,require_bracket=False):
     require(type(rows) is list and type(clocks) is list and 3<=len(clocks)<=9 and len(rows)==2+len(clocks)*2,'exact completed reference pairs')
     require(all(type(r) is dict for r in rows+clocks),'reference record shape')
     head,tls=rows[:2];generation=head.get('generation')
@@ -23,7 +23,9 @@ def evidence(rows,clocks):
         a,r=rows[2+i*2:4+i*2];uid=r.get('uid_sha256')
         require(a.get('kind')=='attempt' and r.get('kind')=='authenticated_sample' and a.get('index')==r.get('index')==i and a.get('generation')==r.get('generation')==generation and r.get('conditional_valid') is True,'actual native lineage')
         require(all(a[k]==r[k] for k in ('m0_ns','w0_ns','boot0_ns')),'attempt mismatch')
-        require(set(c)=={'generation','uid','osTime','osElapsed','osWall','observedWall','observedElapsed','network'} and c['generation']==generation and c['uid']==uid and c['network']==network,'actual Java delivery lineage')
+        keys={'generation','uid','osTime','osElapsed','osWall','observedWall','observedElapsed','network'}
+        bracket={'osEndElapsed','osEndWall'}
+        require((set(c)==keys|bracket or not require_bracket and set(c)==keys) and c['generation']==generation and c['uid']==uid and c['network']==network,'actual Java delivery lineage')
         require(uid not in seen,'duplicate reference');seen.add(uid)
         require(r['ntp_destination'] in ('time.cloudflare.com:123','162.159.200.1:123','162.159.200.123:123','[2606:4700:f1::1]:123','[2606:4700:f1::123]:123'),'reference destination')
         if dest is None:dest=r['ntp_destination']
@@ -38,8 +40,13 @@ def evidence(rows,clocks):
         q=replay(r);m=r['boot1_ns']//1000000;w=r['w1_ns']//1000000
         lo=q['low_epoch_ms']-1;hi=q['high_epoch_ms']+1
         a,b,u,v,t=(c[k] for k in ('osElapsed','observedElapsed','osWall','observedWall','osTime'))
-        require(mono(a) and mono(b) and epoch(u) and epoch(v) and epoch(t) and 0<=b-m<=2000 and abs(a-m)<=2000 and b>=a and abs((v-w)-(b-m))<=10 and abs((u-w)-(a-m))<=10,'Java/Go delivery clock continuity')
-        delta=a-m;pad=drift(abs(delta));require(lo+delta-pad-250<=t<=hi+delta+pad+250,'OS reject-only disagreement')
+        ae=c.get('osEndElapsed',a);ue=c.get('osEndWall',u)
+        require(mono(a) and mono(b) and mono(ae) and epoch(u) and epoch(v) and epoch(t) and epoch(ue) and
+                0<=a-m<=b-m<=2000 and a<=ae<=b and 0<=ae-a<=20 and u<=ue<=v and
+                abs((ue-u)-(ae-a))<=5 and abs((v-w)-(b-m))<=10 and
+                abs((u-w)-(a-m))<=10 and abs((ue-w)-(ae-m))<=10,'Java/Go delivery clock continuity or OS bracket')
+        d0=a-m;d1=ae-m;p0=drift(d0);p1=drift(d1)
+        require(max(lo+d0-p0,lo+d1-p1)-250<=t<=min(hi+d0+p0,hi+d1+p1)+250,'OS reject-only disagreement')
         if previous_os:
             pm,pt,pa,pw=previous_os
             require(m-pm>=16000 and abs((t-pt)-(a-pa))<=20 and abs((w-pw)-(m-pm))<=10,'Java renewal continuity')
@@ -47,13 +54,13 @@ def evidence(rows,clocks):
         receipts.append(Receipt(generation,uid,m,w,lo,hi,b,v))
     return generation,network,receipts
 
-def native_replay(packet,periods,proof,*,full):
+def native_replay(packet,periods,proof,*,full,allow_legacy=False):
     out={'prefix_ok':False,'conditional_both_endpoints_accept':False,'ready':False,'publish':False,'utc_authority_established':False}
     try:
         require(type(proof) is dict and set(proof)=={'kind','marketSession','generation','network','capturedWall','capturedElapsed','samples','attemptPending','rows','os','hull','ready','publish'},'native proof shape')
-        require(proof['kind']=='native-nts-capture-research-v1' and integer(proof['marketSession']) and proof['marketSession']==packet['session'] and proof['marketSession']>0 and proof['ready'] is False and proof['publish'] is False and type(proof['attemptPending']) is bool,'native proof scope')
+        require((proof['kind']=='native-nts-capture-research-v2' or allow_legacy and proof['kind']=='native-nts-capture-research-v1') and integer(proof['marketSession']) and proof['marketSession']==packet['session'] and proof['marketSession']>0 and proof['ready'] is False and proof['publish'] is False and type(proof['attemptPending']) is bool,'native proof scope')
         require(integer(proof['samples']) and proof['samples']==len(proof['os']),'native reference count')
-        generation,network,refs=evidence(proof['rows'],proof['os'])
+        generation,network,refs=evidence(proof['rows'],proof['os'],require_bracket=proof['kind']=='native-nts-capture-research-v2')
         require(generation==proof['generation'] and network==proof['network'],'native proof identity')
         w,m=packet['wall'],packet['elapsed'];cw,cm=proof['capturedWall'],proof['capturedElapsed']
         require(epoch(cw) and mono(cm) and 0<=cm-m<=(15000 if full else 6000) and 0<=cw-w<=(15000 if full else 6000) and abs((cw-w)-(cm-m))<=10,'native proof delivery bound')

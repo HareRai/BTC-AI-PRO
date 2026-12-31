@@ -37,6 +37,9 @@ final class NtsReceiptMath {
      * immediately after receiving the native callback. They are reject-only
      * corroboration by NtsTimeLedger, not used to choose interval endpoints. */
     static NtsTimeLedger.Sample derive(WireReceipt r,long osTime,long osElapsed,long osWall){
+        return derive(r,osTime,osElapsed,osWall,osElapsed,osWall);
+    }
+    static NtsTimeLedger.Sample derive(WireReceipt r,long osTime,long osElapsed,long osWall,long osEndElapsed,long osEndWall){
         if(r==null||!r.authenticated||!r.conditional||r.ready||r.publish||!"time.cloudflare.com".equals(r.source)||!destination(r.destination)||r.version!=4||r.leap!=0||r.stratum<1||r.stratum>15)return null;
         if(!epochNs(r.w0)||!epochNs(r.w1)||!epochNs(r.t1)||!epochNs(r.t2)||!epochNs(r.t3)||!epochNs(r.t4)||!epochNs(r.reference)||
            !coordinate(r.m0)||!coordinate(r.m1)||!coordinate(r.b0)||!coordinate(r.b1)||r.m1<=r.m0||r.b1<r.b0||r.w1<r.w0)return null;
@@ -56,6 +59,6 @@ final class NtsReceiptMath {
         // Extra 1ms on both sides preserves phase when truncating boot nanos.
         long low=(r.t3-root-pad)/MILLION-1L,high=(r.t2+d+root+pad+MILLION-1L)/MILLION+1L;
         if(low>high||high-low>300L)return null;
-        return new NtsTimeLedger.Sample(r.gen,r.uid,r.network,r.w1/MILLION,r.b1/MILLION,low,high,osTime,osElapsed,osWall);
+        return new NtsTimeLedger.Sample(r.gen,r.uid,r.network,r.w1/MILLION,r.b1/MILLION,low,high,osTime,osElapsed,osWall,osEndElapsed,osEndWall);
     }
 }

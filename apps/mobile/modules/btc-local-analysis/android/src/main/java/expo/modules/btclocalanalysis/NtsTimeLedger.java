@@ -14,7 +14,7 @@ import java.util.Set;
  * Android elapsedRealtime/UTC-wall domains, not modified wall timestamps. */
 final class NtsTimeLedger {
     static final long MAX_AGE=45000L, MAX_WIDTH=300L, MIN_GAP=16000L,
-        MAX_CAPTURE=95000L, RAW_CONTINUITY=10L, OS_AGREEMENT=250L;
+        MAX_CAPTURE=95000L, RAW_CONTINUITY=10L, OS_AGREEMENT=250L, OS_READ_BRACKET=20L;
     private static final long MIN_EPOCH=1500000000000L,MAX_EPOCH=9999999999999L;
     private static boolean epoch(long t){return t>=MIN_EPOCH&&t<=MAX_EPOCH;}
     private static boolean elapsed(long t){return t>=0L&&t<Long.MAX_VALUE-200000L;}
@@ -39,11 +39,15 @@ final class NtsTimeLedger {
         final String generation,uid,network;
         final Point point;
         final Bounds bounds;
-        final long osTime,osElapsed,osWall;
+        final long osTime,osElapsed,osWall,osEndElapsed,osEndWall;
         Sample(String generation,String uid,String network,long wall,long elapsed,long low,long high,
                long osTime,long osElapsed,long osWall){
+            this(generation,uid,network,wall,elapsed,low,high,osTime,osElapsed,osWall,osElapsed,osWall);
+        }
+        Sample(String generation,String uid,String network,long wall,long elapsed,long low,long high,
+               long osTime,long osElapsed,long osWall,long osEndElapsed,long osEndWall){
             this.generation=generation;this.uid=uid;this.network=network;this.point=new Point(wall,elapsed);
-            this.bounds=new Bounds(low,high);this.osTime=osTime;this.osElapsed=osElapsed;this.osWall=osWall;
+            this.bounds=new Bounds(low,high);this.osTime=osTime;this.osElapsed=osElapsed;this.osWall=osWall;this.osEndElapsed=osEndElapsed;this.osEndWall=osEndWall;
         }
         Bounds at(Point p){
             if(p==null||!epoch(p.wall)||!elapsed(p.elapsed))return null;
@@ -90,10 +94,19 @@ final class NtsTimeLedger {
         if(receipts.size()>1024)return deny("reference session evidence cap");
         long w=s.point.wall,m=s.point.elapsed;
         if(!epoch(w)||!elapsed(m)||!epoch(observed.wall)||!elapsed(observed.elapsed)||observed.elapsed<m||observed.elapsed-m>2000L||Math.abs((observed.wall-w)-(observed.elapsed-m))>RAW_CONTINUITY||!s.bounds.valid()||s.bounds.low<w-5000L||s.bounds.high>w+5000L)return deny("reference interval or clock range");
-        if(!epoch(s.osWall)||!epoch(s.osTime)||!elapsed(s.osElapsed)||Math.abs(s.osElapsed-m)>2000L||Math.abs((s.osWall-w)-(s.osElapsed-m))>RAW_CONTINUITY)return deny("independent OS time unavailable");
-        // Auxiliary OS time can only reject; it never narrows any interval.
-        long osDelta=s.osElapsed-m,pad=drift(Math.abs(osDelta));
-        if(s.osTime<s.bounds.low+osDelta-pad-OS_AGREEMENT||s.osTime>s.bounds.high+osDelta+pad+OS_AGREEMENT)return deny("independent OS time disagreement");
+        if(!epoch(s.osWall)||!epoch(s.osTime)||!epoch(s.osEndWall)||!elapsed(s.osElapsed)||!elapsed(s.osEndElapsed)||
+            s.osElapsed<m||s.osEndElapsed<s.osElapsed||s.osEndElapsed-s.osElapsed>OS_READ_BRACKET||
+            s.osEndElapsed>observed.elapsed||s.osEndWall<s.osWall||s.osEndWall>observed.wall||
+            Math.abs((s.osEndWall-s.osWall)-(s.osEndElapsed-s.osElapsed))>5L||
+            Math.abs((s.osWall-w)-(s.osElapsed-m))>RAW_CONTINUITY||Math.abs((s.osEndWall-w)-(s.osEndElapsed-m))>RAW_CONTINUITY)return deny("independent OS time unavailable or unbounded read");
+        // Original 20ms comparator read bracket restored; the existing 5ms
+        // raw-coordinate continuity and +/-250ms comparator are unchanged.
+        // Require agreement at BOTH bracket endpoints (intersection of
+        // acceptable comparisons), not a permissive union. The comparator
+        // cannot narrow or grant the authenticated interval.
+        long d0=s.osElapsed-m,d1=s.osEndElapsed-m,p0=drift(d0),p1=drift(d1);
+        if(s.osTime<Math.max(s.bounds.low+d0-p0,s.bounds.low+d1-p1)-OS_AGREEMENT||
+            s.osTime>Math.min(s.bounds.high+d0+p0,s.bounds.high+d1+p1)+OS_AGREEMENT)return deny("independent OS time disagreement");
         if(latest!=null){
             long d=m-latest.point.elapsed;
             if(d<MIN_GAP||d>MAX_AGE||w<latest.point.wall||Math.abs((w-latest.point.wall)-d)>RAW_CONTINUITY)return deny("reference cadence or clock discontinuity");

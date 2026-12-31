@@ -98,17 +98,18 @@ final class NtsStreamingProvider implements AutoCloseable {
             long os;
             try{os=SystemClock.currentNetworkTimeClock().millis();}
             catch(RuntimeException e){deniedCoordinate=new JSONObject().put("phase","os_read").put("elapsed",a).put("wall",w).put("exception",e.getClass().getSimpleName()).toString();return fail("OS network clock unavailable");}
-            long osEnd=SystemClock.elapsedRealtime();
-            deniedCoordinate=new JSONObject().put("phase","os_bracket").put("elapsed",a).put("wall",w).put("os",os).put("endElapsed",osEnd).toString();
-            if(osEnd<a||osEnd-a>5L)return fail("OS corroboration clock read bound");
+            long osEnd=SystemClock.elapsedRealtime(),osEndWall=System.currentTimeMillis();
+            deniedCoordinate=new JSONObject().put("phase","os_bracket").put("elapsed",a).put("wall",w).put("os",os).put("endElapsed",osEnd).put("endWall",osEndWall).toString();
+            if(osEnd<a||osEnd-a>NtsTimeLedger.OS_READ_BRACKET||osEndWall<w||Math.abs((osEndWall-w)-(osEnd-a))>5L)
+                return fail("OS corroboration clock read bracket or raw continuity");
             int stratum=Math.toIntExact(n(j,"stratum")),leap=Math.toIntExact(n(j,"leap"));
             NtsReceiptMath.WireReceipt raw=new NtsReceiptMath.WireReceipt(generation,str(j,"uid_sha256"),network,str(j,"source"),str(j,"ntp_destination"),str(j,"public_header_hex"),true,true,false,false,4,stratum,leap,
                 n(j,"m0_ns"),n(j,"m1_ns"),n(j,"boot0_ns"),n(j,"boot1_ns"),n(j,"w0_ns"),n(j,"w1_ns"),n(j,"t1_ns"),n(j,"t2_ns"),n(j,"t3_ns"),n(j,"t4_ns"),n(j,"reference_ns"),n(j,"root_delay_ns"),n(j,"root_dispersion_ns"),n(j,"precision_ns"),n(j,"round_trip_ns"));
-            NtsTimeLedger.Sample sample=NtsReceiptMath.derive(raw,os,a,w);NtsTimeLedger.Point observed=now();
+            NtsTimeLedger.Sample sample=NtsReceiptMath.derive(raw,os,a,w,osEnd,osEndWall);NtsTimeLedger.Point observed=now();
             if(sample==null)return fail("native independent receipt arithmetic rejected");
             deniedCoordinate=new JSONObject(deniedCoordinate).put("phase","ledger_accept").put("observedElapsed",observed.elapsed).put("observedWall",observed.wall).put("low",sample.bounds.low).put("high",sample.bounds.high).toString();
             if(!ledger.accept(sample,observed,activeNetwork()))return fail("native reference rejected: "+ledger.reason());
-            corroboration.add(new JSONObject().put("generation",generation).put("uid",raw.uid).put("osTime",os).put("osElapsed",a).put("osWall",w).put("observedWall",observed.wall).put("observedElapsed",observed.elapsed).put("network",network).toString());
+            corroboration.add(new JSONObject().put("generation",generation).put("uid",raw.uid).put("osTime",os).put("osElapsed",a).put("osWall",w).put("osEndElapsed",osEnd).put("osEndWall",osEndWall).put("observedWall",observed.wall).put("observedElapsed",observed.elapsed).put("network",network).toString());
             pendingAttempt=false;index++;failure=ledger.reason();deniedCoordinate="";return true;
         }catch(Exception e){return fail("native receipt or OS corroboration refused: "+e.getClass().getSimpleName());}
     }
@@ -132,7 +133,7 @@ final class NtsStreamingProvider implements AutoCloseable {
             JSONArray completed=new JSONArray(),os=new JSONArray();
             for(int i=0;i<2+2*index;i++)completed.put(new JSONObject(rows.get(i)));
             for(String line:corroboration)os.put(new JSONObject(line));
-            JSONObject result=new JSONObject().put("kind","native-nts-capture-research-v1")
+            JSONObject result=new JSONObject().put("kind","native-nts-capture-research-v2")
                 .put("marketSession",marketSession).put("generation",generation).put("network",network)
                 .put("capturedWall",observed.wall).put("capturedElapsed",observed.elapsed)
                 .put("samples",index).put("attemptPending",pendingAttempt)
