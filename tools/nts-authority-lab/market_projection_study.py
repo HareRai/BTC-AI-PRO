@@ -77,3 +77,26 @@ def assess(packet,periods,receipts,generation):
     except (ValueError,TypeError,KeyError,IndexError,AttributeError,ArithmeticError,UnicodeError) as e:
         result['reason']=str(e)[:200];result['raw_sha256']=before
     return result
+
+
+def prefix(packet,receipts,generation):
+    from reference_clock import frame_points,packet_span,projected
+    from live_replay import check_live_prefix
+    out={'prefix_ok':False,'ready':False,'publish':False,'utc_authority_established':False}
+    try:
+        require(packet.get('admissionMode')=='closed-dual-v1' and packet.get('riskInputs') in (None,{}),'prefix scope')
+        w,m,end,finish=packet_span(packet)
+        points=[Point(w,m),Point(end,finish)]
+        for f in packet['frames']:points.append(Point(f['wall'],f['elapsed']))
+        h=build_hull(sorted(points,key=lambda p:(p.elapsed,p.wall)),receipts,generation)
+        a=CoordinateView(w,m,h.low,h.high,h);frame_points(packet,a)
+        before=digest(packet,None);results=[]
+        for i in (0,1):
+            p,_=projected(packet,None,a,i);results.append(check_live_prefix(p))
+        require(before==digest(packet,None),'raw prefix changed')
+        require(all(r.get('ready') is False and r.get('publish') is False for r in results),'unexpected endpoint readiness')
+        out['endpoint_reasons']=[r.get('reason') for r in results]
+        if all(r.get('prefix_ok') is True for r in results):out['prefix_ok']=True
+        else:out['pending']=all(r.get('prefix_ok') is True or r.get('reason') in ('初始连接心跳缺失或超时','逐笔成交通道订阅未确认') for r in results)
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,ArithmeticError,UnicodeError) as e:out['reason']=str(e)[:160]
+    return out

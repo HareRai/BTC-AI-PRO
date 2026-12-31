@@ -5,7 +5,7 @@ establish real market acceptance. Run with original packed risk runtime.
 from copy import deepcopy
 import json,unittest
 from projection_study import Receipt
-from market_projection_study import assess,digest
+from market_projection_study import assess,digest,prefix
 from check_dual_observation import packet
 
 
@@ -18,6 +18,8 @@ class MarketProjection(unittest.TestCase):
     def test_dual_control_no_publication_and_raw_immutable(self):
         p,r,refs=fixture();before=digest(p,r);out=assess(p,r,refs,'synthetic');self.assertTrue(out['conditional_both_endpoints_accept'],out)
         self.assertFalse(out['ready']);self.assertFalse(out['publish']);self.assertEqual(before,digest(p,r))
+    def test_prefix_only_nonpublishing(self):
+        p,r,refs=fixture();p.pop('riskInputs');out=prefix(p,refs,'synthetic');self.assertTrue(out['prefix_ok'],out);self.assertFalse(out['ready']);self.assertFalse(out['publish'])
     def test_future_frame_uncertain(self):
         p,r,refs=fixture();f=p['frames'][-1];raw=json.loads(f['raw']);raw['data'][0]['T']=f['wall']+500;f['raw']=json.dumps(raw)
         out=assess(p,r,refs,'synthetic');self.assertFalse(out['conditional_both_endpoints_accept']);self.assertIn('future',out['reason'])
