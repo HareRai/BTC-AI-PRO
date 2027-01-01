@@ -1,0 +1,62 @@
+name: Phase 8 native immutable accepted source slice actual archive replay
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths: ['.github/workflows/phase8-nts-accepted-native-slice.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-prior-archive:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Read exact already public original workflow artifacts (no new raw upload)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/actual-prior-archive";mkdir -p "$base"
+          for id in 18404296308 18403987054 18404320765; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$base/source-turnover-$id.zip"
+          done
+      - name: Independently reproduce exact actual sanitized callback prior ranges
+        run: |
+          set -euo pipefail
+          prep=tools/nts-accepted-native-slice
+          archived=tools/nts-product-prior-archive
+          base="$RUNNER_TEMP/actual-prior-archive"
+          original=apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis
+          prior=tools/nts-product-native-prior-proof
+          python "$prep/prepare_accepted_slice.py" "$original" "$base/src" "$prior"
+          mkdir -p "$base/classes"
+          javac --release 11 -d "$base/classes" "$base/src/"*.java "$prep/NtsActualAcceptedSliceReplay.java" "$prep/NtsAcceptedSliceCheck.java" "$prior/NtsPriorPointProofResearch.java" "$prior/NtsPriorPointProofCheck.java"
+          java -cp "$base/classes" expo.modules.btclocalanalysis.NtsPriorPointProofCheck
+          java -cp "$base/classes" expo.modules.btclocalanalysis.NtsAcceptedSliceCheck
+          python tools/android-runtime-lab/pack.py backend "$base/base.json"
+          python tools/runtime-risk-proof/prepare_live.py backend "$base/base.json" "$base/source.json"
+          python tools/runtime-risk-proof/prepare_inputs.py backend "$base/source.json" "$base/risk.json"
+          python - "$base" <<'PY'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1]);source=json.loads((root/'source.json').read_text());risk=json.loads((root/'risk.json').read_text())
+          for name in ('reference_clock.py','interval_study.py','receipt_replay.py','projection_study.py','market_projection_study.py','native_capture_replay.py'):
+              assert name not in risk; risk[name]=source[name]
+          for name,code in risk.items():
+              file=root/'py'/name;file.parent.mkdir(parents=True,exist_ok=True);file.write_text(code)
+          PY
+          PYTHONPATH="$base/py:$GITHUB_WORKSPACE/tools/nts-prior-point-study:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python "$archived/extract_actual_prior.py" "$base" "$base/fixture.tsv"
+          echo '1de3df517833e5f3ecc3b00be8af08dade2a296d950cac0632857db97c7e0e2a  '"$base/fixture.tsv" | sha256sum -c -
+          java -cp "$base/classes" expo.modules.btclocalanalysis.NtsActualAcceptedSliceReplay "$base/fixture.tsv"
+          git diff --exit-code -- apps/mobile
