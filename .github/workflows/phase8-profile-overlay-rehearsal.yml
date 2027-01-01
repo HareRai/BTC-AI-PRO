@@ -168,18 +168,57 @@ jobs:
           timeout 180 "$adb" wait-for-device
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
           python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" root "$emu" | tee "$e/adb-root.jsonl"
-          "$adb" shell cmd connectivity airplane-mode enable
-          "$adb" shell svc wifi disable
-          "$adb" shell svc data disable
+          # Reuse the already verified v16 overlay offline isolation: block
+          # non-loopback IPv4/IPv6 egress on this disposable emulator, and
+          # independently require Android to report no default network. No
+          # APK installation until stable; never repair state during UI test.
+          test "$("$adb" shell id -u | tr -d '\r')" = 0
+          "$adb" shell 'iptables -w -I OUTPUT 1 ! -o lo -j REJECT'
+          "$adb" shell 'ip6tables -w -I OUTPUT 1 ! -o lo -j REJECT'
+          "$adb" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'
+          "$adb" shell 'ip6tables -w -C OUTPUT ! -o lo -j REJECT'
+          "$adb" shell 'iptables -w -S OUTPUT; ip6tables -w -S OUTPUT' > "$e/offline-firewall-before.txt"
           "$adb" shell cmd uimode night yes
+          stable=0
+          for n in $(seq 1 45); do
+            "$adb" shell cmd connectivity airplane-mode enable
+            "$adb" shell svc wifi disable
+            "$adb" shell svc data disable
+            "$adb" shell dumpsys connectivity > "$e/offline-connectivity.txt"
+            if grep -Eiq '^Active default network: (none|null)[[:space:]]*$' "$e/offline-connectivity.txt" && [ "$("$adb" shell settings get global airplane_mode_on | tr -d '\r')" = 1 ]; then
+              stable=$((stable+1))
+            else
+              stable=0
+            fi
+            printf '%s stable=%s\n' "$(date -u +%FT%TZ)" "$stable" >> "$e/offline-stability.txt"
+            if [ "$stable" -ge 10 ]; then break; fi
+            sleep 2
+          done
+          test "$stable" -ge 10
           offline_check() {
             local label="$1"
             test "$("$adb" shell settings get global airplane_mode_on | tr -d '\r')" = 1
             "$adb" shell dumpsys connectivity > "$e/$label-connectivity.txt"
-            grep -Eiq '^Active default network: (none|null)[[:space:]\r]*$' "$e/$label-connectivity.txt"
+            grep -Eiq '^Active default network: (none|null)[[:space:]]*$' "$e/$label-connectivity.txt"
             "$adb" shell cmd uimode night > "$e/$label-night-mode.txt"
             grep -Eiq 'yes' "$e/$label-night-mode.txt"
+            "$adb" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'
+            "$adb" shell 'ip6tables -w -C OUTPUT ! -o lo -j REJECT'
           }
+          (
+            while true; do
+              conn=$("$adb" shell dumpsys connectivity) || { touch "$e/offline-violation"; exit 1; }
+              mode=$("$adb" shell settings get global airplane_mode_on | tr -d '\r') || { touch "$e/offline-violation"; exit 1; }
+              printf '%s airplane=%s %s\n' "$(date -u +%FT%TZ)" "$mode" "$(printf '%s\n' "$conn" | grep -E '^Active default network:' || true)" >> "$e/offline-monitor.txt"
+              if [ "$mode" != 1 ] || ! grep -Eiq '^Active default network: (none|null)[[:space:]]*$' <<< "$conn"; then
+                printf '%s\n' "$conn" > "$e/offline-violation"
+                exit 1
+              fi
+              sleep 2
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; "$adb" logcat -d -t 500 > "$e/terminal-device-log.txt" 2>&1 || true; timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
           offline_check before-v16
           "$adb" install "$t/old.apk"
           "$adb" install "$t/test.apk"
@@ -206,6 +245,12 @@ jobs:
           grep -q 'PROFILE_OVERLAY_UI_PASS phase=upgrade synthetic=true market=false publication=false' "$e/new-ui.txt"
           ! grep -q 'PROFILE_OVERLAY_UI_REFUSED' "$e/new-ui.txt"
           offline_check after-upgrade
+          "$adb" shell 'iptables -w -S OUTPUT; ip6tables -w -S OUTPUT' > "$e/offline-firewall-after.txt"
+          kill -0 "$monitor"
+          kill "$monitor"
+          wait "$monitor" || true
+          test ! -e "$e/offline-violation"
+          test "$(wc -l < "$e/offline-monitor.txt")" -ge 10
           python "$GITHUB_WORKSPACE/tools/profile-overlay-research/verify_overlay_state.py" "$e"
       - name: Public synthetic disposable UI evidence (not user signer or APK delivery)
         if: always()
