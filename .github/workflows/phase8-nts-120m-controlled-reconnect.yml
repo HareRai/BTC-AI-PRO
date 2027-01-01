@@ -13,6 +13,12 @@ on:
       - 'tools/nts-rolling-study/test_long_audit_parts.py'
       - 'tools/nts-rolling-study/rolling_reference_chain.py'
       - 'tools/nts-rolling-study/test_rolling_reference_chain.py'
+      - 'tools/nts-rolling-study/dual_continuous_study.py'
+      - 'tools/nts-rolling-study/test_research_4h_floor.py'
+      - 'tools/nts-rolling-study/coincident_4h_settlement_check.py'
+      - 'tools/nts-rolling-study/NtsFourHourSettlementCheck.java'
+      - 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/NtsFourHourSettlement.java'
+      - 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/RollingPublicReader.java'
 permissions:
   contents: read
 jobs:
@@ -109,11 +115,19 @@ jobs:
           for k,v in json.load(open(sys.argv[1])).items():
               f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
           PY
-          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m unittest test_exact_closed_cache test_dual_continuous_study test_reconnect_audit test_long_audit_parts -v
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m unittest test_exact_closed_cache test_dual_continuous_study test_reconnect_audit test_long_audit_parts test_research_4h_floor -v
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python ../../tools/nts-rolling-study/coincident_4h_settlement_check.py
       - name: Original exact source overlap history synthetic controls
         run: |
           set -euo pipefail
           PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab:$GITHUB_WORKSPACE/tools/nts-streaming-provider:$GITHUB_WORKSPACE/tools/nts-rolling-study" python -m unittest test_rolling_reference_chain -v
+      - name: Four-hour additional conservative settlement floor synthetic controls
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/nts-four-hour-floor"
+          mkdir -p "$p"
+          javac --release 11 -d "$p" modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/NtsFourHourSettlement.java ../../tools/nts-rolling-study/NtsFourHourSettlementCheck.java
+          java -cp "$p" expo.modules.btclocalanalysis.NtsFourHourSettlementCheck
       - name: Original Java reconnect policy offline controls
         run: |
           set -euo pipefail

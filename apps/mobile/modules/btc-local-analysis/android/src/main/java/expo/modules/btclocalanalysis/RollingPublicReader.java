@@ -37,7 +37,7 @@ final class RollingPublicReader {
         if(RollingRestBudget.boundary(wall,step,offset)!=end||
            RollingRestBudget.boundary(b[0],step,offset)!=end||
            RollingRestBudget.boundary(b[1],step,offset)!=end)throw boundary();
-        return Math.max(0L,settle-(b[0]-end));
+        return NtsFourHourSettlement.waitRemaining(wall,b[0],end,settle);
     }
     private RollingRequestPacer.Call guarded(long deadline,long step,long offset,long end,long settle)
         throws InterruptedException,ClosedPairPolicy.Failure{
@@ -93,14 +93,15 @@ final class RollingPublicReader {
         if(i<0)throw new ClosedPairPolicy.Failure(ClosedPairPolicy.Reason.RESPONSE);
         long step=STEPS[i],offset="1w".equals(name)?345600000L:0L;
         long end=budget.before(deadline,active,step,offset,true);
+        long floor=NtsFourHourSettlement.floor(reference!=null,step,offset,RollingRestBudget.settlementFloor(step,offset));
         JSONArray pair=new JSONArray();
         for(int page=0;page<2;page++){
             if(page==1&&budget.before(deadline,active,step,offset,false)!=end)throw boundary();
             if(RollingRestBudget.boundary(clock.wall(),step,offset)!=end)throw boundary();
             requireActive();
-            JSONObject row=ClosedBarReader.readCandles(name,end,guarded(deadline,step,offset,end,page==0?RollingRestBudget.settlementFloor(step,offset):0L));
+            JSONObject row=ClosedBarReader.readCandles(name,end,guarded(deadline,step,offset,end,page==0?floor:0L));
             budget.received(evidence(name,row),deadline,active);
-            if((page==0&&row.getLong("requested")-end<RollingRestBudget.settlementFloor(step,offset))||
+            if((page==0&&row.getLong("requested")-end<floor)||
                 row.getLong("end")!=end||RollingRestBudget.boundary(row.getLong("requested"),step,offset)!=end||
                 RollingRestBudget.boundary(row.getLong("received"),step,offset)!=end||
                 RollingRestBudget.boundary(clock.wall(),step,offset)!=end)throw boundary();

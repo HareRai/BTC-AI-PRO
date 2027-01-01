@@ -57,6 +57,20 @@ def update_pages(updates):
     require(len(result)<=19,'original REST count cap')
     return result
 
+FOUR_HOUR_MIN_SETTLE=22000
+
+def require_research_4h_floor(updates,env):
+    # Actual 4h pair at +9.004/+12.505s had DIFFERENT just-closed row.
+    # 22s is a conservative additional minimum borrowed from the already
+    # measured other-period policy, NOT evidence 4h has settled by 22s.
+    # Both original strict independent reads still must agree. Only the
+    # first original request is scheduled later; no retry or retiming.
+    for u in updates:
+        if u['kind']=='period' and u['name']=='4h':
+            a=u['pair'][0];q=env.at(Point(a['requested'],a['requestedElapsed']))
+            require(all(boundary('4h',t)==a['end'] and t-a['end']>=FOUR_HOUR_MIN_SETTLE
+                        for t in (a['requested'],*q)),'4h research first read before conservative settlement floor')
+
 class RawReadLedger:
     def __init__(self,env):
         self.env=env;self.last=None;self.starts=[];self.local_stamp_pairs=set()
@@ -207,6 +221,7 @@ class DualContinuousStudy:
             self.env.verify(self.env.session,points,refs)
             if packet['frames']:frame_points(packet,self.env) # original strict per-frame exact causality
             self.ledger.check(pages,s)
+            require_research_4h_floor(packet['updates'],self.env)
             self.cutoff=s;self.next+=len(packet['frames']);bound=self._observed(observed,refs)
             replies=[o.step(transient_delta(packet,self.env,i),bound[i]) for i,o in enumerate(self.workers)]
             require(all(o.observation is not None for o in self.workers) and
