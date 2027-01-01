@@ -36,6 +36,19 @@ jobs:
           python "$prep/prepare_native_prior.py" "$original" "$base/src"
           javac --release 11 -d "$base/classes" "$base/src/"*.java "$prep/NtsPriorPointProofResearch.java" "$prep/NtsPriorPointProofCheck.java"
           java -cp "$base/classes" expo.modules.btclocalanalysis.NtsPriorPointProofCheck | tee "$base/native-synthetic.txt"
-          PYTHONPATH="$GITHUB_WORKSPACE/backend:$GITHUB_WORKSPACE/tools/nts-prior-point-study:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-authority-lab:$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$prep/compare_synthetic_prior.py" "$base/native-synthetic.txt"
+          # Reproduce the original source pack offline; live_core.py is a
+          # generated module, not a directly importable repository path.
+          python tools/android-runtime-lab/pack.py backend "$base/base.json"
+          python tools/runtime-risk-proof/prepare_live.py backend "$base/base.json" "$base/source.json"
+          python tools/runtime-risk-proof/prepare_inputs.py backend "$base/source.json" "$base/risk.json"
+          python - "$base" <<'PY'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1]);source=json.loads((root/'source.json').read_text());risk=json.loads((root/'risk.json').read_text())
+          for name in ('reference_clock.py','interval_study.py','receipt_replay.py','projection_study.py','market_projection_study.py','native_capture_replay.py'):
+              assert name not in risk; risk[name]=source[name]
+          for name,code in risk.items():
+              file=root/'py'/name;file.parent.mkdir(parents=True,exist_ok=True);file.write_text(code)
+          PY
+          PYTHONPATH="$base/py:$GITHUB_WORKSPACE/tools/nts-prior-point-study:$GITHUB_WORKSPACE/tools/nts-rolling-study" python "$prep/compare_synthetic_prior.py" "$base/native-synthetic.txt"
           git diff --exit-code -- apps/mobile
           echo 'Synthetic exact-point prior comparison only. No Android device, native authentication, market input, product UI, APK, or publication.'
