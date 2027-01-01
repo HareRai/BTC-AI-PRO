@@ -27,9 +27,14 @@ final class NtsForegroundFrozenView {
         long l=exactLong(a.get(0)),h=exactLong(a.get(1));
         return l>0&&l<=h&&l==actual[0]&&h==actual[1]&&Math.floorDiv(l,60000L)==minute&&Math.floorDiv(h,60000L)==minute;
     }
+    private static boolean exactFields(JSONObject v) {
+        if(v.length()!=FIELDS.size())return false;
+        for(String name:FIELDS)if(!v.has(name))return false;
+        return true;
+    }
     static String render(JSONObject v,long minute,long[] actualPrepare,long[] actualFinal) {
         try{
-            if(v==null||minute<=0||!v.keySet().equals(FIELDS)||!Boolean.FALSE.equals(v.opt("current"))||
+            if(v==null||minute<=0||!exactFields(v)||!Boolean.FALSE.equals(v.opt("current"))||
                 !Boolean.FALSE.equals(v.opt("publish"))||!Boolean.FALSE.equals(v.opt("ready"))||
                 exactLong(v.get("minute"))!=minute||!interval(v.getJSONArray("analysis_interval"),actualPrepare,minute)||
                 !interval(v.getJSONArray("decision_interval"),actualFinal,minute))return null;

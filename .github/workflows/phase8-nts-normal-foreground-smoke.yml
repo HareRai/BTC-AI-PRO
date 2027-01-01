@@ -1,4 +1,5 @@
 name: Phase 8 normal Android foreground integrated smoke (isolated)
+# Targeted retest after the two actual javac failures in run 53192330951.
 on:
   push:
     branches: [feat/phase8-production-release]

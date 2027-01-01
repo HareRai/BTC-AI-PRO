@@ -300,7 +300,7 @@ final class NtsForegroundRolling {
                 need(batchBounds!=null,"fixed batch cutoff");
                 JSONObject r=evaluate("step",delta(b,update),deadline);
                 need(r.getLong("next_frame")==b.next(),"exact native sequence");
-                lastWall=b.wall;lastElapsed=b.elapsed;steps++;
+                lastWall=b.wall;lastElapsed=b.elapsed;
                 JSONArray n=r.optJSONArray("needs");List<String> names=new ArrayList<>();
                 Set<String> known=new HashSet<>(Arrays.asList("period:1m","period:5m","period:15m","period:30m","period:1h","period:4h","period:1d","period:1w","risk:contracts","risk:premiumIndex","risk:fundingRate"));
                 need(n!=null&&n.length()<=11,"original refresh list");
