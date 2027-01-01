@@ -234,6 +234,16 @@ jobs:
           ) &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true; "$adb" logcat -d -t 500 > "$e/terminal-device-log.txt" 2>&1 || true; timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          # Require the original minimum count while the independent monitor
+          # is alive before installation. Fast worker completion cannot cut
+          # the observation short. The same monitor runs through all tests.
+          for n in $(seq 1 45); do
+            kill -0 "$monitor"
+            test ! -e "$e/offline-violation"
+            if [ -f "$e/offline-monitor.txt" ] && [ "$(wc -l < "$e/offline-monitor.txt")" -ge 10 ]; then break; fi
+            sleep 2
+          done
+          test "$(wc -l < "$e/offline-monitor.txt")" -ge 10
           offline_check before-native-port
           "$adb" install "$t/app.apk"
           "$adb" install "$t/test.apk"
