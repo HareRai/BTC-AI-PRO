@@ -86,16 +86,44 @@ final class NtsInitialEvidenceCapture {
             ClosedPairPolicy.liveWindowDelay(b.high)==0L&&boundary(wall,300000L,0)==boundary(b.low,300000L,0)&&
             boundary(wall,300000L,0)==boundary(b.high,300000L,0);
     }
+    private NtsTimeLedger.Bounds boundsAt(long wall,long elapsed){
+        return fixed==null?provider.external(wall,elapsed):provider.rollingExternal(fixed,session,wall,elapsed);
+    }
     private boolean exact(String label,long wanted,long wall,long elapsed){
-        NtsTimeLedger.Bounds b=fixed==null?provider.external(wall,elapsed):provider.rollingExternal(fixed,session,wall,elapsed);
+        return exactAt(label,wanted,wall,boundsAt(wall,elapsed));
+    }
+    private boolean exactAt(String label,long wanted,long wall,NtsTimeLedger.Bounds b){
         if(b==null)return false;
         long t=step(label);
         if(t==0L)return Arrays.asList(PublicRiskReader.INPUTS).contains(label);
         long offset="1w".equals(label)?345600000L:0L;
         return boundary(wall,t,offset)==wanted&&boundary(b.low,t,offset)==wanted&&boundary(b.high,t,offset)==wanted;
     }
+    /** Wait only BEFORE the last original pair is anchored, with the
+     * existing socket, fixed reference, pacing and 95s initial budget.
+     * The original exact request, response and full snapshot gates remain
+     * unchanged; if time ran out we fail rather than retry. */
+    private boolean awaitInitialMinutePair()throws InterruptedException{
+        while(active()){
+            long wall=clock.wall(),elapsed=clock.elapsed();
+            NtsTimeLedger.Bounds b=boundsAt(wall,elapsed);
+            if(b==null)return false;
+            long wait=NtsInitialMinuteWindow.delay(wall,b.low,b.high);
+            // Two original pacing gaps plus the existing full handoff
+            // reserve must still fit. This is a scheduling minimum, not
+            // guaranteed HTTP time; exact old deadline still enforced.
+            if(wait<0L||wait+2L*ClosedPairPolicy.REQUEST_GAP_MS+15000L>=deadline-elapsed)return false;
+            if(wait==0L)return true;
+            clock.sleep(Math.min(wait,100L));
+        }
+        return false;
+    }
     private ClosedPairPolicy.Failure abort(ClosedPairPolicy.Reason reason,String message){
         aborted=true;refusal=message;return new ClosedPairPolicy.Failure(reason);
+    }
+    private static String boundaryDiagnostic(String label,long end,long wall,long elapsed,NtsTimeLedger.Bounds b){
+        return "period="+label+" wanted="+end+" rawWall="+wall+" rawElapsed="+elapsed+
+            (b==null?" reference=unavailable":" low="+b.low+" high="+b.high);
     }
     private RollingRequestPacer.Call guard(RollingRequestPacer pace,String label,long end){
         final RollingRequestPacer.Call real=pace.call(deadline,this::active);
@@ -105,11 +133,15 @@ final class NtsInitialEvidenceCapture {
                 if(!active()||attempts>=19||!ORDER[attempts].equals(label))throw abort(ClosedPairPolicy.Reason.CANCELLED,"original read count/order/owner");
                 ClosedPairPolicy.PUBLIC_QUOTA.requireReady(clock.elapsed());
                 RollingRequestPacer.Stamp stamp=real.begin();
-                if(!exact(label,end,stamp.wall(),stamp.elapsed()))throw abort(ClosedPairPolicy.Reason.BOUNDARY,"raw and independent request boundary/reference disagree");
+                NtsTimeLedger.Bounds b=boundsAt(stamp.wall(),stamp.elapsed());
+                if(!exactAt(label,end,stamp.wall(),b))throw abort(ClosedPairPolicy.Reason.BOUNDARY,
+                    "raw and independent request boundary/reference disagree "+boundaryDiagnostic(label,end,stamp.wall(),stamp.elapsed(),b));
                 attempts++;issued=stamp;return stamp;
             }
             public void received(RollingRequestPacer.Stamp s,long wall,long elapsed)throws ClosedPairPolicy.Failure{
-                if(s!=issued||!active()||!exact(label,end,wall,elapsed))throw abort(ClosedPairPolicy.Reason.BOUNDARY,"raw and independent response boundary/reference disagree");
+                NtsTimeLedger.Bounds b=s==issued&&active()?boundsAt(wall,elapsed):null;
+                if(s!=issued||!active()||!exactAt(label,end,wall,b))throw abort(ClosedPairPolicy.Reason.BOUNDARY,
+                    "raw and independent response boundary/reference disagree "+boundaryDiagnostic(label,end,wall,elapsed,b));
                 real.received(s,wall,elapsed);
             }
         };
@@ -240,6 +272,7 @@ final class NtsInitialEvidenceCapture {
                     if(r.reason!=null||r.pages.size()!=1)return result(false,aborted?refusal:"risk read refused",lastEnvelope);
                     risks.put(risk,r.pages.get(0));initialReads.add(entry(risk,r.pages.get(0)));
                 }
+                if("1m".equals(name)&&!awaitInitialMinutePair())return result(false,"no safe initial minute pair window within original deadline",lastEnvelope);
                 ClosedPairPolicy.Result<JSONObject> r=sampler.read(name,STEPS[i],"1w".equals(name)?345600000L:0L,reader,this::active);
                 if(r.reason!=null||r.pages.size()!=2)return result(false,aborted?refusal:"closed pair refused",lastEnvelope);
                 JSONArray pair=new JSONArray();for(JSONObject row:r.pages){pair.put(row);initialReads.add(entry(name,row));}periods.put(name,pair);

@@ -45,6 +45,13 @@ jobs:
       - run: bash scripts/verify-local-analysis.sh
       - run: npm run check && npm test
       - run: node ../../tools/android-runtime-lab/test_nts_rolling_page.cjs && node ../../tools/android-runtime-lab/test_nts_rolling_worker_precision.cjs
+      - name: Initial minute request scheduling only synthetic controls
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/initial-minute-window"
+          mkdir -p "$p"
+          javac --release 11 -d "$p" modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/NtsInitialMinuteWindow.java ../../tools/nts-rolling-study/NtsInitialMinuteWindowCheck.java
+          java -cp "$p" expo.modules.btclocalanalysis.NtsInitialMinuteWindowCheck
       - name: Build exact independent clock JNI libraries for disposable app only
         run: |
           set -euo pipefail
