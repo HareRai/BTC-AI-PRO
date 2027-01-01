@@ -77,7 +77,15 @@ jobs:
           lab="$GITHUB_WORKSPACE/tools/android-runtime-lab"
           python "$GITHUB_WORKSPACE/tools/nts-prior-point-study/stage_candidate.py" "$GITHUB_WORKSPACE"
           cp "$lab/NtsRollingPortLab.java" modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/
-          cp "$lab/nts-rolling-worker.js" "$assetroot/risk-worker.js"
+          candidate="$GITHUB_WORKSPACE/tools/nts-prior-point-study"
+          python - "$lab/nts-rolling-worker.js" "$candidate/nts-rolling-worker.js" <<'PY'
+          import pathlib,sys
+          original=pathlib.Path(sys.argv[1]).read_text();new=pathlib.Path(sys.argv[2]).read_text()
+          marker='"rolling_worker_protocol.py","exact_closed_cache.py"]);'
+          assert original.count(marker)==1
+          assert new==original.replace(marker,'"rolling_worker_protocol.py","exact_closed_cache.py","prior_point_envelope.py","prior_dual_guard.py"]);')
+          PY
+          cp "$candidate/nts-rolling-worker.js" "$assetroot/risk-worker.js"
           python - "$assetroot" "$GITHUB_WORKSPACE/tools" <<'PYCODE'
           import json,sys,pathlib
           root=pathlib.Path(sys.argv[1]);tools=pathlib.Path(sys.argv[2])
@@ -93,6 +101,7 @@ jobs:
           joint=dict(original,**extra);assert all(joint[k]==v for k,v in original.items())
           (root/'risk-subset.json').write_text(json.dumps(joint,ensure_ascii=False))
           PYCODE
+          node "$candidate/test_prior_worker_bundle.cjs" "$assetroot/risk-worker.js" "$assetroot/risk-subset.json"
       - name: Original cold-vs-exact-closed-cache synthetic invariants
         run: |
           set -euo pipefail
