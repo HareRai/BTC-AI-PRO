@@ -11,6 +11,8 @@ on:
       - 'tools/nts-rolling-study/replay_actual_long_reconnect.py'
       - 'tools/nts-rolling-study/long_audit_parts.py'
       - 'tools/nts-rolling-study/test_long_audit_parts.py'
+      - 'tools/nts-rolling-study/rolling_reference_chain.py'
+      - 'tools/nts-rolling-study/test_rolling_reference_chain.py'
 permissions:
   contents: read
 jobs:
@@ -108,6 +110,10 @@ jobs:
               f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
           PY
           PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m unittest test_exact_closed_cache test_dual_continuous_study test_reconnect_audit test_long_audit_parts -v
+      - name: Original exact source overlap history synthetic controls
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab:$GITHUB_WORKSPACE/tools/nts-streaming-provider:$GITHUB_WORKSPACE/tools/nts-rolling-study" python -m unittest test_rolling_reference_chain -v
       - name: Original Java reconnect policy offline controls
         run: |
           set -euo pipefail

@@ -14,13 +14,16 @@ class RollingReferenceChain:
     def __init__(self,market_session):
         require(integer(market_session) and market_session>0,'native market session')
         self.market_session=market_session;self.generation=None;self.network=None;self.finished=False
-        self.last_index=-1;self.last_pairs={};self.uid_index={};self.header=None;self.last_delivery=None
+        self.last_index=-1;self.accepted_pairs={};self.uid_index={};self.header=None;self.last_delivery=None
     def revoke(self):
-        self.finished=True;self.last_pairs.clear();self.uid_index.clear()
+        self.finished=True;self.accepted_pairs.clear();self.uid_index.clear()
     def accept(self,market_session,first,rows,clocks):
         """Only a contiguous exact overlap of prior validated slice is valid.
         First slice begins at index zero; later slices cannot skip the last
-        previously accepted index or change any overlapping actual receipt.
+        previously accepted index or change any previously accepted actual receipt, including one from
+        an earlier slice needed by a later exact REST request coordinate.
+        Remember only bounded fingerprints of the entire original generation;
+        the submitted proof still contains at most 12 real sample receipts.
         Full source raw audit is separate; proof slice is bounded <=12
         accepted receipts plus exact native start/verified TLS record.
         """
@@ -39,7 +42,7 @@ class RollingReferenceChain:
             for i,r in enumerate(refs):
                 index=first+i
                 fingerprint=digest([rows[2+2*i],rows[3+2*i],clocks[i]])
-                old=self.last_pairs.get(index)
+                old=self.accepted_pairs.get(index)
                 if index<=self.last_index:require(old==fingerprint,'changed or removed prior source evidence')
                 else:
                     require(r.uid not in self.uid_index,'duplicate native UID across prior slices')
@@ -50,7 +53,9 @@ class RollingReferenceChain:
                     self.last_delivery=(r.delivered,r.delivered_wall)
                 pairs[index]=fingerprint
             require(len(self.uid_index)<=365,'bounded isolated source count')
-            self.last_index=newlast;self.last_pairs=pairs
+            self.accepted_pairs.update(pairs)
+            require(len(self.accepted_pairs)==len(self.uid_index)==newlast+1<=365,'bounded exact source fingerprint history')
+            self.last_index=newlast
             return refs
         except (ValueError,TypeError,KeyError,IndexError,AttributeError,ArithmeticError,UnicodeError):
             self.revoke();return None
