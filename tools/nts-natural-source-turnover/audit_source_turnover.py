@@ -12,7 +12,13 @@ def reproduce_escape(s,root):
     ev=s['refusal'];d=ev.get('source',ev.get('diagnostic'));details=json.loads(d['denialEvidence'])
     n=d['acceptedCount'];proof=json.loads((root/'nts-full.json').read_text())['proof']
     full=json.loads((root/'nts-source.json').read_text());first=max(0,n-12)
-    rows=full['rows'][:2]+full['rows'][2+2*first:2+2*n];clocks=full['os'][first:n]
+    # The native archive serializes each entire record as a raw JSON string.
+    # Decode exactly once using Python integer precision; never rewrite raw evidence.
+    require(type(n) is int and 3<=n<=365 and type(full['rows']) is list and type(full['os']) is list and
+            len(full['rows'])==2+2*len(full['os']) and n<=len(full['os']) and
+            all(type(x) is str for x in full['rows']+full['os']),'native archive exact record encoding')
+    rows=[json.loads(x) for x in full['rows'][:2]+full['rows'][2+2*first:2+2*n]]
+    clocks=[json.loads(x) for x in full['os'][first:n]]
     g,net,refs=evidence(rows,clocks,require_bracket=True,first_index=first,expected_declared=365,max_samples=12)
     if ev['event']=='source_cutoff_refused':
         points=[Point(details['pointWall'],details['pointElapsed'])]
