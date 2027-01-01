@@ -1,0 +1,213 @@
+name: Phase 8 actual v16 payload offline profile and theme overlay rehearsal
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-profile-overlay-rehearsal.yml'
+      - 'tools/profile-overlay-research/**'
+permissions:
+  contents: read
+jobs:
+  profile-overlay-actual:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r ../../backend/requirements.txt && python -m pip check
+      - run: npm ci
+      - run: bash scripts/prepare-local-analysis.sh
+      - run: bash scripts/verify-local-analysis.sh
+      - name: Stage only exact proposed explicit local-profile UI selector
+        run: |
+          set -euo pipefail
+          candidate="$GITHUB_WORKSPACE/tools/profile-overlay-research"
+          echo 'dd8f215c70c70d69d0381e2692e48ca1ec22c794164055e4bb9469db93966dac  src/LocalClosedAnalysis.tsx' | sha256sum -c -
+          cp "$candidate/LocalClosedAnalysis.tsx" src/LocalClosedAnalysis.tsx
+          cp "$candidate/explicitProfileSelection.ts" src/explicitProfileSelection.ts
+      - run: npm run check && npm test
+      - name: Record exact normal packed local assets
+        run: |
+          set -euo pipefail
+          assetroot=modules/btc-local-analysis/android/src/main/assets/btc-local
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"; mkdir -p "$e"
+          sha256sum "$assetroot/risk-worker.js" "$assetroot/risk-subset.json" > "$e/normal-asset-sha256.txt"
+      - name: Install Android emulator and build tools (no NTS libraries)
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Configure isolated package (never distributable user APK)
+        run: |
+          node - <<'JS'
+          const fs=require('fs'),p=JSON.parse(fs.readFileSync('app.json','utf8'));
+          if(p.expo.android.package!=='com.btcaipro.app'||p.expo.android.versionCode!==8)throw Error('original identity');
+          p.expo.name='BTC AI Pro offline profile overlay research';
+          p.expo.android.package='com.btcaipro.app.previewhistory';p.expo.android.versionCode=17;
+          p.expo.version='1.0.0-profile-overlay-research';
+          fs.writeFileSync('app.json',JSON.stringify(p,null,2)+'\n');
+          JS
+          npx expo prebuild -p android --no-install
+      - name: Compile actual app module, exact local engine and disposable instrumentation
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret"
+          export TEST_STORE_PASS="$secret"
+          sed -i -e "s/file('debug.keystore')/file('temporary.keystore')/" -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
+          grep -q 'com.btcaipro.app.previewhistory' app/build.gradle
+          grep -q temporary.keystore app/build.gradle
+          trap 'rm -f app/temporary.keystore' EXIT
+          keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA -keysize 3072 -validity 30 -dname 'CN=Isolated Android NTS Native Market Research'
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,x86_64
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          unzip -t "$apk" >/dev/null
+          sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          curl --fail --silent --show-error --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/HareRai/BTC-AI-PRO/actions/artifacts/18089550245/zip' -o "$RUNNER_TEMP/v16-original.zip"
+          echo '995d6e1a9af7128a13feeef547ad3370547526e95f8d77f154cac5d1fe410b63  '"$RUNNER_TEMP/v16-original.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/v16-original.zip" disposable-preview-16.apk > "$RUNNER_TEMP/original-v16.apk"
+          echo 'bda4207cf6164403a1aa7409fcdd14a0d1c3edd4541f1be936051ee462e10bad  '"$RUNNER_TEMP/original-v16.apk" | sha256sum -c -
+          "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$RUNNER_TEMP/rehearsal-v16.apk" "$RUNNER_TEMP/original-v16.apk"
+          "$sdk" verify --print-certs "$RUNNER_TEMP/rehearsal-v16.apk" > "$e/old-v16-cert.txt"
+          python - "$RUNNER_TEMP/original-v16.apk" "$RUNNER_TEMP/rehearsal-v16.apk" <<'PYRE'
+          import sys,zipfile,hashlib,re
+          def payload(path):
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',n,re.I)}
+          assert payload(sys.argv[1])==payload(sys.argv[2]),'original v16 payload changed'
+          print('Exact original v16 payload preserved apart from ephemeral signer.')
+          PYRE
+
+          toolsdir="$(dirname "$sdk")"
+          platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          "$sdk" verify --print-certs "$apk" > "$e/lab-app-cert.txt"
+          "$toolsdir/aapt" dump badging "$apk" > "$e/lab-app-badging.txt"
+          grep -E "^package: name='com.btcaipro.app.previewhistory'.*versionCode='17'" "$e/lab-app-badging.txt"
+          ! grep -Fq '8c156aaa867ab014b2dd6f310109244bfd0fccf1d9e352dc5be0409b5bfc2311' "$e/lab-app-cert.txt"
+          assetroot=../modules/btc-local-analysis/android/src/main/assets/btc-local
+          for name in index.html lab.js live-pane.js risk-worker.js source-subset.json risk-subset.json pyodide.asm.wasm pyodide.js pyodide.mjs python_stdlib.zip; do
+            unzip -p "$apk" "assets/btc-local/$name" | cmp - "$assetroot/$name"
+          done
+          "$toolsdir/aapt" dump badging "$RUNNER_TEMP/rehearsal-v16.apk" > "$e/old-v16-badging.txt"
+          grep -E "^package: name='com.btcaipro.app.previewhistory'.*versionCode='16'" "$e/old-v16-badging.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify_lab_signers.py" "$e/lab-app-cert.txt" "$e/old-v16-cert.txt" | tee "$e/overlay-certificate-match.json"
+          t="$RUNNER_TEMP/nts-rolling-market-instrument"
+          mkdir -p "$t/classes" "$t/dex" "$t/assets"
+          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/profile-overlay-research/ProfileOverlayInstrumentation.java"
+          "$toolsdir/d8" --min-api 33 --lib "$platform" --output "$t/dex" $(find "$t/classes" -name '*.class')
+          cat > "$t/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.profileoverlayresearch" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+            <application android:label="NTS actual module nonpublishing lab" android:hasCode="true"/>
+            <instrumentation android:name="org.btcaipro.profileoverlayresearch.ProfileOverlayInstrumentation" android:targetPackage="com.btcaipro.app.previewhistory"/>
+          </manifest>
+          XML
+          "$toolsdir/aapt" package -f -M "$t/AndroidManifest.xml" -I "$platform" -A "$t/assets" -F "$t/raw.apk"
+          (cd "$t/dex"; zip -q -j "$t/raw.apk" classes.dex)
+          "$toolsdir/zipalign" -f 4 "$t/raw.apk" "$t/aligned.apk"
+          "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$t/test.apk" "$t/aligned.apk"
+          "$sdk" verify --print-certs "$t/test.apk" > "$e/lab-test-cert.txt"
+          # Exact certificate identity, not a false mismatch caused by
+          # apksigner labeling identical X.509 data V2 vs V3.0.
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/android-runtime-lab" python -m unittest test_verify_lab_signers -v 2>&1 | tee "$e/signer-offline-controls.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify_lab_signers.py" "$e/lab-app-cert.txt" "$e/lab-test-cert.txt" | tee "$e/disposable-certificate-match.json"
+          cp "$apk" "$t/app.apk"
+          cp "$RUNNER_TEMP/rehearsal-v16.apk" "$t/old.apk"
+          sha256sum "$t/old.apk" "$t/app.apk" "$t/test.apk" > "$e/disposable-apks-sha256.txt"
+          echo "$GITHUB_SHA" > "$e/commit.txt"
+      - name: Actual offline v16 UI save, exact overlay and native profile handoff
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          t="$RUNNER_TEMP/nts-rolling-market-instrument"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME" ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb"; emulator="$ANDROID_HOME/emulator/emulator"
+          name=btc-nts-rolling-market
+          avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"; fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" root "$emu" | tee "$e/adb-root.jsonl"
+          "$adb" shell cmd connectivity airplane-mode enable
+          "$adb" shell svc wifi disable
+          "$adb" shell svc data disable
+          "$adb" shell cmd uimode night yes
+          offline_check() {
+            local label="$1"
+            test "$("$adb" shell settings get global airplane_mode_on | tr -d '\r')" = 1
+            "$adb" shell dumpsys connectivity > "$e/$label-connectivity.txt"
+            grep -Eiq '^Active default network: (none|null)[[:space:]\r]*$' "$e/$label-connectivity.txt"
+            "$adb" shell cmd uimode night > "$e/$label-night-mode.txt"
+            grep -Eiq 'yes' "$e/$label-night-mode.txt"
+          }
+          offline_check before-v16
+          "$adb" install "$t/old.apk"
+          "$adb" install "$t/test.apk"
+          "$adb" shell dumpsys package com.btcaipro.app.previewhistory > "$e/old-package.txt"
+          "$adb" shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.btcaipro.app.previewhistory > "$e/old-launchers.txt"
+          set +e
+          timeout 600 "$adb" shell am instrument -w -e phase old org.btcaipro.profileoverlayresearch/.ProfileOverlayInstrumentation | tee "$e/old-ui.txt"
+          rc1=${PIPESTATUS[0]}
+          set -e
+          "$adb" logcat -d -v threadtime > "$e/old-logcat.txt"
+          test "$rc1" = 0
+          grep -q 'PROFILE_OVERLAY_UI_PASS phase=old synthetic=true market=false publication=false' "$e/old-ui.txt"
+          ! grep -q 'PROFILE_OVERLAY_UI_REFUSED' "$e/old-ui.txt"
+          offline_check after-v16
+          "$adb" install -r "$t/app.apk"
+          "$adb" shell dumpsys package com.btcaipro.app.previewhistory > "$e/new-package.txt"
+          "$adb" shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.btcaipro.app.previewhistory > "$e/new-launchers.txt"
+          set +e
+          timeout 600 "$adb" shell am instrument -w -e phase upgrade org.btcaipro.profileoverlayresearch/.ProfileOverlayInstrumentation | tee "$e/new-ui.txt"
+          rc2=${PIPESTATUS[0]}
+          set -e
+          "$adb" logcat -d -v threadtime > "$e/new-logcat.txt"
+          test "$rc2" = 0
+          grep -q 'PROFILE_OVERLAY_UI_PASS phase=upgrade synthetic=true market=false publication=false' "$e/new-ui.txt"
+          ! grep -q 'PROFILE_OVERLAY_UI_REFUSED' "$e/new-ui.txt"
+          offline_check after-upgrade
+          python "$GITHUB_WORKSPACE/tools/profile-overlay-research/verify_overlay_state.py" "$e"
+      - name: Public synthetic disposable UI evidence (not user signer or APK delivery)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-profile-overlay-rehearsal-${{ github.sha }}
+          path: ${{ runner.temp }}/nts-rolling-market-evidence
+          if-no-files-found: warn
+          retention-days: 7
