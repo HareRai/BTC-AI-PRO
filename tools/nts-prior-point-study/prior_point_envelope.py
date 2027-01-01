@@ -61,10 +61,18 @@ class PriorPointEnvelope:
         narrow the earlier instant; an independently verified wider exact
         endpoint may only widen the result. Keep exact raw point maps separate."""
         require(not self.revoked and lo in self._points and hi in self._points and
-                lo.wall<=hi.wall and lo.elapsed<=hi.elapsed,'unproved worker interval')
+                lo.wall==hi.wall and 0<=hi.elapsed-lo.elapsed<=20,'unproved worker interval')
         prior=[r for r in refs if r.available(lo)]
-        h=build_hull([lo,hi],prior,self.generation)
-        l=min(h.bounds(lo)[0],self.at(lo)[0]);u=max(h.bounds(hi)[1],self.at(hi)[1])
+        # These are two hypotheses of ONE observed WebView instant, not
+        # two chronological raw wall observations. The original guard has
+        # already checked each against the same actual raw cutoff (<=10ms
+        # each, therefore <=20ms interval). Independently verify each point
+        # with the SAME prior-only source receipts, and take their union in
+        # one origin coordinate. Never retime, choose or tighten an endpoint.
+        a=build_hull([lo],prior,self.generation)
+        b=build_hull([hi],prior,self.generation)
+        d=hi.elapsed-lo.elapsed
+        l=min(a.low,b.low-d,self.at(lo)[0]);u=max(a.high+d,b.high,self.at(hi)[1])
         require(self.fixed.at(lo)[0]<=l<=self.at(lo)[0] and
                 self.at(hi)[1]<=u<=self.fixed.at(hi)[1],
                 'worker interval future narrowing or fixed escape')

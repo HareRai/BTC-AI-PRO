@@ -52,6 +52,21 @@ class ReservedDual(unittest.TestCase):
         s,r,v=self.make();self.assertTrue(v.get('conditional_initial'),v)
         frames=trade_only(updates(74000));f=frames[-1];z=json.loads(f['raw']);z['data'][0]['T']+=1000;f['raw']=json.dumps(z)
         v=step(s,r,74000,frames);self.assertFalse(s.active);self.assertFalse(v['publish'])
+    def test_exact_original_dual_worker_interval_11ms(self):
+        s,r,v=self.make();self.assertTrue(v.get('conditional_initial'),v)
+        d=74000
+        packet=dict(session=SESSION,startWall=BASE,startElapsed=MONO,wall=BASE+d,elapsed=MONO+d,
+                    first=s.next,active=True,admissionMode=MODE,frames=trade_only(updates(d)),updates=[])
+        x=s.step(packet,ObservedInterval(BASE+d+8,MONO+d+5,MONO+d+16),r)
+        self.assertTrue(x.get('conditional_current'),x)
+        self.assertFalse(x['publish'])
+    def test_worker_interval_outside_original_raw_clock_remains_refused(self):
+        s,r,v=self.make();self.assertTrue(v.get('conditional_initial'),v)
+        d=74000
+        packet=dict(session=SESSION,startWall=BASE,startElapsed=MONO,wall=BASE+d,elapsed=MONO+d,
+                    first=s.next,active=True,admissionMode=MODE,frames=trade_only(updates(d)),updates=[])
+        x=s.step(packet,ObservedInterval(BASE+d+8,MONO+d+5,MONO+d+19),r)
+        self.assertFalse(s.active);self.assertFalse(x['publish'])
     def test_exact_raw_point_never_retimed(self):
         s,r,v=self.make();self.assertTrue(v.get('conditional_initial'),v)
         b=s.env.at(p(73000))

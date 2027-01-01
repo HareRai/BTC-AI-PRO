@@ -24,7 +24,7 @@ class Controls(unittest.TestCase):
     def test_worker_range_no_later_narrowing(self):
         e,r=self.setup();q=list(r);x=q[4]
         q[4]=Receipt(x.generation,x.uid,x.elapsed,x.wall,x.low+7,x.high-5,x.delivered,x.delivered_wall)
-        lo,hi=p(16000),p(16006)
+        lo,hi=Point(BASE+16003,MONO+16000),Point(BASE+16003,MONO+16006)
         e.verify(1,[p(0),lo,hi],q[:5]);b=e.observed_range(lo,hi,q[:5])
         self.assertLessEqual(b[0],e.at(lo)[0]);self.assertGreaterEqual(b[1],e.at(hi)[1])
         # The prior source alone, without new delivery, gives the same or
@@ -32,6 +32,25 @@ class Controls(unittest.TestCase):
         from projection_study import build_hull
         old=build_hull([lo,hi],q[:4],'synthetic')
         self.assertGreaterEqual(b[1],old.bounds(hi)[1])
+    def test_hypothetical_11ms_span_same_wall_is_not_raw_clock_step(self):
+        e,r=self.setup();base=p(17490);lo=Point(BASE+17505,MONO+17500);hi=Point(lo.wall,MONO+17511)
+        e.verify(1,[p(0),base,lo,hi],r[:5])
+        from projection_study import build_hull
+        # Old combined raw-point API properly rejects a chronological
+        # raw-wall discontinuity; original worker check treats these as
+        # hypotheses around one real observation, both each <=10ms.
+        self.assertRaises(ValueError,build_hull,[lo,hi],r[:5],'synthetic')
+        q=e.observed_range(lo,hi,r[:5])
+        self.assertLessEqual(q[0],e.at(lo)[0]);self.assertGreaterEqual(q[1],e.at(hi)[1])
+        self.assertRaises(ValueError,e.observed_range,hi,lo,r[:5])
+    def test_observed_range_legacy_union_unchanged(self):
+        e,r=self.setup();lo=p(17500);hi=Point(lo.wall,lo.elapsed+5)
+        e.verify(1,[p(0),lo,hi],r[:5])
+        from projection_study import build_hull
+        prior=[x for x in r[:5] if x.available(lo)]
+        h=build_hull([lo,hi],prior,'synthetic')
+        old=(min(h.bounds(lo)[0],e.at(lo)[0]),max(h.bounds(hi)[1],e.at(hi)[1]))
+        self.assertEqual(e.observed_range(lo,hi,r[:5]),old)
     def test_cross_age_refuses_diagonal_false_accept(self):
         from prior_dual_guard import worst_age
         a,b=(1000,1100),(2000,2100)
