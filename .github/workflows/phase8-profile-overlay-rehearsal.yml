@@ -41,6 +41,10 @@ jobs:
           echo 'dd8f215c70c70d69d0381e2692e48ca1ec22c794164055e4bb9469db93966dac  src/LocalClosedAnalysis.tsx' | sha256sum -c -
           cp "$candidate/LocalClosedAnalysis.tsx" src/LocalClosedAnalysis.tsx
           cp "$candidate/explicitProfileSelection.ts" src/explicitProfileSelection.ts
+          # Keep all prior user-risk tests and adapt the test-only VM mock
+          # to the actual explicit selection module and async re-read.
+          echo 'cd2d4063a0170a9c7aebda5eaf5094a93da826af5fabe63c5cb9ca319c7d24dc  tests/local-risk-draft.test.mjs' | sha256sum -c -
+          cp "$candidate/local-risk-draft.overlay.test.mjs" tests/local-risk-draft.test.mjs
       - run: npm run check && npm test
       - name: Record exact normal packed local assets
         run: |
