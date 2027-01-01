@@ -14,6 +14,8 @@ on:
       - 'tools/nts-rolling-study/dual_continuous_study.py'
       - 'tools/nts-rolling-study/exact_closed_cache.py'
       - 'tools/nts-rolling-study/test_exact_closed_cache.py'
+      - 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/RollingPublicReader.java'
+      - 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/NtsFourHourSettlement.java'
 permissions:
   contents: read
 jobs:
