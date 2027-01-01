@@ -1,0 +1,732 @@
+name: Phase 8 isolated actual Android strict 120-minute controlled reconnect
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-120m-controlled-reconnect.yml'
+      - 'tools/android-runtime-lab/NtsLongReconnectInstrumentation.java'
+      - 'tools/android-runtime-lab/NtsLongReconnectPortLab.java'
+      - 'tools/android-runtime-lab/long_reconnect_host.py'
+      - 'tools/nts-rolling-study/replay_long_segment.py'
+      - 'tools/nts-rolling-study/replay_actual_long_reconnect.py'
+      - 'tools/nts-rolling-study/long_audit_parts.py'
+      - 'tools/nts-rolling-study/test_long_audit_parts.py'
+permissions:
+  contents: read
+jobs:
+  long-reconnect-actual:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 225
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r ../../backend/requirements.txt && python -m pip check
+      - run: npm ci
+      - run: bash scripts/prepare-local-analysis.sh
+      - run: bash scripts/verify-local-analysis.sh
+      - run: npm run check && npm test
+      - run: node ../../tools/android-runtime-lab/test_nts_rolling_page.cjs && node ../../tools/android-runtime-lab/test_nts_rolling_worker_precision.cjs
+      - name: Initial minute request scheduling only synthetic controls
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/initial-minute-window"
+          mkdir -p "$p"
+          javac --release 11 -d "$p" modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/NtsInitialMinuteWindow.java ../../tools/nts-rolling-study/NtsInitialMinuteWindowCheck.java
+          java -cp "$p" expo.modules.btclocalanalysis.NtsInitialMinuteWindowCheck
+      - name: Build exact independent clock JNI libraries for disposable app only
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          mkdir -p "$e" "$RUNNER_TEMP/nts-rolling-market-go" "$RUNNER_TEMP/nts-rolling-market-source"
+          cd "$RUNNER_TEMP/nts-rolling-market-go"
+          curl -fL --max-time 120 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o go.tar.gz
+          echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum -c -
+          tar -xzf go.tar.gz
+          export PATH="$PWD/go/bin:$PATH"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'ndk;27.2.12479018' 'platforms;android-35' 'build-tools;35.0.0'
+          ndk="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd "$RUNNER_TEMP/nts-rolling-market-source"
+          cp "$GITHUB_WORKSPACE/tools/nts-authority-lab/nts-host-lab/"{main.go,go.mod,go.sum} .
+          cp "$GITHUB_WORKSPACE/tools/nts-streaming-provider/"{nts_stream_jni.go,nts_stream_jni_bridge.c} .
+          go mod download
+          go mod verify
+          libs="$GITHUB_WORKSPACE/apps/mobile/modules/btc-local-analysis/android/src/main/jniLibs"
+          mkdir -p "$libs/x86_64" "$libs/arm64-v8a"
+          GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC="$ndk/x86_64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$libs/x86_64/libntsclockauthority.so" .
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$ndk/aarch64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$libs/arm64-v8a/libntsclockauthority.so" .
+          for abi in x86_64 arm64-v8a; do
+            "$ndk/llvm-nm" -D "$libs/$abi/libntsclockauthority.so" | grep 'Java_expo_modules_btclocalanalysis_NtsStreamingProvider_nativeStream' > "$e/jni-$abi-symbol.txt"
+            sha256sum "$libs/$abi/libntsclockauthority.so" > "$e/jni-$abi-sha256.txt"
+            rm -f "$libs/$abi/libntsclockauthority.h"
+          done
+      - name: Stage exact isolated worker and app-module port only after normal bundle checks
+        run: |
+          set -euo pipefail
+          assetroot=modules/btc-local-analysis/android/src/main/assets/btc-local
+          lab="$GITHUB_WORKSPACE/tools/android-runtime-lab"
+          cp "$lab/NtsLongReconnectPortLab.java" modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/
+          cp "$lab/nts-rolling-worker.js" "$assetroot/risk-worker.js"
+          python - "$assetroot" "$GITHUB_WORKSPACE/tools" <<'PYCODE'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1]);tools=pathlib.Path(sys.argv[2])
+          original=json.load(open(root/'risk-subset.json'));obs=json.load(open(root/'source-subset.json'))
+          extra={}
+          for name in ('reference_clock.py','interval_study.py','receipt_replay.py','projection_study.py','market_projection_study.py','native_capture_replay.py'):
+              assert name not in original;extra[name]=obs[name]
+          for name in ('fixed_envelope_study.py','dual_continuous_study.py','rolling_native_receipt_study.py','rolling_reference_chain.py','rolling_worker_protocol.py','exact_closed_cache.py'):
+              assert name not in original;extra[name]=(tools/'nts-rolling-study'/name).read_text()
+          name='web_monotonic_mapping_study.py';assert name not in original;extra[name]=(tools/'nts-web-monotonic-lab'/name).read_text()
+          joint=dict(original,**extra);assert all(joint[k]==v for k,v in original.items())
+          (root/'risk-subset.json').write_text(json.dumps(joint,ensure_ascii=False))
+          PYCODE
+      - name: Original cold-vs-exact-closed-cache synthetic invariants
+        run: |
+          set -euo pipefail
+          pure="$RUNNER_TEMP/nts-exact-cache-offline"
+          mkdir -p "$pure"
+          python - modules/btc-local-analysis/android/src/main/assets/btc-local/risk-subset.json "$pure" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[2])
+          for k,v in json.load(open(sys.argv[1])).items():
+              f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
+          PY
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m unittest test_exact_closed_cache test_dual_continuous_study test_reconnect_audit test_long_audit_parts -v
+      - name: Original Java reconnect policy offline controls
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/nts-controlled-policy"
+          mkdir -p "$p"
+          module=modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis
+          javac --release 11 -d "$p" "$module/ClosedPairPolicy.java" "$module/HistoricalReadPacer.java" "$module/RollingReconnectPolicy.java" ../../tools/nts-rolling-study/ReconnectCrossCheck.java
+          java -cp "$p" expo.modules.btclocalanalysis.ReconnectCrossCheck
+      - name: Configure isolated package (never distributable user APK)
+        run: |
+          node - <<'JS'
+          const fs=require('fs'),p=JSON.parse(fs.readFileSync('app.json','utf8'));
+          if(p.expo.android.package!=='com.btcaipro.app'||p.expo.android.versionCode!==8)throw Error('original identity');
+          p.expo.name='BTC AI Pro NTS nonpublishing lab';
+          p.expo.android.package='com.btcaipro.app.ntsrollinglab';p.expo.android.versionCode=17;
+          p.expo.version='1.0.0-nts-research';
+          fs.writeFileSync('app.json',JSON.stringify(p,null,2)+'\n');
+          JS
+          npx expo prebuild -p android --no-install
+      - name: Compile actual app module, exact local engine and disposable instrumentation
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret"
+          export TEST_STORE_PASS="$secret"
+          sed -i -e "s/file('debug.keystore')/file('temporary.keystore')/" -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
+          grep -q 'com.btcaipro.app.ntsrollinglab' app/build.gradle
+          grep -q temporary.keystore app/build.gradle
+          trap 'rm -f app/temporary.keystore' EXIT
+          keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA -keysize 3072 -validity 30 -dname 'CN=Isolated Android NTS Native Market Research'
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,x86_64
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          unzip -t "$apk" >/dev/null
+          sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          toolsdir="$(dirname "$sdk")"
+          platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          "$sdk" verify --print-certs "$apk" > "$e/lab-app-cert.txt"
+          "$toolsdir/aapt" dump badging "$apk" > "$e/lab-app-badging.txt"
+          grep -E "^package: name='com.btcaipro.app.ntsrollinglab'.*versionCode='17'" "$e/lab-app-badging.txt"
+          ! grep -Fq '8c156aaa867ab014b2dd6f310109244bfd0fccf1d9e352dc5be0409b5bfc2311' "$e/lab-app-cert.txt"
+          assetroot=../modules/btc-local-analysis/android/src/main/assets/btc-local
+          for name in index.html lab.js live-pane.js risk-worker.js source-subset.json risk-subset.json pyodide.asm.wasm pyodide.js pyodide.mjs python_stdlib.zip; do
+            unzip -p "$apk" "assets/btc-local/$name" | cmp - "$assetroot/$name"
+          done
+          for abi in arm64-v8a x86_64; do unzip -p "$apk" "lib/$abi/libntsclockauthority.so" > "$e/packed-$abi.so.tmp"; test -s "$e/packed-$abi.so.tmp"; sha256sum "$e/packed-$abi.so.tmp" > "$e/packed-$abi-sha256.txt"; rm "$e/packed-$abi.so.tmp"; done
+          python - "$assetroot" "$GITHUB_WORKSPACE/tools" <<'PY'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1]);tools=pathlib.Path(sys.argv[2])
+          observation=json.load(open(root/'source-subset.json'));risk=json.load(open(root/'risk-subset.json'))
+          for directory,names in (('runtime-risk-proof',('reference_clock.py','live_replay.py')),('clock-authority-lab',('interval_study.py',)),('nts-authority-lab',('receipt_replay.py','projection_study.py','market_projection_study.py')),('nts-streaming-provider',('native_capture_replay.py',))):
+              for name in names:
+                  assert observation[name]==(tools/directory/name).read_text(),name
+                  assert risk[name]==observation[name],name
+          assert risk['live_replay.py']==observation['live_replay.py']
+          PY
+          t="$RUNNER_TEMP/nts-rolling-market-instrument"
+          mkdir -p "$t/classes" "$t/dex" "$t/assets"
+          cp "$GITHUB_WORKSPACE/tools/android-runtime-lab/nts-reconnect-page.js" "$t/assets/"
+          node --check "$t/assets/nts-reconnect-page.js"
+          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/android-runtime-lab/NtsLongReconnectInstrumentation.java"
+          "$toolsdir/d8" --min-api 33 --lib "$platform" --output "$t/dex" $(find "$t/classes" -name '*.class')
+          cat > "$t/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.ntsrollinglab" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+            <application android:label="NTS actual module nonpublishing lab" android:hasCode="true"/>
+            <instrumentation android:name="org.btcaipro.ntsrollinglab.NtsLongReconnectInstrumentation" android:targetPackage="com.btcaipro.app.ntsrollinglab"/>
+          </manifest>
+          XML
+          "$toolsdir/aapt" package -f -M "$t/AndroidManifest.xml" -I "$platform" -A "$t/assets" -F "$t/raw.apk"
+          (cd "$t/dex"; zip -q -j "$t/raw.apk" classes.dex)
+          "$toolsdir/zipalign" -f 4 "$t/raw.apk" "$t/aligned.apk"
+          "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$t/test.apk" "$t/aligned.apk"
+          "$sdk" verify --print-certs "$t/test.apk" > "$e/lab-test-cert.txt"
+          # Exact certificate identity, not a false mismatch caused by
+          # apksigner labeling identical X.509 data V2 vs V3.0.
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/android-runtime-lab" python -m unittest test_verify_lab_signers -v 2>&1 | tee "$e/signer-offline-controls.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify_lab_signers.py" "$e/lab-app-cert.txt" "$e/lab-test-cert.txt" | tee "$e/disposable-certificate-match.json"
+          cp "$apk" "$t/app.apk"
+          sha256sum "$t/app.apk" "$t/test.apk" > "$e/disposable-apks-sha256.txt"
+          echo "$GITHUB_SHA" > "$e/commit.txt"
+      - name: Genuine Android emulator 120-minute controlled network cut and independent segment replay
+        timeout-minutes: 180
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          t="$RUNNER_TEMP/nts-rolling-market-instrument"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME" ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb"; emulator="$ANDROID_HOME/emulator/emulator"
+          name=btc-nts-rolling-market
+          avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"; fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" root "$emu" | tee "$e/adb-root.jsonl"
+          "$adb" install "$t/app.apk"
+          "$adb" install "$t/test.apk"
+          "$adb" shell cmd connectivity airplane-mode disable
+          "$adb" shell svc wifi enable
+          "$adb" shell svc data enable
+          set +e
+          timeout 9600 python "$GITHUB_WORKSPACE/tools/android-runtime-lab/long_reconnect_host.py" "$adb" "$e"
+          rc=$?
+          set -e
+          "$adb" logcat -d -v threadtime > "$e/logcat.txt"
+          data="/data/user/0/com.btcaipro.app.ntsrollinglab/files"
+          if "$adb" shell test -f "$data/nts-reconnect.jsonl"; then "$adb" pull "$data/nts-reconnect.jsonl" "$e/nts-reconnect.jsonl"; fi
+          for segment in 1 2; do
+            dir="$data/reconnect-segment-$segment"
+            mkdir -p "$e/reconnect-segment-$segment"
+            for name in nts-prefix.json nts-full.json nts-rolling.jsonl nts-source.json; do
+              if "$adb" shell test -f "$dir/$name"; then "$adb" pull "$dir/$name" "$e/reconnect-segment-$segment/$name"; fi
+            done
+          done
+          # Retain every exact original raw record. Bounded host-side splitting
+          # is evidence transport only, never changes on-device sampling.
+          mkdir -p "$GITHUB_WORKSPACE/long-upload"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/nts-rolling-study" python - "$e" "$GITHUB_WORKSPACE/long-upload" <<'PY'
+          import pathlib,sys,shutil
+          from long_audit_parts import split,verify
+          root=pathlib.Path(sys.argv[1]);out=pathlib.Path(sys.argv[2])
+          for i in (1,2):
+              d=root/f'reconnect-segment-{i}';raw=d/'nts-rolling.jsonl'
+              if not raw.exists():continue
+              p=d/'parts';m=split(raw,p);assert verify(p)==m
+              # Only after verified exact retention; the original device
+              # capture also remains until emulator teardown.
+              raw.unlink()
+              dest=out/f'reconnect-segment-{i}';dest.mkdir()
+              for part in m['parts']:shutil.copy2(p/part['name'],dest/part['name'])
+              if len(m['parts'])>24:(out/f'overflow{i}').touch()
+          PY
+          pure="$RUNNER_TEMP/nts-rolling-market-pure"
+          mkdir -p "$pure"
+          python - modules/btc-local-analysis/android/src/main/assets/btc-local/risk-subset.json "$pure" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[2])
+          for k,v in json.load(open(sys.argv[1])).items():
+              f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
+          PY
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study" python "$GITHUB_WORKSPACE/tools/nts-rolling-study/replay_actual_long_reconnect.py" "$e"
+          test "$rc" = 0
+          grep -q 'NTS_ANDROID_LONG_RECONNECT_PASS ready=false publish=false' "$e/market-online.txt"
+          ! grep -q 'NTS_ANDROID_LONG_RECONNECT_REFUSED' "$e/market-online.txt"
+      - name: Public sanitized long evidence manifest and summaries (not APK delivery)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-summary-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/nts-rolling-market-evidence/**
+            !${{ runner.temp }}/nts-rolling-market-evidence/**/parts/*.jsonl
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 000
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-000.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p000-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-000.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 001
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-001.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p001-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-001.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 002
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-002.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p002-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-002.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 003
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-003.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p003-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-003.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 004
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-004.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p004-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-004.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 005
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-005.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p005-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-005.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 006
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-006.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p006-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-006.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 007
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-007.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p007-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-007.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 008
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-008.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p008-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-008.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 009
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-009.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p009-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-009.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 010
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-010.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p010-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-010.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 011
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-011.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p011-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-011.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 012
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-012.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p012-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-012.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 013
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-013.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p013-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-013.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 014
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-014.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p014-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-014.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 015
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-015.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p015-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-015.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 016
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-016.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p016-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-016.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 017
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-017.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p017-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-017.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 018
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-018.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p018-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-018.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 019
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-019.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p019-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-019.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 020
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-020.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p020-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-020.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 021
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-021.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p021-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-021.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 022
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-022.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p022-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-022.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 1 part 023
+        if: always() && hashFiles('long-upload/reconnect-segment-1/part-023.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-p023-${{ github.sha }}
+          path: long-upload/reconnect-segment-1/part-023.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Preserve all exceptional-size segment 1 evidence
+        if: always() && hashFiles('long-upload/overflow1') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s1-overflow-${{ github.sha }}
+          path: long-upload/reconnect-segment-1
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 000
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-000.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p000-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-000.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 001
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-001.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p001-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-001.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 002
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-002.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p002-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-002.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 003
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-003.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p003-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-003.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 004
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-004.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p004-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-004.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 005
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-005.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p005-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-005.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 006
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-006.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p006-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-006.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 007
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-007.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p007-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-007.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 008
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-008.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p008-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-008.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 009
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-009.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p009-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-009.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 010
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-010.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p010-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-010.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 011
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-011.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p011-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-011.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 012
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-012.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p012-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-012.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 013
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-013.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p013-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-013.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 014
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-014.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p014-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-014.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 015
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-015.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p015-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-015.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 016
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-016.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p016-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-016.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 017
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-017.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p017-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-017.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 018
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-018.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p018-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-018.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 019
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-019.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p019-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-019.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 020
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-020.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p020-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-020.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 021
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-021.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p021-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-021.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 022
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-022.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p022-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-022.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Exact raw segment 2 part 023
+        if: always() && hashFiles('long-upload/reconnect-segment-2/part-023.jsonl') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-p023-${{ github.sha }}
+          path: long-upload/reconnect-segment-2/part-023.jsonl
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Preserve all exceptional-size segment 2 evidence
+        if: always() && hashFiles('long-upload/overflow2') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-120m-s2-overflow-${{ github.sha }}
+          path: long-upload/reconnect-segment-2
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
