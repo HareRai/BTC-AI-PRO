@@ -48,7 +48,7 @@ public final class NtsPrivatePairInstrumentation extends Instrumentation {
         Pair(JSONObject c)throws Exception{
             long at=c.getLong("at");JSONObject t=new JSONObject(c.getJSONObject("ticket").toString());
             JSONObject quote=new JSONObject().put("symbol",t.getString("symbol")).put("price",t.getString("price")).put("time",t.getLong("market_time"));
-            a=new JSONObject().put("ticket",t).put("limits",c.getJSONObject("limits")).put("quote",quote).put("at",at);
+            a=new JSONObject().put("ticket",t).put("limits",new JSONObject(c.getJSONObject("limits").toString())).put("quote",quote).put("at",at);
             b=new JSONObject(a.toString());b.put("at",at+5L);JSONObject u=b.getJSONObject("ticket");
             u.put("created",at+5L).put("next_check",at+2005L);
             long checked=u.getJSONObject("contract").getLong("checked");
@@ -73,7 +73,7 @@ public final class NtsPrivatePairInstrumentation extends Instrumentation {
         Bundle out=new Bundle();
         try{
             Context c=getTargetContext();check("org.btcaipro.privatepairresearch".equals(c.getPackageName()),"disposable only");
-            JSONObject fixture=fixture(c);
+            JSONObject fixture=fixture(c);String originalFixture=fixture.toString();
             // Preserve original SQL race prerequisite, not substitute a mock.
             check(NtsDualRollbackSqliteResearch.run(c).startsWith("SYNTHETIC_DUAL_SQLITE_PASS"),"original double SQL regression");
             int mutations=0;
@@ -89,7 +89,7 @@ public final class NtsPrivatePairInstrumentation extends Instrumentation {
                     default:p.a.getJSONObject("limits").put("budget","9");p.b.getJSONObject("limits").put("budget","9");break;
                 }
                 boolean refused=false;try{p.accept(e);}catch(IllegalArgumentException|JSONException x){refused=true;}
-                check(refused,"mutated private pair accepted");mutations++;
+                check(refused,"mutated private pair accepted");check(originalFixture.equals(fixture.toString()),"synthetic fixture changed");mutations++;
             }
             String file="btc-local-selftest-"+UUID.randomUUID().toString().replace("-","")+".db";
             LocalStrategyJournal journal=LocalStrategyJournal.isolatedSynthetic(c,file);
