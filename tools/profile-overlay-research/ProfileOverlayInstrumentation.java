@@ -122,16 +122,67 @@ public final class ProfileOverlayInstrumentation extends Instrumentation {
         return actual.get();
     }
     void analysisOpen(){tab("分析","多周期分析");click(visible(n->"手机本地分析（真实收盘行情）".equals(str(n.getText())),"local analysis entry"));visible(n->"选择已保存方案（独立分析）".equals(str(n.getText())),"explicit profile entry");}
-    void choose(){tap("选择已保存方案（独立分析）");dialog("本次实时分析？","使用方案");await(n->"本次方案已选择。可点击双通道持续实时分析。".equals(str(n.getText())),"explicit selected");}
+    // Read-only instrumentation, synthetic profile only. Never print the value.
+    String nativeSelectionState(String expected){
+        AtomicReference<String> state=new AtomicReference<>("unobserved");
+        runOnMainSync(()->{try{
+            View v=findPane(activity.getWindow().getDecorView());
+            if(v==null||!v.isAttachedToWindow()){state.set("pane_absent");return;}
+            Object raw=field(v.getClass(),"riskDraft").get(v);
+            state.set((expected.equals(raw)?"matches":("".equals(raw)?"empty":"unexpected"))
+                    +":generation="+field(v.getClass(),"generation").getInt(v));
+        }catch(Throwable e){state.set("inspection_refused:"+e.getClass().getSimpleName());}});
+        return state.get();
+    }
+    String visibleSelectionState(){
+        if(label("本次方案已选择。可点击双通道持续实时分析。")!=null)return "selected_note";
+        if(label("取消本次参考方案")!=null)return "cancel_action";
+        if(label("保存的参考方案已变更或读取失败，请重新选择。")!=null)return "changed_or_read_refused";
+        if(label("参考方案读取或校验失败，未选择。")!=null)return "invalid_profile";
+        if(label("请先在策略中心保存本地参考方案。")!=null)return "missing_profile";
+        if(label("本次实时分析？")!=null)return "dialog_still_visible";
+        if(label("选择已保存方案（独立分析）")!=null)return "choose_action";
+        return "none_visible";
+    }
+    void choose(String expected){
+        tap("选择已保存方案（独立分析）");dialog("本次实时分析？","使用方案");
+        // Same original 20s acceptance budget. Do not repeat confirmation or
+        // repair product state. Both native and UI evidence must be present.
+        long end=SystemClock.elapsedRealtime()+20000L;
+        String last="",nativeState="",uiState="";
+        int scrolls=0; long nextScroll=SystemClock.elapsedRealtime()+2000L;
+        while(SystemClock.elapsedRealtime()<end){
+            nativeState=nativeSelectionState(expected);uiState=visibleSelectionState();
+            String pair=nativeState+"|"+uiState;
+            if(!pair.equals(last)){
+                android.util.Log.i("PROFILE_OVERLAY_DIAG","synthetic_confirm state="+pair);
+                last=pair;
+            }
+            if(nativeState.startsWith("matches:")&&"selected_note".equals(uiState)){
+                android.util.Log.i("PROFILE_OVERLAY_DIAG","synthetic_confirm native_match_and_visible_note=true");
+                return;
+            }
+            // If the note was clipped below the confirmation action, reveal it.
+            // Read native state regardless of accessibility position; only scroll
+            // after exact native confirmation, never to turn a refusal into pass.
+            if(nativeState.startsWith("matches:")&&scrolls<4&&SystemClock.elapsedRealtime()>=nextScroll){
+                boolean forward=scrolls<2;
+                android.util.Log.i("PROFILE_OVERLAY_DIAG","synthetic_confirm scroll="+(forward?"forward":"backward")+" accepted="+scroll(forward));
+                scrolls++;nextScroll=SystemClock.elapsedRealtime()+600L;
+            }
+            SystemClock.sleep(150);
+        }
+        throw new IllegalStateException("explicit selection unresolved native="+nativeState+" ui="+uiState);
+    }
     void verifyNativeAndChange(){
         analysisOpen();nativeProfile("");
         tap("选择已保存方案（独立分析）");dialog("本次实时分析？","取消");nativeProfile("");
-        choose();long before=nativeProfile(EXPECTED);
-        tap("取消本次参考方案");await(n->"选择已保存方案（独立分析）".equals(str(n.getText())),"selection cancelled");need(nativeProfile("")>before,"native generation not revoked");
+        choose(EXPECTED);long before=nativeProfile(EXPECTED);
+        top();click(visible(n->"取消本次参考方案".equals(str(n.getText()))||"取消本次参考方案".equals(str(n.getContentDescription())),"cancel action"));await(n->"选择已保存方案（独立分析）".equals(str(n.getText())),"selection cancelled");need(nativeProfile("")>before,"native generation not revoked");
         tab("策略","策略中心");top();
         if(label("设置本地参考方案")!=null)tap("设置本地参考方案");
         top();setField(LABEL[1],"1.7");save();
-        analysisOpen();nativeProfile("");choose();nativeProfile(NEW);
+        analysisOpen();nativeProfile("");choose(NEW);nativeProfile(NEW);
         // No start/market action in this offline UI test.
     }
     @Override public void onStart(){
