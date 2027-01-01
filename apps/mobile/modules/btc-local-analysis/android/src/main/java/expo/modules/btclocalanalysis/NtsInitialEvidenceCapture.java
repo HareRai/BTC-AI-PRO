@@ -78,6 +78,30 @@ final class NtsInitialEvidenceCapture {
     }
     private boolean owner(){return !aborted&&!Thread.currentThread().isInterrupted()&&originalOwner.getAsBoolean();}
     private boolean active(){return owner()&&clock.elapsed()<deadline&&socket!=null&&socket.currentSession()==session&&socket.readyForReads()&&provider.current()!=null;}
+    /** Before market acquisition, wait using existing source only. No
+     * call to the market, no clock modification, no extended initial budget.
+     * The preflight window is separately bounded; it is not a retry. */
+    static boolean awaitOpening(NtsStreamingProvider provider,BooleanSupplier owner)throws InterruptedException{
+        long originWall=System.currentTimeMillis(),originElapsed=SystemClock.elapsedRealtime();
+        long until=originElapsed+60000L;
+        while(owner.getAsBoolean()&&!Thread.currentThread().isInterrupted()){
+            long w=System.currentTimeMillis(),e=SystemClock.elapsedRealtime();
+            if(e>=until||e<originElapsed||w<originWall||Math.abs((w-originWall)-(e-originElapsed))>10L||
+                ClosedPairPolicy.PUBLIC_QUOTA.remaining(e)>0L||provider.current()==null)return false;
+            NtsTimeLedger.Bounds b=provider.external(w,e);
+            if(b==null)return false;
+            long wait=NtsInitialMinuteWindow.openingDelay(w,b.low,b.high);
+            if(wait<0L)return false;
+            long window=Math.max(ClosedPairPolicy.liveWindowDelay(w),
+                    Math.max(ClosedPairPolicy.liveWindowDelay(b.low),ClosedPairPolicy.liveWindowDelay(b.high)));
+            if(wait==0L&&window==0L&&boundary(w,300000L,0)==boundary(b.low,300000L,0)&&
+                    boundary(w,300000L,0)==boundary(b.high,300000L,0))return true;
+            long delay=Math.max(wait,window);
+            if(delay<=0L||delay>=until-e)return false;
+            Thread.sleep(Math.min(delay,100L));
+        }
+        return false;
+    }
     private static long boundary(long t,long step,long offset){return Math.floorDiv(t-offset,step)*step+offset;}
     private static long step(String period){for(int i=0;i<PERIODS.length;i++)if(PERIODS[i].equals(period))return STEPS[i];return 0L;}
     private boolean validWindow(long wall,long elapsed){
@@ -240,6 +264,10 @@ final class NtsInitialEvidenceCapture {
         try{
             if(!owner()||provider.current()==null||!validWindow(clock.wall(),clock.elapsed())||
                 ClosedPairPolicy.PUBLIC_QUOTA.remaining(clock.elapsed())>0L)return result(false,"not a safe certified original window",null);
+            long openingWall=clock.wall(),openingElapsed=clock.elapsed();
+            NtsTimeLedger.Bounds opening=provider.external(openingWall,openingElapsed);
+            if(opening==null||NtsInitialMinuteWindow.openingDelay(openingWall,opening.low,opening.high)!=0L)
+                return result(false,"no safe initial acquisition opening",null);
             start=clock.elapsed();deadline=start+ClosedPairPolicy.LIVE_BUDGET_MS;
             socket=new PublicObservationSocket(true);socket.start();
             while(owner()&&provider.current()!=null&&!socket.isClosed()&&clock.elapsed()<Math.min(deadline,start+25000L)){

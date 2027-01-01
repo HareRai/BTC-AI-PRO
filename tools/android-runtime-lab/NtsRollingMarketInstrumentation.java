@@ -70,7 +70,7 @@ public final class NtsRollingMarketInstrumentation extends Instrumentation {
             String current=n!=null&&c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)?n.toString():"";
             if(!current.equals(prior)){prior=current;since=m;}
             long phase=Math.floorMod(w,300000L);
-            if(!current.isEmpty()&&m-since>=10000L&&phase>=2000L&&phase<=150000L){
+            if(!current.isEmpty()&&m-since>=10000L&&((phase>=30000L&&phase<=36000L)||(phase>=90000L&&phase<=96000L))){
                 try{long nt=SystemClock.currentNetworkTimeClock().millis();if(nt>=1500000000000L&&nt<=9999999999999L){emit("NTS_MARKET_PREFLIGHT network="+prior+" elapsed="+m+" rawWall="+w);return;}}
                 catch(RuntimeException unavailable){/* no new external request */}
             }
@@ -212,8 +212,10 @@ public final class NtsRollingMarketInstrumentation extends Instrumentation {
             }
             check(b!=null,"native reference warmup: "+method(pc,"reason").invoke(provider));
             Thread.sleep(2L);
-            method(cls,"markAcquisitionStart",long.class).invoke(null,SystemClock.elapsedRealtime());
             Class<?> capture=Class.forName("expo.modules.btclocalanalysis.NtsInitialEvidenceCapture",true,ctx.getClassLoader());
+            check((Boolean)method(capture,"awaitOpening",pc,BooleanSupplier.class).invoke(null,provider,(BooleanSupplier)this::owner),
+                "safe pre-acquisition time window unavailable");
+            method(cls,"markAcquisitionStart",long.class).invoke(null,SystemClock.elapsedRealtime());
             Class<?> gate=Class.forName(capture.getName()+"$Gate",true,ctx.getClassLoader());
             Class<?> rollingGate=Class.forName(capture.getName()+"$RollingGate",true,ctx.getClassLoader());
             Object bridge=Proxy.newProxyInstance(ctx.getClassLoader(),new Class[]{rollingGate},(proxy,m,args)->{
