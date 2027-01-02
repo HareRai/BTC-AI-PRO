@@ -286,6 +286,23 @@ jobs:
           java -cp "$p" expo.modules.btclocalanalysis.NtsCurrentBatchEscapeCheck "$d/archived-terminal-fixture.tsv" | tee "$e/current-batch-escape-controls.txt"
           PYTHONPATH="$RUNNER_TEMP/prepare-copy-offline:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-prior-point-long-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-normal-foreground-evidence:$d" python -m unittest test_callback_escape -v 2>&1 | tee "$e/current-batch-replay-controls.txt"
           sha256sum "$n/"{NtsFixedSessionStudy,NtsStreamingProvider,NtsForegroundRolling,RollingForegroundController}.java > "$e/current-batch-candidate-sha256.txt"
+      - name: Stage exact passive acquisition phases, certified duration and existing 4h scheduling order
+        run: |
+          set -euo pipefail
+          d="$GITHUB_WORKSPACE/tools/nts-normal-acquisition-proof"
+          n=modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          (cd "$d"; sha256sum -c SHA256SUMS)
+          old="$GITHUB_WORKSPACE/tools/nts-target4h-defer"
+          echo 'f1394bbc2e5148dc954ec6c299891d9659edfc958ac1d214b18dc41cd13c5d72  '"$old/NtsSettlementRefreshOrder.java" | sha256sum -c -
+          echo '7b9a96bab9bf8d30d8a6f03e329e3e0aac2f518ce7bcbb90c76af7a4bb9c6ac5  '"$n/NtsFourHourSettlement.java" | sha256sum -c -
+          cp "$old/NtsSettlementRefreshOrder.java" "$n/"
+          python "$d/prepare_acquisition_proof.py" "$n"
+          sha256sum "$n/"{ClosedAnalysisPane,NtsForegroundSession,NtsNormalEvidenceRecorder,NtsForegroundRolling,NtsSettlementRefreshOrder}.java > "$e/acquisition-proof-candidate-sha256.txt"
+          p="$RUNNER_TEMP/actual-acquisition-order-controls"; mkdir -p "$p"
+          javac --release 11 -d "$p" "$n/"{NtsFourHourSettlement,NtsSettlementRefreshOrder}.java "$old/NtsSettlementRefreshOrderCheck.java"
+          java -cp "$p" expo.modules.btclocalanalysis.NtsSettlementRefreshOrderCheck | tee "$e/acquisition-proof-order-controls.txt"
+          PYTHONPATH="$RUNNER_TEMP/prepare-copy-offline:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-prior-point-long-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-normal-foreground-evidence:$d" python -m unittest test_acquisition_timeline -v 2>&1 | tee "$e/acquisition-timeline-controls.txt"
       - name: Original cold-vs-exact-closed-cache synthetic invariants
         run: |
           set -euo pipefail
@@ -400,8 +417,8 @@ jobs:
           PY
           t="$RUNNER_TEMP/nts-rolling-market-instrument"
           mkdir -p "$t/classes" "$t/dex" "$t/assets"
-          echo "ce88a2851566054ef88332edcdbe1db93eab9082f2687464e59529f0088646e1  $GITHUB_WORKSPACE/tools/nts-normal-natural-witness-60/NtsNormalNaturalSourceInstrumentation.java" | sha256sum -c -
-          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/nts-normal-natural-witness-60/NtsNormalNaturalSourceInstrumentation.java"
+          echo "3287ae8a6f0b0b665ffde6e8f4bc67a584a0afa5da2da0862a7a23043bfa5c0c  $GITHUB_WORKSPACE/tools/nts-normal-acquisition-proof/NtsNormalNaturalSourceInstrumentation.java" | sha256sum -c -
+          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/nts-normal-acquisition-proof/NtsNormalNaturalSourceInstrumentation.java"
           "$toolsdir/d8" --min-api 33 --lib "$platform" --output "$t/dex" $(find "$t/classes" -name '*.class')
           cat > "$t/AndroidManifest.xml" <<'XML'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.ntsrollinglab" android:versionCode="1" android:versionName="1">
@@ -466,7 +483,7 @@ jobs:
             for epoch in "$RUNNER_TEMP/normal-proof"/epoch-*; do
               test -d "$epoch" || continue
               dest="$e/$(basename "$epoch")"; mkdir -p "$dest"
-              for name in nts-prefix.json nts-full.json nts-source.json; do if [ -f "$epoch/$name" ]; then cp "$epoch/$name" "$dest/"; fi; done
+              for name in nts-prefix.json nts-full.json nts-source.json acquisition.json; do if [ -f "$epoch/$name" ]; then cp "$epoch/$name" "$dest/"; fi; done
               if [ -s "$epoch/nts-rolling.jsonl" ]; then
                 PYTHONPATH="$GITHUB_WORKSPACE/tools/nts-rolling-study" python - "$epoch/nts-rolling.jsonl" "$dest/parts" <<'PYCODE'
           import sys
@@ -492,7 +509,9 @@ jobs:
           PYCODE
           d="$GITHUB_WORKSPACE/tools/nts-normal-callback-current-escape"
           (cd "$d"; sha256sum -c SHA256SUMS)
-          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-prior-point-long-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-normal-foreground-evidence" python "$d/audit_callback_escape.py" "$e"
+          a="$GITHUB_WORKSPACE/tools/nts-normal-acquisition-proof"
+          (cd "$a"; sha256sum -c SHA256SUMS)
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-prior-point-long-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-normal-foreground-evidence:$d:$a" python "$a/audit_acquisition_proof.py" "$e"
       - name: Public isolated exact evidence (not APK delivery)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
