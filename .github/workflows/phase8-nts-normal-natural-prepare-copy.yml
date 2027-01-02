@@ -1,4 +1,4 @@
-name: Phase 8 normal actual natural source renewal with exact prepare copy optimization
+name: Phase 8 normal actual post-callback currentBatch fixed escape
 on:
   push:
     branches: [feat/phase8-production-release]
@@ -269,6 +269,23 @@ jobs:
           python "$d/prepare_terminal_diagnostic.py" "$n/NtsForegroundRolling.java"
           echo "c86fb4dbd5dbb76937c30bac927298bee6da7200efba9439285d348c90b81065  $n/NtsForegroundRolling.java" | sha256sum -c -
           sha256sum "$n/"{RollingForegroundController,NtsForegroundRolling}.java > "$RUNNER_TEMP/nts-rolling-market-evidence/terminal-diagnostic-candidate-sha256.txt"
+      - name: Exact post-callback currentBatch escape controls and isolated recovery classification
+        run: |
+          set -euo pipefail
+          d="$GITHUB_WORKSPACE/tools/nts-normal-callback-current-escape"
+          n=modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          (cd "$d"; sha256sum -c SHA256SUMS)
+          python "$d/prepare_callback_escape.py" "$n"
+          echo 'eecce809131980fcc56f1565d7e460252041601505ba2b15d2f872088088d960  '"$n/NtsTimeLedger.java" | sha256sum -c -
+          echo '849292eae584a9f2343ed5e813d2ed83fbff42bdf2fcb2d99e30aad6afa00b83  '"$n/NtsFixedSessionStudy.java" | sha256sum -c -
+          echo '6a6cb07758cd3ebbea5ed7068970c05d234688db000dcb147755827f33f4af6f  '"$n/NtsStreamingProvider.java" | sha256sum -c -
+          echo '425852e74916eafca167fa3d5681b2657409646e9b9153142abe2a5a8c405c56  '"$n/NtsForegroundRolling.java" | sha256sum -c -
+          p="$RUNNER_TEMP/current-batch-escape-controls"; mkdir -p "$p"
+          javac --release 17 -d "$p" "$n/NtsTimeLedger.java" "$n/NtsFixedSessionStudy.java" "$d/NtsCurrentBatchEscapeCheck.java"
+          java -cp "$p" expo.modules.btclocalanalysis.NtsCurrentBatchEscapeCheck "$d/archived-terminal-fixture.tsv" | tee "$e/current-batch-escape-controls.txt"
+          PYTHONPATH="$RUNNER_TEMP/prepare-copy-offline:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-prior-point-long-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-normal-foreground-evidence:$d" python -m unittest test_callback_escape -v 2>&1 | tee "$e/current-batch-replay-controls.txt"
+          sha256sum "$n/"{NtsFixedSessionStudy,NtsStreamingProvider,NtsForegroundRolling,RollingForegroundController}.java > "$e/current-batch-candidate-sha256.txt"
       - name: Original cold-vs-exact-closed-cache synthetic invariants
         run: |
           set -euo pipefail
@@ -463,7 +480,7 @@ jobs:
           test "$rc" = 0
           grep -q 'NORMAL_NATURAL_SOURCE_PASS ready=false publish=false' "$e/market-online.txt"
           ! grep -q 'NORMAL_NATURAL_SOURCE_REFUSED' "$e/market-online.txt"
-      - name: Independently replay both actual normal source epochs and exact natural escape
+      - name: Independently replay both actual normal source epochs and exact natural post-callback escape
         run: |
           set -euo pipefail
           e="$RUNNER_TEMP/nts-rolling-market-evidence"
@@ -473,14 +490,14 @@ jobs:
           for k,v in json.load(open(sys.argv[1])).items():
               p=pathlib.Path(sys.argv[2])/k;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(v)
           PYCODE
-          d="$GITHUB_WORKSPACE/tools/nts-normal-natural-source"
+          d="$GITHUB_WORKSPACE/tools/nts-normal-callback-current-escape"
           (cd "$d"; sha256sum -c SHA256SUMS)
-          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-prior-point-long-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-normal-foreground-evidence" python "$d/audit_normal_natural_source.py" "$e"
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/nts-prior-point-long-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-normal-foreground-evidence" python "$d/audit_callback_escape.py" "$e"
       - name: Public isolated exact evidence (not APK delivery)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: phase8-nts-normal-natural-prepare-copy-${{ github.sha }}
+          name: phase8-nts-normal-current-batch-escape-${{ github.sha }}
           path: ${{ runner.temp }}/nts-rolling-market-evidence/**
           if-no-files-found: warn
           retention-days: 7
