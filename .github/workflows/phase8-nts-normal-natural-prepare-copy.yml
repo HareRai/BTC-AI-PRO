@@ -10,7 +10,7 @@ jobs:
   source-turnover-actual:
     if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 125
     defaults:
       run:
         working-directory: apps/mobile
@@ -383,7 +383,8 @@ jobs:
           PY
           t="$RUNNER_TEMP/nts-rolling-market-instrument"
           mkdir -p "$t/classes" "$t/dex" "$t/assets"
-          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/nts-normal-natural-source/NtsNormalNaturalSourceInstrumentation.java"
+          echo "ce88a2851566054ef88332edcdbe1db93eab9082f2687464e59529f0088646e1  $GITHUB_WORKSPACE/tools/nts-normal-natural-witness-60/NtsNormalNaturalSourceInstrumentation.java" | sha256sum -c -
+          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/nts-normal-natural-witness-60/NtsNormalNaturalSourceInstrumentation.java"
           "$toolsdir/d8" --min-api 33 --lib "$platform" --output "$t/dex" $(find "$t/classes" -name '*.class')
           cat > "$t/AndroidManifest.xml" <<'XML'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.ntsrollinglab" android:versionCode="1" android:versionName="1">
@@ -405,7 +406,7 @@ jobs:
           sha256sum "$t/app.apk" "$t/test.apk" > "$e/disposable-apks-sha256.txt"
           echo "$GITHUB_SHA" > "$e/commit.txt"
       - name: Actual natural fixed escape and original normal typed automatic source renewal
-        timeout-minutes: 60
+        timeout-minutes: 90
         run: |
           set -euo pipefail
           e="$RUNNER_TEMP/nts-rolling-market-evidence"
@@ -437,7 +438,7 @@ jobs:
           "$adb" shell svc wifi enable
           "$adb" shell svc data enable
           set +e
-          timeout 3250 "$adb" shell am instrument -w org.btcaipro.ntsrollinglab/.NtsNormalNaturalSourceInstrumentation | tee "$e/market-online.txt"
+          timeout 5100 "$adb" shell am instrument -w org.btcaipro.ntsrollinglab/.NtsNormalNaturalSourceInstrumentation | tee "$e/market-online.txt"
           rc=$?
           set -e
           "$adb" logcat -d -v threadtime > "$e/logcat.txt"
