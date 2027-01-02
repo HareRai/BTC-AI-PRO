@@ -281,7 +281,7 @@ jobs:
               f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
           PY
           PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab:$GITHUB_WORKSPACE/tools/nts-cache-copy-study" python -m unittest test_exact_closed_cache test_dual_continuous_study test_reconnect_audit test_long_audit_parts test_research_4h_floor test_cache_copy -v
-          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python ../../tools/nts-rolling-study/coincident_4h_settlement_check.py
+          PYTHONPATH="$pure:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m coincident_4h_settlement_check
       - name: Original exact source overlap history synthetic controls
         run: |
           set -euo pipefail
