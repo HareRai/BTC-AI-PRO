@@ -377,7 +377,9 @@ jobs:
                   assert observation[name]==(tools/directory/name).read_text(),name
                   assert risk[name]==observation[name],name
           assert risk['live_replay.py']==observation['live_replay.py']
-          assert risk['exact_closed_cache.py']==(tools/'nts-cache-copy-study/exact_closed_cache.py').read_text()
+          import hashlib
+          assert hashlib.sha256((root/'product-private'/'risk-subset.json').read_bytes()).hexdigest()=='a4c34cc1138786e3723109e3df34a27757bf98309d4f2d7f34f1fdb242926ce3'
+          assert hashlib.sha256(risk['exact_closed_cache.py'].encode()).hexdigest()=='d1270e9da6c66e8e204a354dd7bd3c8191dab180a9bf9cb7ba87271b755d1d6b'
           PY
           t="$RUNNER_TEMP/nts-rolling-market-instrument"
           mkdir -p "$t/classes" "$t/dex" "$t/assets"
