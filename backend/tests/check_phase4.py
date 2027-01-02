@@ -51,11 +51,20 @@ def sample(label):
             pending=sorted(c.pending),
             errors=c.error.copy(),
             last_ping=c.last_ping,
+            last_disconnect=c.disconnect_evidence(),
             assessed_session=s.generation,
             quote_time=c.item("price").get("time"),
             market={
                 k: stats[k]
-                for k in ("heartbeat", "trades", "disconnects", "rechecked", "limits", *STEPS)
+                for k in (
+                    "heartbeat",
+                    "trades",
+                    "disconnects",
+                    "invalid",
+                    "rechecked",
+                    "limits",
+                    *STEPS,
+                )
             },
             ends=s.analysis.get("timeframe_alignment"),
             assessed=s.observed,
@@ -185,7 +194,7 @@ try:
         recovery_seconds=time.monotonic() - drill,
     )
 except Exception as exc:
-    log("failed", error=type(exc).__name__)
+    log("failed", error=type(exc).__name__, last_disconnect=c.disconnect_evidence())
     raise
 finally:
     s.close()

@@ -1,3 +1,4 @@
+import { themedStyles, useTheme } from "../src/theme";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -33,38 +34,35 @@ import {
 } from "../src/research";
 
 import {origin} from "../src/origin";
-const mint = "#75E9CB",
-  muted = "#A7B7CA",
-  amber = "#FFBA72";
-const style = StyleSheet.create({
+const useStyles = themedStyles((colors) => StyleSheet.create({
   box: {
     padding: 14,
     borderRadius: 16,
-    borderColor: "#26374C",
+    borderColor: colors.border,
     borderWidth: 1,
-    backgroundColor: "#101C2B",
+    backgroundColor: colors.surface,
     marginBottom: 14,
     gap: 10,
   },
-  title: { fontWeight: "700", fontSize: 17, color: "#EDF5FF" },
+  title: { fontWeight: "700", fontSize: 17, color: colors.text },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
-  label: { color: muted, fontSize: 13, lineHeight: 20 },
+  label: { color: colors.muted, fontSize: 13, lineHeight: 20 },
   edit: {
-    color: "#F0F6FF",
+    color: colors.text,
     borderWidth: 1,
-    borderColor: "#30425B",
+    borderColor: colors.border,
     borderRadius: 9,
     padding: 10,
-    backgroundColor: "#0A1421",
+    backgroundColor: colors.input,
   },
   pill: {
     borderRadius: 10,
-    backgroundColor: "#1B2C42",
+    backgroundColor: colors.control,
     paddingHorizontal: 12,
     paddingVertical: 11,
   },
-  val: { color: "#F6FAFF", fontSize: 18, fontWeight: "600" },
-});
+  val: { color: colors.text, fontSize: 18, fontWeight: "600" },
+}));
 type Row = Record<string, any>;
 type Run = {
   id: string;
@@ -180,6 +178,9 @@ function series(r: Row, k: number, trades: Row[]): Point[] {
 }
 
 export default function Backtest() {
+  const style = useStyles();
+  const { colors } = useTheme();
+  const { accent: mint, warning: amber, muted } = colors;
   const { device } = useContext(Plans);
   const [explained, setExplained] = useState<string>();
   const [token, setToken] = useState(""),
@@ -282,11 +283,11 @@ export default function Backtest() {
         onPress={action}
         style={[
           style.pill,
-          on && { backgroundColor: "#16473F" },
+          on && { backgroundColor: colors.selected },
           busy && { opacity: 0.6 },
         ]}
       >
-        <Text style={{ color: on ? mint : "#DEEBFA", fontWeight: "600" }}>
+        <Text style={{ color: on ? mint : colors.body, fontWeight: "600" }}>
           {label}
         </Text>
       </Pressable>

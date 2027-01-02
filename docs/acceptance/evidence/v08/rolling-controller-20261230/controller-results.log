@@ -1,0 +1,15 @@
+PASS initial 19 reads count against rolling 95s quota
+PASS pair starts away from close boundary
+PASS second request respects original gap and same close
+PASS 80 rolling requests preserve global sliding cap and original spacing
+PASS quota wait cannot extend deadline
+PASS visibility cancellation sends no request
+PASS initial raw request order independently rejected
+PASS invalid response dual-clock fails closed
+PASS one async double read while checkpoints continue
+PASS one nonpublishing two-stage evaluation per minute
+PASS racing raw frame requires new first/second decision before candidate state
+PASS wrong worker sequence rejects before refresh or strategy
+PASS REST error aborts, no partial result or decision
+PASS cancel pending public refresh on foreground loss
+rolling controller/budget checks: 14

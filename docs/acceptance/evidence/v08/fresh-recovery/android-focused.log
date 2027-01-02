@@ -1,0 +1,15 @@
+✔ local candidate mounts only while open and foreground, without a second live ticker (2.371092ms)
+✔ native observer uses bounded public reader and has no publication or JavaScript bridge (1.331333ms)
+✔ local two-stage candidate is a single-use private rollback payload, never DOM strategy (6.183238ms)
+✔ native storage self-test uses a pinned synthetic fixture and isolated DB only (2.186264ms)
+✔ native report header is bound to the terminal live run, not generic closed-feed success (0.41378ms)
+✔ one-shot recovery is foreground-only and restarts the complete evidence flow (0.647165ms)
+✔ new diagnostic run clears old WebView evidence and rejects delayed old callbacks (1.955593ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 182.035647

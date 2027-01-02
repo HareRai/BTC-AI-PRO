@@ -1,0 +1,80 @@
+name: Phase 8 offline Android WebView and worker monotonic bracket research
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-web-monotonic-mapping-study.yml'
+      - 'tools/nts-web-monotonic-lab/**'
+permissions:
+  contents: read
+jobs:
+  offline-clock-map:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Compile disposable local-only WebView instrumentation and offline controls
+        run: |
+          set -euo pipefail
+          lab="$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab"
+          e="$RUNNER_TEMP/web-clock-evidence";p="$RUNNER_TEMP/web-clock-test"
+          mkdir -p "$e" "$p/classes" "$p/dex"
+          PYTHONPATH="$lab:$GITHUB_WORKSPACE/tools/clock-authority-lab" python -m unittest test_web_monotonic_mapping -v 2>&1 | tee "$e/synthetic-controls.txt"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'platforms;android-35' 'build-tools;35.0.0'
+          sdk="$ANDROID_HOME/build-tools/35.0.0";platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac --release 8 -cp "$platform" -d "$p/classes" "$lab/ClockMapActivity.java" "$lab/ClockMapInstrumentation.java"
+          "$sdk/d8" --min-api 33 --lib "$platform" --output "$p/dex" $(find "$p/classes" -name '*.class')
+          "$sdk/aapt" package -f -M "$lab/AndroidManifest.xml" -I "$platform" -A "$lab/assets" -F "$p/raw.apk"
+          (cd "$p/dex";zip -q -j "$p/raw.apk" classes.dex)
+          "$sdk/zipalign" -f 4 "$p/raw.apk" "$p/aligned.apk"
+          keytool -genkeypair -keystore "$p/disposable.jks" -storepass disposable-lab -keypass disposable-lab -alias lab -keyalg RSA -keysize 2048 -validity 10 -dname 'CN=Offline local WebView clock research only'
+          "$sdk/apksigner" sign --ks "$p/disposable.jks" --ks-key-alias lab --ks-pass pass:disposable-lab --v4-signing-enabled false --out "$p/lab.apk" "$p/aligned.apk"
+          "$sdk/apksigner" verify --print-certs "$p/lab.apk" > "$e/lab-cert.txt"
+          rm "$p/disposable.jks"
+          sha256sum "$p/lab.apk" > "$e/lab-apk-sha256.txt"
+          echo "$GITHUB_SHA" > "$e/commit.txt"
+      - name: Actual Android WebView and dedicated worker timing, devices offline
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/web-clock-evidence";p="$RUNNER_TEMP/web-clock-test"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME" ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb";emulator="$ANDROID_HOME/emulator/emulator"
+          name=btc-offline-web-clock;avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ];then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini";fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          "$adb" shell cmd connectivity airplane-mode enable
+          "$adb" shell svc wifi disable
+          "$adb" shell svc data disable
+          "$adb" install "$p/lab.apk"
+          timeout 100 "$adb" shell am instrument -w org.btcaipro.clockmaplab/.ClockMapInstrumentation | tee "$e/actual-mapping-raw.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab/replay_web_clock_lab.py" "$e/actual-mapping-raw.txt" | tee "$e/independent-conditional.json"
+      - name: Archive sanitized relative timing evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-offline-web-worker-clock-${{ github.sha }}
+          path: ${{ runner.temp }}/web-clock-evidence
+          if-no-files-found: warn
+          retention-days: 7

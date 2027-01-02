@@ -1,0 +1,17 @@
+PASS current initial receipt one-use, frozen pages only sent once
+PASS incremental request returns only bounded fields, exact serial
+PASS wrong serial fails and terminates
+PASS unknown or duplicate refresh name denied
+PASS strict in-flight sequencing, no action while batch pending
+PASS explicit publication=true never passes
+PASS positive private rollback payload is one-use and never rendered
+PASS positive candidate requires bounded private payload
+PASS negative finalization strips untrusted private fields
+PASS incomplete decision cannot become a completed observation or positive candidate
+PASS expired incremental raw capture stops before worker sees it
+PASS generation cancel destroys exact worker; old receipt cannot resurrect
+PASS missing initial profile cannot start
+PASS volume-recovery receipt accounts for exact one-use incident coordinate
+PASS absent, wrong, duplicate, or unauthorized volume proof terminates
+PASS same timestamp in two periods requires both exact proof keys
+rolling pane checks: 16

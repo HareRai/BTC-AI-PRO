@@ -1,0 +1,44 @@
+{
+  "records": 4553,
+  "sessions": [
+    {
+      "session": 1,
+      "frames": 3636,
+      "ticks": 222,
+      "trade_conflicts": 32,
+      "direct_conflicts": 0,
+      "recoveries": 32,
+      "first_quote_ms": 5667,
+      "first_direct_ms": 5667,
+      "max_trade_conflict_ms": 268,
+      "max_observation_gap_ms": 251,
+      "duration": 300000,
+      "actual_duration_ms": 300181,
+      "trade_ids": 2307,
+      "same_time_distinct_trade_events": 104,
+      "same_time_distinct_direct_events": 0,
+      "unresolved_conflict_at_end": false
+    },
+    {
+      "session": 2,
+      "frames": 647,
+      "ticks": 44,
+      "trade_conflicts": 0,
+      "direct_conflicts": 0,
+      "recoveries": 0,
+      "first_quote_ms": 5654,
+      "first_direct_ms": 5654,
+      "max_trade_conflict_ms": 0,
+      "max_observation_gap_ms": 251,
+      "duration": 60000,
+      "actual_duration_ms": 60206,
+      "trade_ids": 353,
+      "same_time_distinct_trade_events": 0,
+      "same_time_distinct_direct_events": 0,
+      "unresolved_conflict_at_end": false
+    }
+  ],
+  "all_frame_replay_agreed": true,
+  "admission": false,
+  "publish": false
+}

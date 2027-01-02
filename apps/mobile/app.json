@@ -3,15 +3,15 @@
     "name": "BTC AI Pro",
     "slug": "btc-ai-pro",
     "scheme": "btcaipro",
-    "version": "0.7.0",
+    "version": "1.0.0-rc.1",
     "platforms": [
       "android"
     ],
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#0A111C",
     "android": {
       "package": "com.btcaipro.app",
-      "versionCode": 7,
+      "versionCode": 8,
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW",

@@ -1,0 +1,80 @@
+name: Phase 8 actual six-period and funding rollover archive regression (offline)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths: ['.github/workflows/phase8-nts-funding-boundary-archive.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-funding-rollover:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Download immutable actual original failure archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/funding-boundary";mkdir -p "$base"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18411221524/zip" > "$base/original.zip"
+          python - "$base" <<'PY'
+          import pathlib,sys,hashlib,zipfile
+          b=pathlib.Path(sys.argv[1]);p=b/'original.zip'
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='5da5b19cbfd39f0c33ff9358e17e89f568479d5831bc165a660dd0b17ba9f0c0'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None and len(set(z.namelist()))==len(z.namelist())==25
+              assert all(not x.startswith('/') and '..' not in pathlib.Path(x).parts for x in z.namelist())
+              z.extractall(b/'archive')
+          raw=(b/'archive'/'nts-rolling.jsonl').read_bytes()
+          assert len(raw)==4866988 and len(raw.splitlines())==979 and hashlib.sha256(raw).hexdigest()=='bdab02fa4175808fe9e148e0a0d43e536b54ac5dc1c0e07c23fb032b9f7a847c'
+          PY
+      - name: Exact original replay and candidate wait-only regression
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/funding-boundary";tools="$GITHUB_WORKSPACE/tools";candidate="$tools/nts-funding-boundary-archive"
+          python tools/android-runtime-lab/pack.py backend "$base/base.json"
+          python tools/runtime-risk-proof/prepare_live.py backend "$base/base.json" "$base/source.json"
+          python tools/runtime-risk-proof/prepare_inputs.py backend "$base/source.json" "$base/risk.json"
+          python - "$base" "$tools" <<'PY'
+          import json,sys,pathlib,hashlib
+          b=pathlib.Path(sys.argv[1]);t=pathlib.Path(sys.argv[2])
+          source=json.loads((b/'source.json').read_text());risk=json.loads((b/'risk.json').read_text());extra={}
+          for name in ('reference_clock.py','interval_study.py','receipt_replay.py','projection_study.py','market_projection_study.py','native_capture_replay.py'):
+              extra[name]=source[name]
+          for name in ('fixed_envelope_study.py','dual_continuous_study.py','rolling_native_receipt_study.py','rolling_reference_chain.py','rolling_worker_protocol.py'):
+              extra[name]=(t/'nts-rolling-study'/name).read_text()
+          extra['exact_closed_cache.py']=(t/'nts-cache-copy-study'/'exact_closed_cache.py').read_text()
+          extra['web_monotonic_mapping_study.py']=(t/'nts-web-monotonic-lab'/'web_monotonic_mapping_study.py').read_text()
+          assert hashlib.sha256(extra['rolling_worker_protocol.py'].encode()).hexdigest()=='c109ed6a9fc8d1ad47b7cc2a1851c3d813a828f48248f3fd8290075023cf3490'
+          assert hashlib.sha256(extra['dual_continuous_study.py'].encode()).hexdigest()=='ffe7d497452f6a9ce068de2debc355ec7e6d48f7d195ec34e66cd0c19f6712e9'
+          assert hashlib.sha256(extra['exact_closed_cache.py'].encode()).hexdigest()=='8f0e1ac6b39f74033fe01476bdfa04b791fc50ce6c1138a5eebfd78155abb148'
+          assert not set(risk)&set(extra)
+          for name,code in dict(risk,**extra).items():
+              f=b/'pure'/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(code)
+          PY
+          PYTHONPATH="$base/pure" python "$candidate/replay_original.py" "$base/archive" "$base/original-replay.json"
+          mkdir -p "$base/patched"
+          cp "$base/pure/dual_continuous_study.py" "$base/patched/"
+          python "$candidate/prepare_funding_wait.py" "$base/patched/dual_continuous_study.py"
+          PYTHONPATH="$base/patched:$base/pure:$candidate" python -m unittest discover -s "$candidate" -p 'test_funding_wait.py' -v
+          PYTHONPATH="$base/patched:$base/pure:$candidate" python "$candidate/replay_candidate.py" "$base/archive" "$base/candidate-replay.json"
+          python - "$base" <<'PY'
+          import json,pathlib,sys
+          b=pathlib.Path(sys.argv[1]);o=json.loads((b/'original-replay.json').read_text());c=json.loads((b/'candidate-replay.json').read_text())
+          assert o['calls']==690 and o['steps']==286 and o['minutes']==[29980317,29980318,29980319] and o['exact_terminal_refusal'] is True
+          d=o['diagnostics'];assert d['bound']==[1798819199963,1798819200102]
+          assert d['endpoint_risk'][0]['next_funding']==d['endpoint_risk'][1]['next_funding']==1798819200000 and d['endpoint_risk'][0]['due']==[]
+          assert set(d['endpoint_risk'][1]['due'])=={'period:1m','period:5m','period:15m','period:30m','period:1h','period:4h','risk:premiumIndex'}
+          assert c['calls_before_refusal']==689 and c['offline_candidate_wait_only'] is True and c['actual_callback'] is c['actual_recovery'] is c['ready'] is c['publish'] is False
+          print('Original terminal refusal reproduced; candidate only waits in offline actual prefix; no new live callback or recovery.')
+          PY
+          git diff --exit-code -- apps/mobile backend

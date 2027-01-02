@@ -1,0 +1,68 @@
+[
+  {
+    "case": "recovery-20261227T1256",
+    "mode": "strict independent host-only acquisition",
+    "target_open": 1798374960000,
+    "publish": false,
+    "ready": false,
+    "failure": "URLError: <urlopen error timed out>",
+    "read_attempts": 14,
+    "min_gap_ms": 3500,
+    "session_duration_ms": 62934,
+    "frames": 1643,
+    "errors": [],
+    "complete_periods": [
+      "1w",
+      "1d",
+      "4h",
+      "1h",
+      "30m",
+      "15m"
+    ]
+  },
+  {
+    "case": "recovery-20261227T1310",
+    "mode": "strict independent host-only acquisition",
+    "target_open": 1798374960000,
+    "publish": false,
+    "ready": false,
+    "failure": "RuntimeError: closed during read",
+    "read_attempts": 17,
+    "min_gap_ms": 3500,
+    "session_duration_ms": 74158,
+    "frames": 1869,
+    "errors": [
+      "WS strict original rejection: 同一未收盘K线成交量倒退"
+    ],
+    "complete_periods": [
+      "1w",
+      "1d",
+      "4h",
+      "1h",
+      "30m",
+      "15m",
+      "5m"
+    ],
+    "last_attempt": "fundingRate"
+  },
+  {
+    "case": "recovery-targeted-20261227T1325",
+    "mode": "targeted independent 1m closed-only diagnostic",
+    "target_open": 1798374960000,
+    "full_ready": false,
+    "publish": false,
+    "targeted_closed_recovery": true,
+    "raw_sha256": "9badd5b2c262ec3cf647cf44819dd42de22451ef6435b20e0a0b604d19b15ebd",
+    "confirmed_rows": 499,
+    "affected_end": 1798375020000,
+    "successor_open": 1798377900000,
+    "successor_received": 1798377915481,
+    "cutoff": 1798377915773,
+    "read_attempts": 2,
+    "pair_complete": true,
+    "min_gap_ms": 3500,
+    "frames": 29,
+    "duration_ms": 15063,
+    "errors": []
+  }
+]

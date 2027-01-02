@@ -1,0 +1,59 @@
+name: Phase 8 natural public volume recovery (separate from strict soak)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-natural-volume-recovery.yml'
+      - 'backend/tests/check_volume_recovery_online.py'
+permissions:
+  contents: read
+concurrency:
+  group: phase8-natural-volume-recovery
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 47
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AI_ENABLED: '0'
+      AI_PROVIDER: local
+      AI_DAILY_BUDGET: '0'
+      AI_MONTHLY_BUDGET: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt && python -m pip check
+      - name: Observe natural public WS volume incident and exact guarded recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          export BTC_DB="$RUNNER_TEMP/phase8-natural-recovery.db"
+          test ! -e "$BTC_DB"
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          mkdir "$RUNNER_TEMP/phase8-recovery-evidence"
+          alembic upgrade head
+          PYTHONPATH=. python -u tests/check_volume_recovery_online.py | tee "$RUNNER_TEMP/phase8-recovery-evidence/recovery.jsonl"
+      - name: Hash original evidence
+        if: always()
+        shell: bash
+        run: |
+          if test -f "$RUNNER_TEMP/phase8-recovery-evidence/recovery.jsonl"; then
+            cd "$RUNNER_TEMP/phase8-recovery-evidence"
+            sha256sum recovery.jsonl > SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-natural-recovery-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/phase8-recovery-evidence/
+          if-no-files-found: warn
+          retention-days: 14

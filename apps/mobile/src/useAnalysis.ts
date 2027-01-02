@@ -125,7 +125,7 @@ export function useAnalysis<T extends Report | Frame>(
   }, [path, focused, key]);
   return result.path === key && focused ? result : { path };
 }
-export const useReport = () => useAnalysis<Report>("multi");
+export const useReport = (enabled = true) => useAnalysis<Report>(enabled ? "multi" : "");
 export const useLayers = (
   period: Interval,
   enabled: boolean,

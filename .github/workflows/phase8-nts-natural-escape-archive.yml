@@ -1,0 +1,89 @@
+name: Phase 8 exact actual natural source escape archive replay (offline)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths: ['.github/workflows/phase8-nts-natural-escape-archive.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  natural-escape-archive:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Download only immutable previously published actual evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/actual-natural-escape";mkdir -p "$base"
+          for id in 18407895606 18406339861 18406504321; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$base/artifact-$id.zip"
+          done
+          python - "$base" <<'PY'
+          import pathlib,sys,hashlib,zipfile,json
+          b=pathlib.Path(sys.argv[1]); root=b/'evidence';root.mkdir()
+          hashes={18407895606:'c687b78d46832ee4656aff520ca40eab2e9eb23ef9d0bcc9e377191cfd92f71b',18406339861:'e5655daefa3d8514c702c597e2561ce526516d2ba082133c905a94715257e337',18406504321:'4f718fae35aebd6dd6d83f489a8f4249ef67ea4fe2852f4d9c0ea5b48ef40456'}
+          for i,a in enumerate(hashes):
+              p=b/f'artifact-{a}.zip';assert hashlib.sha256(p.read_bytes()).hexdigest()==hashes[a]
+              with zipfile.ZipFile(p) as z:
+                  assert z.testzip() is None and len(set(z.namelist()))==len(z.namelist())
+                  assert all(not x.startswith('/') and '..' not in pathlib.Path(x).parts for x in z.namelist())
+                  if i==0:z.extractall(root)
+                  else:
+                      assert z.namelist()==['part-000.jsonl'];d=root/f'reconnect-segment-{i}'/'parts'
+                      raw=z.read('part-000.jsonl');m=json.loads((d/'manifest.json').read_text())
+                      assert len(raw)==m['bytes'] and len(raw.splitlines())==m['records'] and hashlib.sha256(raw).hexdigest()==m['sha256']
+                      (d/'part-000.jsonl').write_bytes(raw)
+          assert json.loads((root/'independent-source-turnover-replay.json').read_text())['reason']=='reference record shape'
+          PY
+      - name: Replay exact original prior-only worker and fixed-source refusal
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/actual-natural-escape";tools="$GITHUB_WORKSPACE/tools"
+          python tools/android-runtime-lab/pack.py backend "$base/base.json"
+          python tools/runtime-risk-proof/prepare_live.py backend "$base/base.json" "$base/source.json"
+          python tools/runtime-risk-proof/prepare_inputs.py backend "$base/source.json" "$base/risk.json"
+          python - "$base" "$tools" <<'PY'
+          import json,sys,pathlib,hashlib
+          b=pathlib.Path(sys.argv[1]);t=pathlib.Path(sys.argv[2])
+          source=json.loads((b/'source.json').read_text());risk=json.loads((b/'risk.json').read_text())
+          extra={}
+          for name in ('reference_clock.py','interval_study.py','receipt_replay.py','projection_study.py','market_projection_study.py','native_capture_replay.py'):
+              extra[name]=source[name]
+          for name in ('fixed_envelope_study.py','dual_continuous_study.py','rolling_native_receipt_study.py','rolling_reference_chain.py'):
+              extra[name]=(t/'nts-rolling-study'/name).read_text()
+          for name in ('rolling_worker_protocol.py','prior_point_envelope.py','prior_dual_guard.py'):
+              extra[name]=(t/'nts-prior-point-study'/name).read_text()
+          extra['exact_closed_cache.py']=(t/'nts-cache-copy-study'/'exact_closed_cache.py').read_text()
+          extra['web_monotonic_mapping_study.py']=(t/'nts-web-monotonic-lab'/'web_monotonic_mapping_study.py').read_text()
+          assert hashlib.sha256(extra['rolling_worker_protocol.py'].encode()).hexdigest()=='49b53289edd4055982cb214540adffe876b86d657ca092708a9ba0bd73b2acb2'
+          assert hashlib.sha256(extra['exact_closed_cache.py'].encode()).hexdigest()=='8f0e1ac6b39f74033fe01476bdfa04b791fc50ce6c1138a5eebfd78155abb148'
+          assert not set(risk)&set(extra)
+          for name,code in dict(risk,**extra).items():
+              f=b/'pure'/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(code)
+          PY
+          export PYTHONPATH="$base/pure:$tools/nts-rolling-study:$tools/nts-prior-point-long-study:$tools/nts-natural-source-turnover"
+          python - "$base/evidence" <<'PY'
+          import json,pathlib,sys
+          from audit_source_turnover import verify
+          from interval_study import require
+          p=pathlib.Path(sys.argv[1]);r=verify(p)
+          assert r['kind']=='ACTUAL_FIXED_ESCAPE' and r['actual_source_turnover'] is True and r['actual_120m_reconnect'] is False and r['ready'] is False and r['publish'] is False
+          assert r['actual_fixed_escape']['actual']==(1798814081888,1798814081971) and r['actual_fixed_escape']['fixed']==(1798814081849,1798814081970)
+          assert r['actual_fixed_escape']['cryptographic_reauthentication'] is False
+          assert r['seconds_to_fresh_current']==465.689 and r['original_quiet_ms']==300000
+          assert r['first_completed']==list(range(29980222,29980235)) and r['second_completed']==list(range(29980242,29980247))
+          assert r['between_completed_minutes']==list(range(29980235,29980242))
+          assert (r['first_worker_calls'],r['second_worker_calls'],r['first_steps'],r['second_steps'])==(3195,1065,1317,432)
+          print(json.dumps(r))
+          PY
+          git diff --exit-code -- apps/mobile backend

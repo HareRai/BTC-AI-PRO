@@ -1,0 +1,1 @@
+{"mode": "real public host-only native-shaped recording", "publish": false, "ready": false, "failure": "URLError: <urlopen error timed out>", "counts": {"rest": 4, "periods": 2, "risk": 0}, "acknowledged": 9, "heartbeat": true, "frames": 536, "transport_errors": [], "duration_seconds": 26.831}

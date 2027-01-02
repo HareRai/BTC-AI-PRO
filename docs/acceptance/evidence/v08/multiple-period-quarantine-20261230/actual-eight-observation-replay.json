@@ -1,0 +1,50 @@
+{
+  "records": 15159,
+  "actual_http_pages": 32,
+  "observations": 8,
+  "first_close": 1798616160000,
+  "last_close": 1798616580000,
+  "rollbacks": {
+    "1m": 2
+  },
+  "final_shadow": {
+    "rollbacks": {
+      "1m": 2
+    },
+    "frames": {
+      "15m": 1227,
+      "30m": 1227,
+      "1d": 1226,
+      "5m": 1176,
+      "4h": 1226,
+      "1h": 1227,
+      "1w": 1229,
+      "1m": 1242
+    },
+    "unresolved": [
+      {
+        "period": "1m",
+        "opening": 1798616280000,
+        "receipt": 1798616337717,
+        "elapsed": 294299,
+        "repair_after": 1798616637717
+      },
+      {
+        "period": "1m",
+        "opening": 1798616400000,
+        "receipt": 1798616418927,
+        "elapsed": 375510,
+        "repair_after": 1798616718927
+      }
+    ],
+    "recovered": 0,
+    "original_live_ready": false,
+    "publish": false
+  },
+  "original_global_filters": {
+    "1w 极端波动": 8
+  },
+  "independent_raw_replay": true,
+  "live_ready": false,
+  "publish": false
+}

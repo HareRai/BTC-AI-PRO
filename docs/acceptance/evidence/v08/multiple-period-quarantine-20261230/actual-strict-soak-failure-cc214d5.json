@@ -1,0 +1,30 @@
+{
+  "commit": "cc214d54a8d961af9db2d19f4ff01809ddb47ac7",
+  "workflow_run": 52727765176,
+  "artifact_id": 18231268447,
+  "archive_sha256": "cc4f01267974e80f46d5c2c81281946e594362ad56f21882119ad38cf26c6fe5",
+  "original_telemetry_sha256": "ae6f5b5de88bdcdff9776d1875ba83140a329f8f5a31ba792310a636f0499e7f",
+  "records": 8,
+  "initial_utc_ms": 1798625382428,
+  "fault_utc_ms": 1798625428954,
+  "failure_utc_ms": 1798625503428,
+  "admitted_to_fault_ms": 46526,
+  "strict_elapsed_ms": 121000,
+  "fault": {
+    "session": 1,
+    "at": 1798625428954,
+    "stage": "parse",
+    "category": "forming_volume_regression",
+    "subscriptions": 9,
+    "last_ping": 1798625427187,
+    "period": "1m",
+    "candle_open": 1798625400000,
+    "prior_received": 1798625428639,
+    "current_received": 1798625428954,
+    "prior_source": "BingX WS",
+    "prior_volume": "0.2847",
+    "current_volume": "0.2845"
+  },
+  "passed": false,
+  "published": 0
+}

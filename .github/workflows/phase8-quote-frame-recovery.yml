@@ -1,0 +1,59 @@
+name: Phase 8 raw public frame recovery and independent replay (no admission)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-quote-frame-recovery.yml'
+      - 'tools/runtime-risk-proof/phase8_quote_frame_recovery.py'
+      - 'tools/runtime-risk-proof/check_quote_frame_recovery.py'
+permissions:
+  contents: read
+concurrency:
+  group: phase8-quote-frame-recovery
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PYTHONPATH: backend:tools/runtime-risk-proof
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Check unchanged original freshness and synthetic rejection/recovery fixtures
+        run: |
+          python -c 'from app.strategy.config import DEFAULT; from phase8_quote_frame_recovery import FRESH; assert DEFAULT.freshness == FRESH'
+          python tools/runtime-risk-proof/check_quote_frame_recovery.py
+      - name: Actual five-minute two-channel capture, controlled close and 60-second fresh session
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          mkdir "$RUNNER_TEMP/phase8-frame-recovery"
+          python -u tools/runtime-risk-proof/phase8_quote_frame_recovery.py capture "$RUNNER_TEMP/phase8-frame-recovery/frames.jsonl"
+      - name: Independently replay every real frame and idle checkpoint
+        run: |
+          set -euo pipefail
+          python tools/runtime-risk-proof/phase8_quote_frame_recovery.py audit "$RUNNER_TEMP/phase8-frame-recovery/frames.jsonl" | tee "$RUNNER_TEMP/phase8-frame-recovery/audit.json"
+      - name: Hash actual evidence (including incomplete capture)
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/phase8-frame-recovery/frames.jsonl"; then
+            cd "$RUNNER_TEMP/phase8-frame-recovery"
+            sha256sum frames.jsonl > SHA256SUMS
+            if test -f audit.json; then sha256sum audit.json >> SHA256SUMS; fi
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-raw-frame-recovery-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/phase8-frame-recovery/
+          if-no-files-found: warn
+          retention-days: 14

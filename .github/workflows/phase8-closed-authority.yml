@@ -1,0 +1,54 @@
+name: Phase 8 independent rolling closed authority research (no publication)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-closed-authority.yml'
+      - 'tools/runtime-risk-proof/closed_authority*.py'
+      - 'tools/runtime-risk-proof/check_closed_authority.py'
+permissions:
+  contents: read
+concurrency:
+  group: phase8-closed-authority-research
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Original historical engine and fail-closed synthetic checks
+        env:
+          PYTHONPATH: backend:tools/android-runtime-lab/assets:tools/runtime-risk-proof
+        run: python tools/runtime-risk-proof/check_closed_authority.py
+      - name: Actual public paired closes and separate trade stream
+        env:
+          PYTHONPATH: backend:tools/android-runtime-lab/assets:tools/runtime-risk-proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          mkdir "$RUNNER_TEMP/phase8-closed-authority"
+          python -u tools/runtime-risk-proof/closed_authority_online.py | tee "$RUNNER_TEMP/phase8-closed-authority/rolling.jsonl"
+      - name: Hash original research evidence
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/phase8-closed-authority/rolling.jsonl"; then
+            cd "$RUNNER_TEMP/phase8-closed-authority"
+            sha256sum rolling.jsonl > SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-closed-authority-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/phase8-closed-authority/
+          if-no-files-found: warn
+          retention-days: 14

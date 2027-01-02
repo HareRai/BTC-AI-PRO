@@ -1,0 +1,312 @@
+{
+  "synthetic_only": true,
+  "cases": 61,
+  "passed": 61,
+  "results": [
+    {
+      "case": "original clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "new clean socket with reused instance-local numeric id",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "new socket with reused numeric id but old REST",
+      "ready": false,
+      "reason": "1m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1m new session with old period REST",
+      "ready": false,
+      "reason": "1m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1m old half-pair",
+      "ready": false,
+      "reason": "1m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "5m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "5m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "5m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "5m new session with old period REST",
+      "ready": false,
+      "reason": "5m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "5m old half-pair",
+      "ready": false,
+      "reason": "5m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "5m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "15m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "15m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "15m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "15m new session with old period REST",
+      "ready": false,
+      "reason": "15m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "15m old half-pair",
+      "ready": false,
+      "reason": "15m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "15m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "30m first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "30m new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "30m first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "30m new session with old period REST",
+      "ready": false,
+      "reason": "30m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "30m old half-pair",
+      "ready": false,
+      "reason": "30m 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "30m appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "1h first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1h new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1h first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1h new session with old period REST",
+      "ready": false,
+      "reason": "1h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1h old half-pair",
+      "ready": false,
+      "reason": "1h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1h appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "4h first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "4h new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "4h first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "4h new session with old period REST",
+      "ready": false,
+      "reason": "4h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "4h old half-pair",
+      "ready": false,
+      "reason": "4h 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "4h appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "1d first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1d new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1d first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1d new session with old period REST",
+      "ready": false,
+      "reason": "1d 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1d old half-pair",
+      "ready": false,
+      "reason": "1d 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1d appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "1w first independent session regression",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1w new independent session clean control",
+      "ready": true,
+      "reason": "采集结束时实时行情门通过（连接已结束，不是当前策略）"
+    },
+    {
+      "case": "1w first session with second session REST",
+      "ready": false,
+      "reason": "第 41 条WebSocket消息核验失败 · 同一未收盘K线成交量倒退"
+    },
+    {
+      "case": "1w new session with old period REST",
+      "ready": false,
+      "reason": "1w 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1w old half-pair",
+      "ready": false,
+      "reason": "1w 收盘双次读取早于订阅确认或缺失"
+    },
+    {
+      "case": "1w appended old session frames",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "old risk contracts",
+      "ready": false,
+      "reason": "contracts 请求时间或业务码异常"
+    },
+    {
+      "case": "old risk premiumIndex",
+      "ready": false,
+      "reason": "premiumIndex 请求时间或业务码异常"
+    },
+    {
+      "case": "old risk fundingRate",
+      "ready": false,
+      "reason": "fundingRate 请求时间或业务码异常"
+    },
+    {
+      "case": "new session missing heartbeat",
+      "ready": false,
+      "reason": "第 29 条WebSocket消息核验失败 · 距上次心跳超过25秒"
+    },
+    {
+      "case": "new session missing forming period",
+      "ready": false,
+      "reason": "实时行情未就绪 · stale"
+    },
+    {
+      "case": "new session missing trade",
+      "ready": false,
+      "reason": "实时行情未就绪 · delayed"
+    },
+    {
+      "case": "new session deadline exceeded",
+      "ready": false,
+      "reason": "采集时间范围或系统时钟异常"
+    },
+    {
+      "case": "new session inconsistent frame clock",
+      "ready": false,
+      "reason": "实时消息顺序或时间异常"
+    },
+    {
+      "case": "new session mismatched closed pair",
+      "ready": false,
+      "reason": "1m 收盘双次核验失败"
+    },
+    {
+      "case": "new session missing pair",
+      "ready": false,
+      "reason": "收盘周期不完整"
+    }
+  ]
+}

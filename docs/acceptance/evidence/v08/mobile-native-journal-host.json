@@ -1,0 +1,1 @@
+{"cases": 296, "accepted": 9, "denied": 287, "sqlite": {"transaction_rollback": true, "update_ticket": true, "delete_ticket": true, "replace_ticket": true, "update_event": true, "delete_event": true, "orphan_event": true, "restart_snapshot_immutable": true, "restart_duplicate_blocked": true, "append_pause_restore": true}, "host_sqlite": "3.55.0"}

@@ -176,3 +176,13 @@ research 默认启用独立账户和验证。split 可给两个 UTC 切分点，
 `GET /api/v1/backtests/{key}/validation` 的新研究结果中，`table.{train,validation,holdout}` 在原有起止、收益、交易数及回撤之外提供 `wins`、`win_rate`（0–1，零成交为 null）。`walk` 的测试窗口包含对应的 `wins`、`win_rate` 和 `drawdown`，顶层 `walk_wins` 与 `walk_win_rate` 汇总测试窗口成交。旧结果可没有新增字段；不以其他区间补值。AI 报告接口只解释同一持久化快照，旧结果保持不变。
 
 分析报告的历史模拟段继续按既有 `sections[].text` 返回；已选择完成回测时，附区间和逐项单位（USDT、比例、倍数）。`/backtests/{id}/validation` 的新结果按分段保留已计算的 `losses/payoff/fees/slippage/funding` 等。旧结果缺列为不可用，不回填原件。详见[指标矩阵](acceptance/PHASE_07_BACKTEST_MATRIX.md)。
+
+## 第八阶段候选：公开行情流
+
+`WSS /api/v1/market/ws` 仅服务器向客户端发送公开已校验快照，八个并发连接上限；它不是交易接口，不接受客户端业务消息，不需要设备凭据。通过受控 TLS 代理访问，开发隔离环境可用环回 WS。连接成功立即返回当前状态，此后约每两秒更新：
+
+- `{"status":"live","ticker":{…}}`，ticker 与 `GET /api/v1/market/ticker` 同契约。
+- `{"status":"unavailable","reason":"not_ready"}` 或 `reason:"stale"`；没有可用报价，不重发旧价。策略及八周期有效性仍需看各自 API。
+- 达到连接上限会拒绝新会话；客户端退避，仍可使用 REST；不为每个设备新建 BingX 连接。
+
+`/health` 的版本字段反映发布候选；第七阶段子模块的报告/契约版本各自保留，不应将其当作应用发行版本。

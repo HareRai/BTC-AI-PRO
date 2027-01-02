@@ -1,0 +1,4 @@
+This lab bundles unmodified Pyodide 314.0.8, licensed under MPL-2.0.
+Source: https://github.com/pyodide/pyodide/tree/314.0.8
+Release package: https://registry.npmjs.org/pyodide/-/pyodide-314.0.8.tgz
+Pyodide contains Python; see https://docs.python.org/3/license.html.

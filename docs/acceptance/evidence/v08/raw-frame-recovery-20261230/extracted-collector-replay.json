@@ -1,0 +1,10 @@
+{
+  "records": 4553,
+  "trade_frames": 2501,
+  "actual_trade_rows": 2660,
+  "heartbeats": 70,
+  "trade_acks": 2,
+  "visible_conflicts": 32,
+  "recoveries": 32,
+  "no_strategy_admission": true
+}

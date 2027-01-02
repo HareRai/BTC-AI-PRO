@@ -1,0 +1,66 @@
+name: Phase 8 independent closed isolation strict 120-minute research (no admission)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-period-isolation-long.yml'
+      - 'tools/runtime-risk-proof/phase8_period_isolation_long.py'
+      - 'tools/runtime-risk-proof/check_period_isolation_long.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase8-current-public-soak
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 145
+    env:
+      PYTHONPATH: backend:tools/android-runtime-lab/assets:tools/runtime-risk-proof
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Synthetic multi-period isolation and original closed pair checks
+        run: |
+          python tools/runtime-risk-proof/check_period_quarantine.py
+          python tools/runtime-risk-proof/check_quote_frame_recovery.py
+          python tools/runtime-risk-proof/check_cross_period_coherence.py
+          python tools/runtime-risk-proof/check_period_isolation_long.py
+          python tools/runtime-risk-proof/check_closed_authority.py
+      - name: Actual 120 minutes and 121 consecutive independent closes, one-second quote evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          export PERIOD_ISOLATION_EVIDENCE="$RUNNER_TEMP/period-isolation"
+          test ! -e "$PERIOD_ISOLATION_EVIDENCE"
+          python -u tools/runtime-risk-proof/phase8_period_isolation_long.py | tee "$RUNNER_TEMP/period-isolation-run.jsonl"
+      - name: Replay actual raw WS frames, independent rollback count and exact REST pairs
+        run: |
+          set -euo pipefail
+          python tools/runtime-risk-proof/phase8_period_isolation_long.py --replay "$RUNNER_TEMP/period-isolation" | tee "$RUNNER_TEMP/period-isolation/replay.json"
+      - name: Retain exact original evidence even on failure
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/period-isolation"
+          if test -f "$RUNNER_TEMP/period-isolation-run.jsonl"; then
+            mv "$RUNNER_TEMP/period-isolation-run.jsonl" "$RUNNER_TEMP/period-isolation/run.jsonl"
+          fi
+          cd "$RUNNER_TEMP/period-isolation"
+          if compgen -G '*.jsonl' > /dev/null; then sha256sum *.jsonl > SHA256SUMS; fi
+          if test -f replay.json; then sha256sum replay.json >> SHA256SUMS; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-period-isolation-long-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/period-isolation/
+          if-no-files-found: warn
+          retention-days: 14

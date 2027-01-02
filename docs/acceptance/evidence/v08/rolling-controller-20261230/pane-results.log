@@ -1,0 +1,11 @@
+PASS current initial receipt one-use, frozen pages only sent once
+PASS incremental request returns only bounded fields, exact serial
+PASS wrong serial fails and terminates
+PASS unknown or duplicate refresh name denied
+PASS strict in-flight sequencing, no action while batch pending
+PASS explicit publication=true never passes
+PASS actual worker candidate fields not transmitted to native or rendered
+PASS expired incremental raw capture stops before worker sees it
+PASS generation cancel destroys exact worker; old receipt cannot resurrect
+PASS missing initial profile cannot start
+rolling pane checks: 10

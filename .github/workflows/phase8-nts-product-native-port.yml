@@ -1,0 +1,272 @@
+name: Phase 8 isolated actual Android native private MessagePort transport prerequisite
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-product-native-port.yml'
+      - 'tools/nts-product-native-port/**'
+permissions:
+  contents: read
+jobs:
+  product-native-port-actual:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r ../../backend/requirements.txt && python -m pip check
+      - run: npm ci
+      - run: bash scripts/prepare-local-analysis.sh
+      - run: bash scripts/verify-local-analysis.sh
+      - run: npm run check && npm test
+      - run: node ../../tools/android-runtime-lab/test_nts_rolling_page.cjs && node ../../tools/android-runtime-lab/test_nts_rolling_worker_precision.cjs
+      - name: Stage exact prospective profile-free worker after normal bundle checks
+        run: |
+          set -euo pipefail
+          assetroot=modules/btc-local-analysis/android/src/main/assets/btc-local
+          candidate="$GITHUB_WORKSPACE/tools/nts-product-boot-research"
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"; mkdir -p "$e"
+          sha256sum "$assetroot/"{risk-worker.js,risk-subset.json,index.html,lab.js,live-pane.js} > "$e/original-normal-before.txt"
+          private="$assetroot/product-private"; mkdir -p "$private"
+          native="$GITHUB_WORKSPACE/tools/nts-product-native-port"
+          cp "$candidate/product-prior-worker.js" "$private/risk-worker.js"
+          cp "$native/product-native-port.html" "$native/product-native-port.js" "$private/"
+          cp "$native/NtsProductWorkerChannelResearch.java" modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/
+          node --check "$private/risk-worker.js"
+          node "$native/test_native_port.cjs" | tee "$e/native-port-controls.txt"
+          python - "$assetroot" "$GITHUB_WORKSPACE/tools" <<'PYCODE'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1]);tools=pathlib.Path(sys.argv[2])
+          original=json.load(open(root/'risk-subset.json'));obs=json.load(open(root/'source-subset.json'));extra={}
+          for name in ('reference_clock.py','interval_study.py','receipt_replay.py','projection_study.py','market_projection_study.py','native_capture_replay.py'):
+              assert name not in original;extra[name]=obs[name]
+          for name in ('fixed_envelope_study.py','dual_continuous_study.py','rolling_native_receipt_study.py','rolling_reference_chain.py','exact_closed_cache.py'):
+              assert name not in original;extra[name]=(tools/'nts-rolling-study'/name).read_text()
+          for name in ('prior_point_envelope.py','prior_dual_guard.py'):
+              assert name not in original;extra[name]=(tools/'nts-prior-point-study'/name).read_text()
+          for name in ('product_rolling_worker_base.py','product_prior_worker.py','private_profile_contract.py','dual_display_contract.py'):
+              assert name not in original;extra[name]=(tools/'nts-product-boot-research'/name).read_text()
+          name='web_monotonic_mapping_study.py';assert name not in original;extra[name]=(tools/'nts-web-monotonic-lab'/name).read_text()
+          joint=dict(original,**extra);assert all(joint[k]==v for k,v in original.items())
+          assert 'rolling_worker_protocol.py' not in joint and 'SETTINGS=' not in joint['product_rolling_worker_base.py']
+          (root/'product-private'/'risk-subset.json').write_text(json.dumps(joint,ensure_ascii=False))
+          PYCODE
+          sha256sum -c "$e/original-normal-before.txt"
+          sha256sum "$assetroot/risk-worker.js" "$assetroot/risk-subset.json" "$private/"{product-native-port.html,product-native-port.js,risk-worker.js,risk-subset.json} > "$e/product-asset-sha256.txt"
+          pure="$RUNNER_TEMP/product-worker-pure"; mkdir -p "$pure"
+          python - "$private/risk-subset.json" "$pure" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[2])
+          for k,v in json.load(open(sys.argv[1])).items():
+              f=p/k;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(v)
+          PY
+          PYTHONPATH="$pure:$candidate:$GITHUB_WORKSPACE/tools/nts-prior-point-study:$GITHUB_WORKSPACE/tools/nts-rolling-study:$GITHUB_WORKSPACE/tools/runtime-risk-proof:$GITHUB_WORKSPACE/tools/nts-web-monotonic-lab" python -m unittest test_product_prior_worker test_private_profile_contract test_dual_display_contract -v
+      - name: Install Android emulator and build tools (no NTS libraries)
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Configure isolated package (never distributable user APK)
+        run: |
+          node - <<'JS'
+          const fs=require('fs'),p=JSON.parse(fs.readFileSync('app.json','utf8'));
+          if(p.expo.android.package!=='com.btcaipro.app'||p.expo.android.versionCode!==8)throw Error('original identity');
+          p.expo.name='BTC AI Pro offline native port research';
+          p.expo.android.package='com.btcaipro.app.productportresearch';p.expo.android.versionCode=17;
+          p.expo.version='1.0.0-productport-research';
+          fs.writeFileSync('app.json',JSON.stringify(p,null,2)+'\n');
+          JS
+          npx expo prebuild -p android --no-install
+      - name: Compile actual app module, exact local engine and disposable instrumentation
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$secret"
+          export TEST_STORE_PASS="$secret"
+          sed -i -e "s/file('debug.keystore')/file('temporary.keystore')/" -e "s/Password 'android'/Password System.getenv('TEST_STORE_PASS')/g" app/build.gradle
+          grep -q 'com.btcaipro.app.productportresearch' app/build.gradle
+          grep -q temporary.keystore app/build.gradle
+          trap 'rm -f app/temporary.keystore' EXIT
+          keytool -genkeypair -alias androiddebugkey -keystore app/temporary.keystore -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA -keysize 3072 -validity 30 -dname 'CN=Isolated Android NTS Native Market Research'
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,x86_64
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          unzip -t "$apk" >/dev/null
+          sdk="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          toolsdir="$(dirname "$sdk")"
+          platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          "$sdk" verify --print-certs "$apk" > "$e/lab-app-cert.txt"
+          "$toolsdir/aapt" dump badging "$apk" > "$e/lab-app-badging.txt"
+          grep -E "^package: name='com.btcaipro.app.productportresearch'.*versionCode='17'" "$e/lab-app-badging.txt"
+          ! grep -Fq '8c156aaa867ab014b2dd6f310109244bfd0fccf1d9e352dc5be0409b5bfc2311' "$e/lab-app-cert.txt"
+          assetroot=../modules/btc-local-analysis/android/src/main/assets/btc-local
+          (cd ..; sha256sum -c "$e/original-normal-before.txt")
+          for name in index.html lab.js live-pane.js risk-worker.js source-subset.json risk-subset.json pyodide.asm.wasm pyodide.js pyodide.mjs python_stdlib.zip product-private/product-native-port.html product-private/product-native-port.js product-private/risk-worker.js product-private/risk-subset.json; do
+            unzip -p "$apk" "assets/btc-local/$name" | cmp - "$assetroot/$name"
+          done
+          python - "$assetroot" "$GITHUB_WORKSPACE/tools" <<'PY'
+          import json,sys,pathlib
+          root=pathlib.Path(sys.argv[1]);tools=pathlib.Path(sys.argv[2])
+          observation=json.load(open(root/'source-subset.json'));risk=json.load(open(root/'product-private'/'risk-subset.json'))
+          for directory,names in (('runtime-risk-proof',('reference_clock.py','live_replay.py')),('clock-authority-lab',('interval_study.py',)),('nts-authority-lab',('receipt_replay.py','projection_study.py','market_projection_study.py')),('nts-streaming-provider',('native_capture_replay.py',))):
+              for name in names:
+                  assert observation[name]==(tools/directory/name).read_text(),name
+                  assert risk[name]==observation[name],name
+          assert risk['live_replay.py']==observation['live_replay.py']
+          PY
+          t="$RUNNER_TEMP/nts-rolling-market-instrument"
+          mkdir -p "$t/classes" "$t/dex" "$t/assets"
+          javac --release 8 -cp "$platform" -d "$t/classes" "$GITHUB_WORKSPACE/tools/nts-product-native-port/NtsProductPortInstrumentation.java"
+          "$toolsdir/d8" --min-api 33 --lib "$platform" --output "$t/dex" $(find "$t/classes" -name '*.class')
+          cat > "$t/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.productportresearch" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+            <application android:label="NTS actual module nonpublishing lab" android:hasCode="true"/>
+            <instrumentation android:name="org.btcaipro.productportresearch.NtsProductPortInstrumentation" android:targetPackage="com.btcaipro.app.productportresearch"/>
+          </manifest>
+          XML
+          "$toolsdir/aapt" package -f -M "$t/AndroidManifest.xml" -I "$platform" -A "$t/assets" -F "$t/raw.apk"
+          (cd "$t/dex"; zip -q -j "$t/raw.apk" classes.dex)
+          "$toolsdir/zipalign" -f 4 "$t/raw.apk" "$t/aligned.apk"
+          "$sdk" sign --ks app/temporary.keystore --ks-key-alias androiddebugkey --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$t/test.apk" "$t/aligned.apk"
+          "$sdk" verify --print-certs "$t/test.apk" > "$e/lab-test-cert.txt"
+          # Exact certificate identity, not a false mismatch caused by
+          # apksigner labeling identical X.509 data V2 vs V3.0.
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/android-runtime-lab" python -m unittest test_verify_lab_signers -v 2>&1 | tee "$e/signer-offline-controls.txt"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/verify_lab_signers.py" "$e/lab-app-cert.txt" "$e/lab-test-cert.txt" | tee "$e/disposable-certificate-match.json"
+          cp "$apk" "$t/app.apk"
+          sha256sum "$t/app.apk" "$t/test.apk" > "$e/disposable-apks-sha256.txt"
+          echo "$GITHUB_SHA" > "$e/commit.txt"
+      - name: Actual offline original Android WebView profile-free worker prerequisite
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-rolling-market-evidence"
+          t="$RUNNER_TEMP/nts-rolling-market-instrument"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME" ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb"; emulator="$ANDROID_HOME/emulator/emulator"
+          name=btc-nts-rolling-market
+          avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"; fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" root "$emu" | tee "$e/adb-root.jsonl"
+          # Reuse the already verified v16 overlay offline isolation: block
+          # non-loopback IPv4/IPv6 egress on this disposable emulator, and
+          # independently require Android to report no default network. No
+          # APK installation until stable; never repair state during UI test.
+          test "$("$adb" shell id -u | tr -d '\r')" = 0
+          "$adb" shell 'iptables -w -I OUTPUT 1 ! -o lo -j REJECT'
+          "$adb" shell 'ip6tables -w -I OUTPUT 1 ! -o lo -j REJECT'
+          "$adb" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'
+          "$adb" shell 'ip6tables -w -C OUTPUT ! -o lo -j REJECT'
+          "$adb" shell 'iptables -w -S OUTPUT; ip6tables -w -S OUTPUT' > "$e/offline-firewall-before.txt"
+          "$adb" shell cmd uimode night yes
+          stable=0
+          for n in $(seq 1 45); do
+            "$adb" shell cmd connectivity airplane-mode enable
+            "$adb" shell svc wifi disable
+            "$adb" shell svc data disable
+            "$adb" shell dumpsys connectivity > "$e/offline-connectivity.txt"
+            if grep -Eiq '^Active default network: (none|null)[[:space:]]*$' "$e/offline-connectivity.txt" && [ "$("$adb" shell settings get global airplane_mode_on | tr -d '\r')" = 1 ]; then
+              stable=$((stable+1))
+            else
+              stable=0
+            fi
+            printf '%s stable=%s\n' "$(date -u +%FT%TZ)" "$stable" >> "$e/offline-stability.txt"
+            if [ "$stable" -ge 10 ]; then break; fi
+            sleep 2
+          done
+          test "$stable" -ge 10
+          offline_check() {
+            local label="$1"
+            test "$("$adb" shell settings get global airplane_mode_on | tr -d '\r')" = 1
+            "$adb" shell dumpsys connectivity > "$e/$label-connectivity.txt"
+            grep -Eiq '^Active default network: (none|null)[[:space:]]*$' "$e/$label-connectivity.txt"
+            "$adb" shell cmd uimode night > "$e/$label-night-mode.txt"
+            grep -Eiq 'yes' "$e/$label-night-mode.txt"
+            "$adb" shell 'iptables -w -C OUTPUT ! -o lo -j REJECT'
+            "$adb" shell 'ip6tables -w -C OUTPUT ! -o lo -j REJECT'
+          }
+          (
+            while true; do
+              conn=$("$adb" shell dumpsys connectivity) || { touch "$e/offline-violation"; exit 1; }
+              mode=$("$adb" shell settings get global airplane_mode_on | tr -d '\r') || { touch "$e/offline-violation"; exit 1; }
+              printf '%s airplane=%s %s\n' "$(date -u +%FT%TZ)" "$mode" "$(printf '%s\n' "$conn" | grep -E '^Active default network:' || true)" >> "$e/offline-monitor.txt"
+              if [ "$mode" != 1 ] || ! grep -Eiq '^Active default network: (none|null)[[:space:]]*$' <<< "$conn"; then
+                printf '%s\n' "$conn" > "$e/offline-violation"
+                exit 1
+              fi
+              sleep 2
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; "$adb" logcat -d -t 500 > "$e/terminal-device-log.txt" 2>&1 || true; timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          # Require the original minimum count while the independent monitor
+          # is alive before installation. Fast worker completion cannot cut
+          # the observation short. The same monitor runs through all tests.
+          for n in $(seq 1 45); do
+            kill -0 "$monitor"
+            test ! -e "$e/offline-violation"
+            if [ -f "$e/offline-monitor.txt" ] && [ "$(wc -l < "$e/offline-monitor.txt")" -ge 10 ]; then break; fi
+            sleep 2
+          done
+          test "$(wc -l < "$e/offline-monitor.txt")" -ge 10
+          offline_check before-native-port
+          "$adb" install "$t/app.apk"
+          "$adb" install "$t/test.apk"
+          set +e
+          timeout 400 "$adb" shell am instrument -w org.btcaipro.productportresearch/.NtsProductPortInstrumentation | tee "$e/product-boot-actual.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          "$adb" logcat -d -v threadtime > "$e/logcat.txt"
+          test "$rc" = 0
+          grep -q 'PRODUCT_NATIVE_PORT_PASS workers=3 no_default=true explicit=true probe=true premature_refused=true duplicate_refused=true owner_revoked=true teardown=true publish=false' "$e/product-boot-actual.txt"
+          ! grep -q 'PRODUCT_NATIVE_PORT_REFUSED' "$e/product-boot-actual.txt"
+          offline_check after-native-port
+          "$adb" shell 'iptables -w -S OUTPUT; ip6tables -w -S OUTPUT' > "$e/offline-firewall-after.txt"
+          kill -0 "$monitor"
+          kill "$monitor"
+          wait "$monitor" || true
+          test ! -e "$e/offline-violation"
+          test "$(wc -l < "$e/offline-monitor.txt")" -ge 10
+      - name: Public sanitized device evidence (not APK delivery)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-product-native-port-${{ github.sha }}
+          path: ${{ runner.temp }}/nts-rolling-market-evidence
+          if-no-files-found: warn
+          retention-days: 7

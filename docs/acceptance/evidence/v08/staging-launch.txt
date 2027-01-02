@@ -1,0 +1,3 @@
+staging single-worker launcher: health 200; unauthorized backtest 403
+staging readiness and real public BingX ticker available
+staging SQLite WAL, integrity and foreign-key checks passed

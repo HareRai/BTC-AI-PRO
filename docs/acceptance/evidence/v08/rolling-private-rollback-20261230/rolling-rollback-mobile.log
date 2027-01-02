@@ -1,0 +1,30 @@
+✔ local candidate mounts only while open and foreground, without a second live ticker (1.718408ms)
+✔ native observer uses bounded public reader and has no publication or JavaScript bridge (2.037277ms)
+✔ local two-stage candidate is a single-use private rollback payload, never DOM strategy (4.878986ms)
+✔ native storage self-test uses a pinned synthetic fixture and isolated DB only (4.909418ms)
+✔ native report header is bound to the terminal live run, not generic closed-feed success (1.24855ms)
+✔ one-shot recovery is foreground-only and restarts the complete evidence flow (1.894512ms)
+✔ new diagnostic run clears old WebView evidence and rejects delayed old callbacks (2.459644ms)
+✔ volume failure receipt comes from bounded native fields, survives one-shot UI, never reaches the strategy bridge (1.705778ms)
+✔ quote hint and immutable evidence snapshot use the same socket record lock (0.807606ms)
+✔ 1m automatic recovery has a separate historical-only lane and original strategy remains blocked (1.816646ms)
+✔ history renderer cannot turn partial recovery or tampered output into live readiness (24.481511ms)
+✔ historical recovery waits for actual wall receipts without changing live sampler pacing (0.783489ms)
+✔ only independent historical 1m uses safe window, original live gate stays strict (0.998143ms)
+✔ future timestamp diagnosis is a separate bounded display-only activity with original snapshot continuity (1.810967ms)
+✔ REST clock ledger records both real clocks, displays only same-capture evidence and never alters the original gate (2.216587ms)
+✔ complete time bracket is opt-in, bound to real socket generation and read-only (3.468673ms)
+✔ frozen bracket capture reaches strict replay before independent post sampling; historical receipt survives delay (6.087471ms)
+✔ strictly denied prefix can finish only a separate bounded clock diagnostic (0.866915ms)
+✔ explicit reference mode preserves original admission and separate bounded historical receipt (0.978954ms)
+✔ explicit independent history entry is REST-only and fails closed without affecting realtime (0.741417ms)
+✔ rolling automatic recovery is foreground-only, bounded and starts from new public evidence (0.880746ms)
+✔ rolling positive candidate can only rehearse a private transaction on current native evidence (1.167548ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 226.767495

@@ -3,6 +3,7 @@
 import gzip
 import json
 import sqlite3
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,7 +11,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from app import collector, main
+from app import archive, collector, main, stream
 from app.archive import Archive, boundary, candle, now
 from app.collector import TOPIC, TOPICS, Collector
 from app.market import STEPS, SYMBOL, Invalid
@@ -95,6 +96,13 @@ def test_revision(db):
 
 
 def test_stream_and_api(db, monkeypatch):
+    # Synthetic stable close phase for all measured periods; actual timing
+    # boundaries and rejected witnesses are tested in test_collector_session.
+    clock = [boundary("1m", now()) + 30000]
+    monkeypatch.setattr(collector, "now", lambda: clock[0])
+    monkeypatch.setattr(archive, "now", lambda: clock[0])
+    monkeypatch.setattr(stream, "time", SimpleNamespace(time=lambda: clock[0] / 1000))
+    monkeypatch.setitem(globals(), "now", lambda: clock[0])
     c = Collector(db.engine)
     c.ws = MagicMock()
     c.accept(gzip.compress(b"Ping"))
@@ -122,9 +130,18 @@ def test_stream_and_api(db, monkeypatch):
         t = boundary(i, now())
         k = dict(T=t, o="8", h="10", l="7", c="9", v="20")
         send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k])
-        with pytest.raises(Invalid):
-            send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k | dict(v="1")])
-        m.side_effect = timed([bar(t - step), bar(t)])
+        page = [bar(t - step), bar(t)]
+        if i in collector.MEASURED_SETTLEMENT_PERIODS:
+            fixture = timed(page, [bar(t - step)])
+
+            def measured_get(name, *, _timing, fixture=fixture, **params):
+                if params.get("limit") == 1:
+                    clock[0] += 2500
+                return fixture(name, _timing=_timing, **params)
+
+            m.side_effect = measured_get
+        else:
+            m.side_effect = timed(page)
         c.reconcile(i)
     assert c.status()["valid"]
     api = main.create_app(main.Feed())
@@ -139,6 +156,16 @@ def test_stream_and_api(db, monkeypatch):
         assert client.get("klines?interval=1m&limit=501").status_code == 422
     c.last_ping -= 30000
     assert not c.status()["valid"]
+    c.last_ping += 30000
+    # Exercise the original eight parser denials after the valid API checks.
+    # A rejected frame must now revoke admission immediately; do not pretend
+    # this same faulted session can be live merely by reconciling its REST page.
+    for i in STEPS:
+        k = dict(T=boundary(i, now()), o="8", h="10", l="7", c="9", v="20")
+        send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k])
+        with pytest.raises(Invalid):
+            send(dataType=SYMBOL + "@kline_" + i, s=SYMBOL, data=[k | dict(v="1")])
+        assert not c.status()["valid"]
     c.observe("", {}, 429, None, 0)
     assert c.status()["state"] == "limited"
     c.close()
@@ -192,12 +219,12 @@ def test_snapshot_transaction(db, monkeypatch):
 
 def test_stale_and_clock(db):
     c = Collector(db.engine)
-    c.publish("price", {}, now() - 20000, "WS")
+    c.publish("price", {"price": "9"}, now() - 20000, "WS")
     c.last_ping = now()
     assert c.item("price")["state"] == "stale"
     assert collector.quality(-6000, 30000) == "stale"
     assert collector.quality(25000, 30000) == "delayed"
-    c.publish("price", {}, now(), "WS")
+    c.publish("price", {"price": "9"}, now(), "WS")
     c.cache["price"]["cached"] = True
     assert c.item("price")["state"] == "stale"
     c.close()

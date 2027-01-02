@@ -37,6 +37,8 @@ jobs:
       - run: alembic upgrade head
       - name: Backend coverage >= 90%
         run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=90 --cov-precision=2
+      - name: AI analysis coverage >= 95%
+        run: coverage report --include='app/ai/*' --precision=2 --fail-under=95
       - name: Analysis coverage >= 90%
         run: coverage report --include='app/analysis/*' --precision=2 --fail-under=90
       - name: Strategy and risk coverage >= 95%
@@ -61,6 +63,15 @@ jobs:
         run: |
           PYTHONPATH=. python tests/check_phase4_guards.py
           pytest -v tests/test_strategy.py tests/test_analysis.py
+      - name: Native foreground strategy journal and observation guards (synthetic)
+        working-directory: .
+        run: bash tools/runtime-risk-proof/check-native.sh
+      - name: Twice-checked original strategy and journal rollback rehearsal (synthetic)
+        working-directory: .
+        run: bash tools/runtime-risk-proof/check-two-phase.sh
+      - name: Regenerate built-in isolated native journal fixture (synthetic only)
+        working-directory: .
+        run: PYTHONPATH=backend:backend/tests python tools/runtime-risk-proof/native_journal_fixture.py tools/runtime-risk-proof/fixtures/native-journal-synthetic.json --check
       - name: Reject sensitive file paths
         working-directory: .
         run: |
@@ -94,6 +105,10 @@ jobs:
       - run: npm test
       - run: npm audit --audit-level=moderate
       - run: npx expo install --check
+      - name: Bundled local analysis and captured live evidence (synthetic)
+        run: |
+          bash scripts/prepare-local-analysis.sh
+          bash scripts/verify-local-analysis.sh
       - run: npx expo prebuild -p android --no-install
       - run: npm run export:android -- --max-workers 2
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -105,7 +120,7 @@ jobs:
         env:
           NODE_ENV: development
         run: |
-          ./gradlew :app:assembleDebug --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+          ./gradlew :btc-quote-codec:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
           stat -c '%s bytes' "$apk"

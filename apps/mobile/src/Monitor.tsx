@@ -1,3 +1,4 @@
+import { themedStyles, useTheme } from "./theme";
 import {
   createContext,
   useContext,
@@ -41,25 +42,21 @@ import {
   type Rule,
   type Preferences,
 } from "./notices";
-const mint = "#75E9CB",
-  amber = "#FFBA72",
-  muted = "#AFBFD4",
-  white = "#F2F7FB";
-const s = StyleSheet.create({
+const useStyles = themedStyles((colors) => StyleSheet.create({
   panel: {
-    backgroundColor: "#111F30",
+    backgroundColor: colors.surface,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#263950",
+    borderColor: colors.border,
     padding: 16,
     gap: 11,
   },
   row: { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" },
-  heading: { fontSize: 18, fontWeight: "700", color: white },
+  heading: { fontSize: 18, fontWeight: "700", color: colors.text },
   text: {
     fontSize: 14,
     lineHeight: 22,
-    color: muted,
+    color: colors.muted,
     fontVariant: ["tabular-nums"],
   },
   btn: {
@@ -67,25 +64,27 @@ const s = StyleSheet.create({
     minHeight: 46,
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: "#1A2E46",
+    backgroundColor: colors.control,
   },
   input: {
-    backgroundColor: "#091424",
+    backgroundColor: colors.input,
     borderRadius: 10,
-    color: white,
+    color: colors.text,
     paddingHorizontal: 12,
     minHeight: 48,
     fontSize: 16,
   },
-});
+}));
 function Note({
   children,
-  color = muted,
+  color,
 }: {
   children: ReactNode;
   color?: string;
 }) {
-  return <Text style={[s.text, { color }]}>{children}</Text>;
+  const s = useStyles();
+  const { colors: { muted } } = useTheme();
+  return <Text style={[s.text, { color: color ?? muted }]}>{children}</Text>;
 }
 function Button({
   label,
@@ -98,6 +97,9 @@ function Button({
   selected?: boolean;
   busy?: boolean;
 }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const { accent: mint, text: white } = colors;
   return (
     <Pressable
       accessibilityRole="button"
@@ -105,7 +107,7 @@ function Button({
       disabled={busy}
       style={[
         s.btn,
-        selected && { backgroundColor: "#17473F" },
+        selected && { backgroundColor: colors.selected },
         busy && { opacity: 0.5 },
       ]}
       onPress={on}
@@ -125,6 +127,7 @@ function Field({
   on: (v: string) => void;
   numeric?: boolean;
 }) {
+  const s = useStyles();
   return (
     <View style={{ gap: 5 }}>
       <Note>{label}</Note>
@@ -184,6 +187,9 @@ function Session({
   device?: Device;
   children: ReactNode;
 }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const { accent: mint, text: white, warning: amber } = colors;
   const [snapshot, set] = useState<Status>(),
     [error, warn] = useState(""),
     [page, open] = useState<Page>(),
@@ -323,7 +329,7 @@ function Session({
           <SafeAreaView
             style={{
               flex: 1,
-              backgroundColor: "#0A111C",
+              backgroundColor: colors.background,
               padding: 14,
               gap: 12,
             }}
@@ -359,6 +365,8 @@ function Session({
   );
 }
 export function MonitorCard({ settings = false }: { settings?: boolean }) {
+  const s = useStyles();
+  const { colors: { accent: mint, warning: amber } } = useTheme();
   const { device, time } = useContext(Plans);
   const { snapshot: x, error, open, access } = useContext(Watch);
   const fresh = x && Math.abs(time - x.time) < 12000;
@@ -434,6 +442,8 @@ export function MonitorCard({ settings = false }: { settings?: boolean }) {
 }
 type Send = (path: string, body: unknown, after?: () => void) => void;
 function Content({ device, page }: { device: Device; page: Page }) {
+  const s = useStyles();
+  const { colors: { warning: amber, muted, text: white, accent: mint } } = useTheme();
   const { refresh, snapshot } = useContext(Watch);
   const { tab } = page;
   const [category, filter] = useState(""),
@@ -742,6 +752,8 @@ function RuleEditor({
   busy: boolean;
   close: () => void;
 }) {
+  const s = useStyles();
+  const { colors: { warning: amber } } = useTheme();
   const [rule, set] = useState<Rule>(
     current?.body ?? {
       name: "",
@@ -893,6 +905,8 @@ const switches = {
   critical: "严重风险跳过静默与门槛",
 };
 function Options({ x, send, busy }: { x: Status; send: Send; busy: boolean }) {
+  const s = useStyles();
+  const { colors: { warning: amber } } = useTheme();
   const { access, request } = useContext(Watch);
   const [p, set] = useState<Preferences>(x.preferences);
   const [form, update] = useState({

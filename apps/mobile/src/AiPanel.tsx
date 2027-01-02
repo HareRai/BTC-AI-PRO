@@ -1,3 +1,4 @@
+import { themedStyles } from "./theme";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
@@ -323,6 +324,7 @@ export function useAiPanel(device: Device, study?: string) {
 function Button({ label, onPress, disabled = false }: {
   label: string; onPress: () => void; disabled?: boolean;
 }) {
+  const s = useStyles();
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
       onPress={onPress} style={[s.button, disabled && s.disabled]}>
@@ -334,6 +336,7 @@ function Button({ label, onPress, disabled = false }: {
 function ReportView({ report, historic, tell }: {
   report: AiReport; historic: boolean; tell: (s: string) => void;
 }) {
+  const s = useStyles();
   const [expanded, expand] = useState(false);
   const [sources, showSources] = useState(false);
   const pin = new Set(["risk", "limits", "backtest"]);
@@ -373,6 +376,7 @@ function ReportView({ report, historic, tell }: {
 }
 
 export function AiPanel({ backtestId }: { backtestId?: string }) {
+  const s = useStyles();
   const { device } = useContext(Plans);
   const key = useRef<{ device?: Device; index: number }>({ device, index: 0 });
   if (key.current.device !== device) key.current = { device, index: key.current.index + 1 };
@@ -385,6 +389,7 @@ export function AiPanel({ backtestId }: { backtestId?: string }) {
 }
 
 function ReportSession({ device, study }: { device: Device; study?: string }) {
+  const s = useStyles();
   const a = useAiPanel(device, study);
   return (
     <View style={s.card}>
@@ -434,6 +439,7 @@ function ReportSession({ device, study }: { device: Device; study?: string }) {
 }
 
 export function AiSettings() {
+  const s = useStyles();
   const { device } = useContext(Plans);
   const [p, set] = useState(readPreferences);
   const [status, put] = useState<AiStatus>();
@@ -484,18 +490,18 @@ export function AiSettings() {
   );
 }
 
-const s = StyleSheet.create({
-  card: { padding: 16, gap: 10, borderRadius: 14, backgroundColor: "#102035", borderColor: "#243750", borderWidth: 1 },
+const useStyles = themedStyles((colors) => StyleSheet.create({
+  card: { padding: 16, gap: 10, borderRadius: 14, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
   group: { gap: 8 },
-  section: { gap: 5, paddingVertical: 8, borderTopColor: "#243750", borderTopWidth: StyleSheet.hairlineWidth },
+  section: { gap: 5, paddingVertical: 8, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  button: { minHeight: 48, paddingHorizontal: 11, paddingVertical: 10, borderRadius: 9, backgroundColor: "#172E44", justifyContent: "center" },
+  button: { minHeight: 48, paddingHorizontal: 11, paddingVertical: 10, borderRadius: 9, backgroundColor: colors.control, justifyContent: "center" },
   disabled: { opacity: 0.65 },
-  buttonText: { color: "#75E9CB", lineHeight: 22 },
+  buttonText: { color: colors.accent, lineHeight: 22 },
   toggle: { minHeight: 48, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, justifyContent: "space-between" },
-  title: { fontSize: 20, color: "#F1F6FC", fontWeight: "700" },
-  heading: { fontSize: 16, color: "#F1F6FC", fontWeight: "700" },
-  note: { color: "#A7B7CA", lineHeight: 21, flexShrink: 1 },
-  text: { color: "#E2EAF6", lineHeight: 24, flexShrink: 1 },
-  alert: { color: "#FFBA72", lineHeight: 22 },
-});
+  title: { fontSize: 20, color: colors.text, fontWeight: "700" },
+  heading: { fontSize: 16, color: colors.text, fontWeight: "700" },
+  note: { color: colors.muted, lineHeight: 21, flexShrink: 1 },
+  text: { color: colors.body, lineHeight: 24, flexShrink: 1 },
+  alert: { color: colors.warning, lineHeight: 22 },
+}));

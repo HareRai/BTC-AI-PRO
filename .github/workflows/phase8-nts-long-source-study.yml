@@ -1,0 +1,60 @@
+name: Phase 8 bounded 120-minute independent NTS source study (no market)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-long-source-study.yml'
+      - 'tools/nts-long-reference-study/**'
+permissions:
+  contents: read
+jobs:
+  source-only:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Build exact bounded time-only disposable probe and offline controls
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-long-source-evidence"
+          mkdir -p "$e" "$RUNNER_TEMP/nts-long-go"
+          lab="$GITHUB_WORKSPACE/tools/nts-long-reference-study"
+          base="$GITHUB_WORKSPACE/tools/nts-authority-lab"
+          PYTHONPATH="$lab:$base:$GITHUB_WORKSPACE/tools/clock-authority-lab" python -m unittest test_long_reference_replay -v 2>&1 | tee "$e/offline-controls.txt"
+          python "$lab/prepare_probe.py" "$base/nts-host-lab" "$RUNNER_TEMP/nts-long-probe"
+          cd "$RUNNER_TEMP/nts-long-go"
+          curl -fL --max-time 120 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o go.tar.gz
+          echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum -c -
+          tar -xzf go.tar.gz
+          export PATH="$PWD/go/bin:$PATH"
+          cd "$RUNNER_TEMP/nts-long-probe"
+          gofmt -w main.go
+          sha256sum main.go > "$e/disposable-source-sha256.txt"
+          go mod download
+          go mod verify
+          go test -buildvcs=false -v . | tee "$e/go-controls.txt"
+          go vet -buildvcs=false .
+          go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/nts-long-reference" .
+          sha256sum "$RUNNER_TEMP/nts-long-reference" > "$e/binary-sha256.txt"
+          echo "$GITHUB_SHA" > "$e/commit.txt"
+      - name: Actual one-KE NTS reference series, 365 attempts minimum 20s cadence
+        timeout-minutes: 130
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-long-source-evidence"
+          timeout 7650 "$RUNNER_TEMP/nts-long-reference" --bounded-long-reference | tee "$e/actual-source-raw.jsonl"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/nts-authority-lab:$GITHUB_WORKSPACE/tools/clock-authority-lab" python "$GITHUB_WORKSPACE/tools/nts-long-reference-study/long_reference_replay.py" "$e/actual-source-raw.jsonl" | tee "$e/actual-source-replay.json"
+      - name: Archive sanitized time-only evidence, including refusal
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-long-source-study-${{ github.sha }}
+          path: ${{ runner.temp }}/nts-long-source-evidence
+          if-no-files-found: warn
+          retention-days: 7

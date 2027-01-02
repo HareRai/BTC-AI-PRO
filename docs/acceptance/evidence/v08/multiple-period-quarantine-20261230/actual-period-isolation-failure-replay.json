@@ -1,0 +1,212 @@
+{
+  "actual": true,
+  "job": 163044349343,
+  "run": 52683911888,
+  "artifact": 18213855313,
+  "archive_sha256": "ca07194bde5664968858c690a2a9a78a62ae2ebbb3aa58c60d0c573ec7c8fae9",
+  "ledger_records": 9717,
+  "elapsed_ms": 273719,
+  "independent_raw_rollbacks": {
+    "1w": 2,
+    "30m": 2,
+    "15m": 2,
+    "1m": 2,
+    "1d": 2,
+    "1h": 2,
+    "5m": 2,
+    "4h": 2
+  },
+  "clusters": [
+    {
+      "receipt_span_ms": 1,
+      "decrease": "0.0350",
+      "incidents": [
+        {
+          "period": "1w",
+          "opening": 1798416000000,
+          "receipt": 1798607181016,
+          "prior_receipt": 1798607180685,
+          "before": "44098.4356",
+          "after": "44098.4006",
+          "decrease": "0.0350"
+        },
+        {
+          "period": "30m",
+          "opening": 1798606800000,
+          "receipt": 1798607181016,
+          "prior_receipt": 1798607180685,
+          "before": "72.0920",
+          "after": "72.0570",
+          "decrease": "0.0350"
+        },
+        {
+          "period": "15m",
+          "opening": 1798606800000,
+          "receipt": 1798607181016,
+          "prior_receipt": 1798607180685,
+          "before": "72.0920",
+          "after": "72.0570",
+          "decrease": "0.0350"
+        },
+        {
+          "period": "1m",
+          "opening": 1798607160000,
+          "receipt": 1798607181016,
+          "prior_receipt": 1798607180685,
+          "before": "1.5248",
+          "after": "1.4898",
+          "decrease": "0.0350"
+        },
+        {
+          "period": "1d",
+          "opening": 1798588800000,
+          "receipt": 1798607181017,
+          "prior_receipt": 1798607180685,
+          "before": "3751.5143",
+          "after": "3751.4793",
+          "decrease": "0.0350"
+        },
+        {
+          "period": "1h",
+          "opening": 1798606800000,
+          "receipt": 1798607181017,
+          "prior_receipt": 1798607180684,
+          "before": "72.0920",
+          "after": "72.0570",
+          "decrease": "0.0350"
+        },
+        {
+          "period": "5m",
+          "opening": 1798607100000,
+          "receipt": 1798607181017,
+          "prior_receipt": 1798607180685,
+          "before": "14.1924",
+          "after": "14.1574",
+          "decrease": "0.0350"
+        },
+        {
+          "period": "4h",
+          "opening": 1798603200000,
+          "receipt": 1798607181017,
+          "prior_receipt": 1798607180684,
+          "before": "1399.2785",
+          "after": "1399.2435",
+          "decrease": "0.0350"
+        }
+      ]
+    },
+    {
+      "receipt_span_ms": 1,
+      "decrease": "3.0000",
+      "incidents": [
+        {
+          "period": "1m",
+          "opening": 1798607340000,
+          "receipt": 1798607394610,
+          "prior_receipt": 1798607394186,
+          "before": "27.2190",
+          "after": "24.2190",
+          "decrease": "3.0000"
+        },
+        {
+          "period": "15m",
+          "opening": 1798606800000,
+          "receipt": 1798607394611,
+          "prior_receipt": 1798607394185,
+          "before": "246.7364",
+          "after": "243.7364",
+          "decrease": "3.0000"
+        },
+        {
+          "period": "4h",
+          "opening": 1798603200000,
+          "receipt": 1798607394611,
+          "prior_receipt": 1798607394185,
+          "before": "1573.9229",
+          "after": "1570.9229",
+          "decrease": "3.0000"
+        },
+        {
+          "period": "30m",
+          "opening": 1798606800000,
+          "receipt": 1798607394611,
+          "prior_receipt": 1798607394186,
+          "before": "246.7364",
+          "after": "243.7364",
+          "decrease": "3.0000"
+        },
+        {
+          "period": "1h",
+          "opening": 1798606800000,
+          "receipt": 1798607394611,
+          "prior_receipt": 1798607394186,
+          "before": "246.7364",
+          "after": "243.7364",
+          "decrease": "3.0000"
+        },
+        {
+          "period": "1w",
+          "opening": 1798416000000,
+          "receipt": 1798607394611,
+          "prior_receipt": 1798607394186,
+          "before": "44273.0800",
+          "after": "44270.0800",
+          "decrease": "3.0000"
+        },
+        {
+          "period": "1d",
+          "opening": 1798588800000,
+          "receipt": 1798607394611,
+          "prior_receipt": 1798607394185,
+          "before": "3926.1587",
+          "after": "3923.1587",
+          "decrease": "3.0000"
+        },
+        {
+          "period": "5m",
+          "opening": 1798607100000,
+          "receipt": 1798607394611,
+          "prior_receipt": 1798607394186,
+          "before": "188.8368",
+          "after": "185.8368",
+          "decrease": "3.0000"
+        }
+      ]
+    }
+  ],
+  "actual_rest_pages": 26,
+  "failed_pair_sequences": [
+    25,
+    26
+  ],
+  "failed_pair_requested_after_close_ms": [
+    9001,
+    12501
+  ],
+  "failed_pair_reason": "两次 K 线数据不一致",
+  "affected_closed_rows": [
+    {
+      "open": 1798607100000,
+      "before": {
+        "open": "48084.7",
+        "close": "48316.4",
+        "high": "48372.4",
+        "low": "48053.1",
+        "volume": "184.9336",
+        "time": 1798607100000
+      },
+      "after": {
+        "open": "48084.7",
+        "close": "48303.2",
+        "high": "48372.4",
+        "low": "48053.1",
+        "volume": "190.8687",
+        "time": 1798607100000
+      }
+    }
+  ],
+  "observations": 3,
+  "required_observations": 8,
+  "live_ready": false,
+  "publish": false
+}

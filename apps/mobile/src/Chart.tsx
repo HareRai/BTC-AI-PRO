@@ -1,3 +1,4 @@
+import { useTheme } from "./theme";
 import { useContext } from "react";
 import { Plans } from "./plans";
 import { lines } from "./strategy";
@@ -11,9 +12,6 @@ import { intervals, labels, request, type Interval } from "./market";
 import { parseBar, revised } from "./bars";
 
 const source = { html };
-const mint = "#75E9CB",
-  muted = "#A7B7CA",
-  warn = "#FFBA72";
 function Button({
   text,
   active = false,
@@ -23,6 +21,8 @@ function Button({
   active?: boolean;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
+  const { accent: mint, muted } = colors;
   return (
     <Pressable
       accessibilityRole="button"
@@ -33,7 +33,7 @@ function Button({
         justifyContent: "center",
         alignItems: "center",
         paddingHorizontal: 9,
-        backgroundColor: active ? "#19463F" : "#142338",
+        backgroundColor: active ? colors.selected : colors.control,
         borderRadius: 9,
       }}
     >
@@ -45,6 +45,7 @@ function Button({
 }
 const group = { flexDirection: "row", flexWrap: "wrap", gap: 6 } as const;
 export function Chart() {
+  const { colors: { muted } } = useTheme();
   const [period, select] = useState<Interval>("15m");
   const [notice, toggle] = useState(false);
   return (
@@ -80,8 +81,14 @@ export function Chart() {
   );
 }
 function Series({ period }: { period: Interval }) {
+  const { colors, colorScheme } = useTheme();
+  const { accent: mint, warning: warn, muted } = colors;
   const ref = useRef<WebView<unknown>>(null);
   const [loaded, setLoaded] = useState(false);
+  const applyChartTheme = () => ref.current?.injectJavaScript(
+    'window.setChartTheme(' + JSON.stringify(colorScheme) + ');true;',
+  );
+  useEffect(() => { if (loaded) applyChartTheme(); }, [loaded, colorScheme]);
   const [epoch, retry] = useState(0);
   const [state, status] = useState("正在载入…");
   const [layers, setLayers] = useState<string[]>([]);
@@ -451,7 +458,7 @@ function Series({ period }: { period: Interval }) {
         <WebView<unknown>
           ref={ref}
           source={source}
-          style={{ backgroundColor: "#0A111C" }}
+          style={{ backgroundColor: colors.background }}
           // Route every URI through the deny-by-default callback instead of opening external apps.
           originWhitelist={["*"]}
           onShouldStartLoadWithRequest={(r) => r.url === "about:blank"}
@@ -467,7 +474,7 @@ function Series({ period }: { period: Interval }) {
           onMessage={({ nativeEvent }) => {
             if (nativeEvent.data === "layer-mismatch") mark(true);
           }}
-          onLoadEnd={() => setLoaded(true)}
+          onLoadEnd={() => { applyChartTheme(); setLoaded(true); }}
           onError={() => status("图表载入失败")}
         />
       </View>

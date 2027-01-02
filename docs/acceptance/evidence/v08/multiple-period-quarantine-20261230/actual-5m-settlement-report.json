@@ -1,0 +1,166 @@
+{
+  "windows": [
+    {
+      "target": 1798608000000,
+      "pairs": {
+        "1m_early": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798607940000,
+          "requested_offsets_ms": [
+            2001,
+            5501
+          ]
+        },
+        "5m_early": {
+          "valid": false,
+          "reason": "两次 K 线数据不一致",
+          "requested_offsets_ms": [
+            9002,
+            12503
+          ]
+        },
+        "5m_middle": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798607700000,
+          "requested_offsets_ms": [
+            22000,
+            25500
+          ]
+        },
+        "5m_late": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798607700000,
+          "requested_offsets_ms": [
+            36000,
+            39500
+          ]
+        },
+        "1m_late": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798607940000,
+          "requested_offsets_ms": [
+            44000,
+            47500
+          ]
+        }
+      },
+      "five_minute_middle_late_agree": true,
+      "five_minute_early_late_agree": false,
+      "one_minute_early_late_agree": true
+    },
+    {
+      "target": 1798608300000,
+      "pairs": {
+        "1m_early": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608240000,
+          "requested_offsets_ms": [
+            2000,
+            5501
+          ]
+        },
+        "5m_early": {
+          "valid": false,
+          "reason": "两次 K 线数据不一致",
+          "requested_offsets_ms": [
+            9001,
+            12501
+          ]
+        },
+        "5m_middle": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608000000,
+          "requested_offsets_ms": [
+            22000,
+            25500
+          ]
+        },
+        "5m_late": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608000000,
+          "requested_offsets_ms": [
+            36000,
+            39500
+          ]
+        },
+        "1m_late": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608240000,
+          "requested_offsets_ms": [
+            44000,
+            47500
+          ]
+        }
+      },
+      "five_minute_middle_late_agree": true,
+      "five_minute_early_late_agree": false,
+      "one_minute_early_late_agree": true
+    },
+    {
+      "target": 1798608600000,
+      "pairs": {
+        "1m_early": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608540000,
+          "requested_offsets_ms": [
+            2000,
+            5500
+          ]
+        },
+        "5m_early": {
+          "valid": false,
+          "reason": "两次 K 线数据不一致",
+          "requested_offsets_ms": [
+            9001,
+            12502
+          ]
+        },
+        "5m_middle": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608300000,
+          "requested_offsets_ms": [
+            22001,
+            25502
+          ]
+        },
+        "5m_late": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608300000,
+          "requested_offsets_ms": [
+            36000,
+            39500
+          ]
+        },
+        "1m_late": {
+          "valid": true,
+          "rows": 499,
+          "last_open": 1798608540000,
+          "requested_offsets_ms": [
+            44000,
+            47500
+          ]
+        }
+      },
+      "five_minute_middle_late_agree": true,
+      "five_minute_early_late_agree": false,
+      "one_minute_early_late_agree": true
+    }
+  ],
+  "raw_pages": 30,
+  "fixed_schedule": true,
+  "any_early_5m_rejection": true,
+  "all_later_5m_pairs_agree": true,
+  "live_ready": false,
+  "publish": false
+}

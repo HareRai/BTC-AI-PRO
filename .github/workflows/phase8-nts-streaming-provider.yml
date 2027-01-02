@@ -1,0 +1,128 @@
+name: Phase 8 isolated app-module streaming clock (nonpublishing)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-streaming-provider.yml'
+      - 'tools/nts-streaming-provider/**'
+      - 'tools/nts-authority-lab/nts-host-lab/**'
+      - 'apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis/Nts*.java'
+permissions:
+  contents: read
+jobs:
+  streaming-clock:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install verified Go toolchain and compile time-only client
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nts-stream-evidence" "$RUNNER_TEMP/nts-stream-toolchain"
+          cd "$RUNNER_TEMP/nts-stream-toolchain"
+          curl -fL --max-time 120 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o go.tar.gz
+          echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum -c -
+          tar -xzf go.tar.gz
+          echo "$PWD/go/bin" >> "$GITHUB_PATH"
+          export PATH="$PWD/go/bin:$PATH"
+          cd "$GITHUB_WORKSPACE/tools/nts-authority-lab/nts-host-lab"
+          go mod download
+          go mod verify
+          go test -buildvcs=false -v . | tee "$RUNNER_TEMP/nts-stream-evidence/go-unit.txt"
+          go vet -buildvcs=false .
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/nts-stream-evidence/commit.txt"
+      - name: Compile actual module clock provider into disposable isolated test app
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-stream-evidence"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'ndk;27.2.12479018' 'platforms;android-35' 'build-tools;35.0.0'
+          ndk="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          p="$RUNNER_TEMP/nts-stream-app"
+          lab="$GITHUB_WORKSPACE/tools/nts-streaming-provider"
+          pure="$GITHUB_WORKSPACE/tools/nts-authority-lab"
+          module="$GITHUB_WORKSPACE/apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis"
+          mkdir -p "$p/source" "$p/classes" "$p/pure" "$p/dex" "$p/payload/lib/x86_64" "$p/payload/lib/arm64-v8a"
+          cd "$pure/nts-host-lab"
+          cp main.go go.mod go.sum "$p/source/"
+          cp "$lab/nts_stream_jni.go" "$lab/nts_stream_jni_bridge.c" "$p/source/"
+          cd "$p/source"
+          GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC="$ndk/x86_64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$p/payload/lib/x86_64/libntsclockauthority.so" .
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$ndk/aarch64-linux-android35-clang" go build -buildvcs=false -tags ntsjni -buildmode=c-shared -trimpath -o "$p/payload/lib/arm64-v8a/libntsclockauthority.so" .
+          for abi in x86_64 arm64-v8a; do
+            "$ndk/llvm-nm" -D "$p/payload/lib/$abi/libntsclockauthority.so" | grep -E 'Java_expo_modules_btclocalanalysis_NtsStreamingProvider_nativeStream(Long)?$' > "$e/jni-$abi-symbol.txt"
+            test "$(wc -l < "$e/jni-$abi-symbol.txt")" = 2
+            sha256sum "$p/payload/lib/$abi/libntsclockauthority.so" > "$e/jni-$abi-sha256.txt"
+          done
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac --release 11 -d "$p/pure" "$module/NtsTimeLedger.java" "$module/NtsReceiptMath.java" "$pure/NtsTimeLedgerCheck.java" "$pure/NtsReceiptMathCheck.java"
+          java -cp "$p/pure" expo.modules.btclocalanalysis.NtsTimeLedgerCheck | tee "$e/java-ledger-controls.txt"
+          java -cp "$p/pure" expo.modules.btclocalanalysis.NtsReceiptMathCheck | tee "$e/java-receipt-controls.txt"
+          javac --release 11 -cp "$p/pure" -d "$p/pure" "$module/NtsFixedSessionStudy.java" "$GITHUB_WORKSPACE/tools/nts-rolling-study/NtsFixedSessionStudyCheck.java"
+          java -cp "$p/pure" expo.modules.btclocalanalysis.NtsFixedSessionStudyCheck | tee "$e/java-fixed-controls.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$pure:$lab:$GITHUB_WORKSPACE/tools/nts-rolling-study" python -m unittest test_rolling_reference_chain test_long_stream_replay -v 2>&1 | tee "$e/rolling-chain-offline.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$pure:$lab" python -m unittest test_native_capture_replay -v 2>&1 | tee "$e/native-proof-offline-controls.txt"
+          javac --release 8 -cp "$platform" -d "$p/classes" "$module/NtsTimeLedger.java" "$module/NtsReceiptMath.java" "$module/NtsStreamingProvider.java" "$module/NtsFixedSessionStudy.java" "$lab/StreamingClockInstrumentation.java"
+          "$sdk/d8" --min-api 33 --lib "$platform" --output "$p/dex" $(find "$p/classes" -name '*.class')
+          "$sdk/aapt" package -f -M "$lab/AndroidManifest.xml" -I "$platform" -F "$p/raw.apk"
+          (cd "$p/dex"; zip -q -j "$p/raw.apk" classes.dex)
+          (cd "$p/payload"; zip -q "$p/raw.apk" lib/x86_64/libntsclockauthority.so lib/arm64-v8a/libntsclockauthority.so)
+          "$sdk/zipalign" -f 4 "$p/raw.apk" "$p/aligned.apk"
+          keytool -genkeypair -keystore "$p/disposable.jks" -storepass disposable-lab -keypass disposable-lab -alias lab -keyalg RSA -keysize 2048 -validity 10 -dname 'CN=Disposable App Clock Streaming Only'
+          "$sdk/apksigner" sign --ks "$p/disposable.jks" --ks-key-alias lab --ks-pass pass:disposable-lab --v4-signing-enabled false --out "$p/lab.apk" "$p/aligned.apk"
+          "$sdk/apksigner" verify --print-certs "$p/lab.apk" > "$e/disposable-lab-cert.txt"
+          "$sdk/aapt" dump badging "$p/lab.apk" > "$e/disposable-lab-badging.txt"
+          sha256sum "$p/lab.apk" > "$e/disposable-lab-apk-sha256.txt"
+          rm "$p/disposable.jks"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libxkbcommon0 libgbm1 libgl1
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME" ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          name=btc-stream-nts
+          avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"; fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python "$GITHUB_WORKSPACE/tools/android-runtime-lab/adb-startup-evidence.py" "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          # Disposable emulator only: enable normal radios, then require an
+          # actual stable validated default network and shell route. No
+          # external probe/retry, no device clock or production setting change.
+          "$adb" shell cmd connectivity airplane-mode disable
+          "$adb" shell svc wifi enable
+          "$adb" shell svc data enable
+          "$adb" install "$p/lab.apk"
+          timeout 250 "$adb" shell am instrument -w org.btcaipro.ntsstreamlab/expo.modules.btclocalanalysis.StreamingClockInstrumentation | tee "$e/stream-raw.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab" python "$lab/stream_replay.py" "$e/stream-raw.txt" | tee "$e/stream-conditional.json"
+          # Separate predeclared extended source, no burst/retry. This
+          # test cancels after the fixed first five >=20s NTS queries and
+          # checks actual clock-only rolling proof (not the 120m market soak).
+          sleep 20
+          timeout 250 "$adb" shell am instrument -w -e extended true org.btcaipro.ntsstreamlab/expo.modules.btclocalanalysis.StreamingClockInstrumentation | tee "$e/long-stream-raw.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/clock-authority-lab:$GITHUB_WORKSPACE/tools/nts-authority-lab:$GITHUB_WORKSPACE/tools/nts-rolling-study" python "$lab/long_stream_replay.py" "$e/long-stream-raw.txt" | tee "$e/long-stream-conditional.json"
+      - name: Archive evidence including refusals
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-streaming-clock-${{ github.sha }}
+          path: ${{ runner.temp }}/nts-stream-evidence
+          if-no-files-found: error
+          retention-days: 7

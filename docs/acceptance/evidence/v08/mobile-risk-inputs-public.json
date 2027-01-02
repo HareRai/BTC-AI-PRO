@@ -1,0 +1,1 @@
+{"mode": "real public host-only", "publish": false, "checks": [{"endpoint": "contracts", "http": 200, "duration_ms": 2820, "business_code": 0, "field_check": true}, {"endpoint": "premiumIndex", "http": 200, "duration_ms": 1340, "business_code": 0, "field_check": true}, {"endpoint": "fundingRate", "http": 200, "duration_ms": 1286, "business_code": 0, "field_check": true}]}

@@ -1,0 +1,4 @@
+body { background: #f2f6fc; color: #172a44; font-family: sans-serif; margin: 1rem; }
+button { background: #124f9a; color: white; padding: .7rem 1rem; border: 0; border-radius: .4rem; }
+button:disabled { opacity: .55; }
+pre { white-space: pre-wrap; line-height: 1.6; }

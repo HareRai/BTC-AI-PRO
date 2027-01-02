@@ -1,0 +1,58 @@
+name: Phase 8 dual original risk-state WASM offline research
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-dual-wasm-research.yml'
+      - 'tools/nts-rolling-study/dual_continuous_study.py'
+      - 'tools/nts-rolling-study/rolling_dual_wasm_research.mjs'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline-dual:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt && python -m pip check
+      - name: Prepare exact bundled original local engine
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nts-dual-wasm-evidence"
+          bash apps/mobile/scripts/prepare-local-analysis.sh
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/nts-dual-wasm-evidence/commit.txt"
+      - name: Retrieve immutable public prior Android capture (no market request)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-dual-wasm-evidence"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" 'https://api.github.com/repos/HareRai/BTC-AI-PRO/actions/artifacts/18360087269/zip' -o "$RUNNER_TEMP/actual-android.zip"
+          echo "0d3b2c58515c3a3fd0df0cd8369e94acc1e6089ba69470c9b979312d52bf066a  $RUNNER_TEMP/actual-android.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/actual-android.zip" nts-full.json > "$RUNNER_TEMP/nts-full.json"
+          echo "cec47a899c5b2af6309d29daaf95ca14266a2a7eb66c8048eececc934241a889  $RUNNER_TEMP/nts-full.json" | sha256sum -c | tee "$e/immutable-archive-verification.txt"
+      - name: Exact actual archived Android data and synthetic negative dual decision timing using bundled WASM
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/nts-dual-wasm-evidence"
+          assets="$GITHUB_WORKSPACE/apps/mobile/modules/btc-local-analysis/android/src/main/assets/btc-local"
+          node tools/nts-rolling-study/rolling_dual_wasm_research.mjs "$assets" "$GITHUB_WORKSPACE/tools" "$RUNNER_TEMP/nts-full.json" | tee "$e/dual-wasm-timing.json"
+      - name: Archive offline research evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-dual-wasm-research-${{ github.sha }}
+          path: ${{ runner.temp }}/nts-dual-wasm-evidence
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,10 @@
+elapsed 49.32
+Counter({'BTC-USDT@trade': 239, 'BTC-USDT@lastPrice': 104, 'heartbeat': 8, 'ack': 2})
+BTC-USDT@lastPrice age count 104 min/max ms 101 599
+BTC-USDT@trade age count 239 min/max ms 97 306
+max lastPrice receive gap ms 895 gaps >8s 0
+自检通过
+八周期：1m / 5m / 15m / 30m / 1h / 4h / 1d / 1w
+缺失最新 1m 收盘 K 线：已阻断策略。
+Partial-input UI: missing period explicit; six rows share one global reason; no strategy plan.
+Synthetic socket lifecycle: stale/future rejected, fresh plain/gzip shown, heartbeat answered, expiry hides without reconnect, close clears quote.

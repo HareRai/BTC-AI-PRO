@@ -1,0 +1,108 @@
+name: Phase 8 isolated Android native private pair adapter SQLite prerequisite
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-nts-private-pair-sqlite-research.yml'
+      - 'tools/nts-private-pair-research/**'
+permissions:
+  contents: read
+jobs:
+  sqlite-isolated:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exact original sources and pure synthetic epoch/rehearsal controls
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/dual-journal-evidence"; mkdir -p "$e"
+          d=tools/nts-product-epoch-research
+          n=apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis
+          fixture=tools/runtime-risk-proof/fixtures/native-journal-synthetic.json
+          echo '782910de17d7d553e2e1deb6f099100cd7d7895fedcfa87583f551d16584c1de  tools/runtime-risk-proof/fixtures/native-journal-synthetic.json' | sha256sum -c -
+          sha256sum "$n/"{RollingReconnectPolicy,ClosedPairPolicy,HistoricalReadPacer,LocalStrategyJournal,LocalPublicationGate,NativeJournalSelfTest}.java "$d/"*.java tools/nts-private-pair-research/*.java "$fixture" > "$e/exact-source-sha256.txt"
+          p="$RUNNER_TEMP/dual-epoch-pure"; mkdir -p "$p"
+          javac --release 11 -d "$p" "$n/"{RollingReconnectPolicy,ClosedPairPolicy,HistoricalReadPacer}.java "$d/"{NtsProductEpochFenceResearch,NtsDualRollbackCoordinatorResearch,NtsProductEpochFenceResearchCheck}.java
+          java -cp "$p" expo.modules.btclocalanalysis.NtsProductEpochFenceResearchCheck | tee "$e/pure-controls.txt"
+      - name: Build minimal OFFLINE synthetic instrumentation only
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'platforms;android-35' 'build-tools;35.0.0'
+          b="$ANDROID_HOME/build-tools/35.0.0"; a="$ANDROID_HOME/platforms/android-35/android.jar"
+          t="$RUNNER_TEMP/dual-journal-app"; e="$RUNNER_TEMP/dual-journal-evidence"
+          mkdir -p "$t/classes" "$t/dex" "$t/assets/btc-local"
+          d=tools/nts-product-epoch-research
+          n=apps/mobile/modules/btc-local-analysis/android/src/main/java/expo/modules/btclocalanalysis
+          cp tools/runtime-risk-proof/fixtures/native-journal-synthetic.json "$t/assets/btc-local/synthetic-journal-fixtures.json"
+          javac --release 8 -cp "$a" -d "$t/classes" "$n/"{RollingReconnectPolicy,ClosedPairPolicy,HistoricalReadPacer,LocalStrategyJournal,LocalPublicationGate,NativeJournalSelfTest}.java "$d/"{NtsProductEpochFenceResearch,NtsDualRollbackCoordinatorResearch,NtsDualRollbackSqliteResearch}.java tools/nts-private-pair-research/{NtsPrivatePairAdapterResearch,NtsPrivatePairInstrumentation}.java
+          "$b/d8" --min-api 33 --lib "$a" --output "$t/dex" $(find "$t/classes" -name '*.class')
+          cat > "$t/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.btcaipro.privatepairresearch" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+            <application android:label="Isolated synthetic dual journal research" android:hasCode="true" android:allowBackup="false"/>
+            <instrumentation android:name="expo.modules.btclocalanalysis.NtsPrivatePairInstrumentation" android:targetPackage="org.btcaipro.privatepairresearch"/>
+          </manifest>
+          XML
+          "$b/aapt" package -f -M "$t/AndroidManifest.xml" -I "$a" -A "$t/assets" -F "$t/raw.apk"
+          (cd "$t/dex"; zip -q -j "$t/raw.apk" classes.dex)
+          "$b/zipalign" -f 4 "$t/raw.apk" "$t/aligned.apk"
+          secret="$(openssl rand -hex 24)"; echo "::add-mask::$secret"; export TEST_STORE_PASS="$secret"
+          trap 'rm -f "$t/temporary.keystore"' EXIT
+          keytool -genkeypair -alias isolated -keystore "$t/temporary.keystore" -storepass:env TEST_STORE_PASS -keypass:env TEST_STORE_PASS -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Isolated Offline Synthetic Journal'
+          "$b/apksigner" sign --ks "$t/temporary.keystore" --ks-key-alias isolated --ks-pass env:TEST_STORE_PASS --v4-signing-enabled false --out "$t/app.apk" "$t/aligned.apk"
+          "$b/apksigner" verify --print-certs "$t/app.apk" > "$e/disposable-cert.txt"
+          "$b/aapt" dump badging "$t/app.apk" > "$e/disposable-badging.txt"
+          "$b/aapt" dump permissions "$t/app.apk" > "$e/disposable-permissions.txt"
+          grep -q "package: name='org.btcaipro.privatepairresearch'" "$e/disposable-badging.txt"
+          ! grep -q 'android.permission.INTERNET' "$e/disposable-permissions.txt"
+          unzip -p "$t/app.apk" assets/btc-local/synthetic-journal-fixtures.json | cmp - "$t/assets/btc-local/synthetic-journal-fixtures.json"
+          sha256sum "$t/app.apk" > "$e/disposable-apk-sha256.txt"
+          echo "$GITHUB_SHA" > "$e/commit.txt"
+      - name: Actual Android SQLite isolated rollback tests (no network permissions)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/dual-journal-app"; e="$RUNNER_TEMP/dual-journal-evidence"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libnss3 libx11-xcb1 libxcb-cursor0 libgbm1 libgl1
+          test -c /dev/kvm; sudo chmod 666 /dev/kvm
+          export ANDROID_SERIAL=emulator-5554 ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user" ANDROID_EMULATOR_HOME="$RUNNER_TEMP/android-user" ANDROID_AVD_HOME="$RUNNER_TEMP/android-user/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb="$ANDROID_HOME/platform-tools/adb"; emulator="$ANDROID_HOME/emulator/emulator"
+          name=dual-journal-offline; avdpath="$ANDROID_AVD_HOME/$name.avd"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -p "$avdpath" --force
+          test -s "$avdpath/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/$name.ini" ]; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avdpath" > "$ANDROID_AVD_HOME/$name.ini"; fi
+          "$adb" start-server
+          "$emulator" -avd "$name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -no-metrics > "$e/emulator.log" 2>&1 &
+          emu=$!; trap 'timeout 10 "$adb" emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          python tools/android-runtime-lab/adb-startup-evidence.py "$adb" boot "$emu" | tee "$e/adb-boot.jsonl"
+          "$adb" install "$t/app.apk"
+          "$adb" shell cmd connectivity airplane-mode enable
+          set +e
+          timeout 120 "$adb" shell am instrument -w org.btcaipro.privatepairresearch/expo.modules.btclocalanalysis.NtsPrivatePairInstrumentation | tee "$e/sqlite-actual.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          "$adb" logcat -d -v threadtime > "$e/logcat.txt"
+          test "$rc" = 0
+          grep -Eq 'SYNTHETIC_PRIVATE_PAIR_PASS mutations=7 races=[1-9][0-9]+ both_rollback=true one_use=true tables_empty=true publish=false' "$e/sqlite-actual.txt"
+          ! grep -q 'SYNTHETIC_PRIVATE_PAIR_REFUSED' "$e/sqlite-actual.txt"
+      - name: Synthetic evidence only (never deliver app)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase8-nts-private-pair-research-${{ github.sha }}
+          path: ${{ runner.temp }}/dual-journal-evidence
+          if-no-files-found: warn
+          retention-days: 7

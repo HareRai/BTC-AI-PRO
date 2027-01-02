@@ -1,0 +1,53 @@
+{
+  "source_run": 52650215800,
+  "source_job": 162933389021,
+  "source_sha": "0e26aff8aa48435b1a20de13d1a87a324c0e866d",
+  "artifact_id": 18199631165,
+  "artifact_digest": "sha256:1dc222ec6f2a294d799155af4ca50c14d5226a090a8abadd5b741a5a0edef2d1",
+  "events": 311,
+  "wall_duration_ms": 300402,
+  "samples": 299,
+  "sample_span_ms": 297980,
+  "max_gap_ms": 1228,
+  "max_trade_age_ms": 619,
+  "max_latest_price_age_ms": 658,
+  "trade_unavailable_samples": 1,
+  "latest_price_unavailable_samples": 0,
+  "trade_equal_time_distinct_price_events": 10,
+  "all_samples_two_acks": true,
+  "nondecreasing_sample_timestamps": true,
+  "all_samples_no_publication": true,
+  "counts": {
+    "price_updates": 1433,
+    "trades": 1710,
+    "price_set_intersection_samples": 144,
+    "heartbeat": 59,
+    "trade_equal_time_different_price": 10,
+    "trade_ambiguous_samples": 1,
+    "trade_unavailable_samples": 1
+  },
+  "ambiguous_sample": {
+    "event": "sample",
+    "utcMs": 1798592461534,
+    "number": 243,
+    "acks": 2,
+    "heartbeat_age_ms": 2319,
+    "trade_time": 1798592461188,
+    "trade_age_ms": 345,
+    "trade_prices": [
+      "48055.0",
+      "48054.6",
+      "48053.9"
+    ],
+    "trade_unambiguous_fresh": false,
+    "latest_price_update_time": 1798592461080,
+    "latest_price_update_age_ms": 453,
+    "latest_price_values": [
+      "48054.6"
+    ],
+    "latest_price_unambiguous_fresh": true,
+    "observed_price_intersection": true,
+    "admission": false,
+    "publish": false
+  }
+}

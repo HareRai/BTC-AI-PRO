@@ -1,0 +1,317 @@
+{
+  "synthetic_only": true,
+  "cases": 62,
+  "passed": 62,
+  "results": [
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "same session after first receipt",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "continuous beyond original bounded capture",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "1m boundary blocks old confirmed history",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "independent 1m double read restores",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "original strategy shadow remains non-executable",
+      "ready": false,
+      "reason": "shadow only"
+    },
+    {
+      "case": "ongoing heartbeat and fresh trade 147000",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "ongoing heartbeat and fresh trade 167000",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "next minute awaits current pair",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "new closed minute independently updated",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "fresh market but expired premium input",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "fresh independently requested premium restores",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "omitted sequence",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect omitted sequence",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "replayed sequence",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect replayed sequence",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "new socket same timestamps",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect new socket same timestamps",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "same id previous clock origin",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect same id previous clock origin",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "clock shift",
+      "ready": false,
+      "reason": "checkpoint expired/clock changed"
+    },
+    {
+      "case": "closed session cannot resurrect clock shift",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "expired worker handoff",
+      "ready": false,
+      "reason": "checkpoint expired/clock changed"
+    },
+    {
+      "case": "closed session cannot resurrect expired worker handoff",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "explicit disconnected transport",
+      "ready": false,
+      "reason": "session or sequence changed"
+    },
+    {
+      "case": "closed session cannot resurrect explicit disconnected transport",
+      "ready": false,
+      "reason": "no continuous session"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "future forming raw frame",
+      "ready": false,
+      "reason": "original frame admission failed"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "cumulative forming volume regression",
+      "ready": false,
+      "reason": "original frame admission failed"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "only old trade cannot remain fresh",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "new trade restores within same session",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "empty frame batch is not manufactured fresh",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "heartbeat expiration invalidates even without new messages",
+      "ready": false,
+      "reason": "heartbeat expired"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary old minute pair",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block old minute pair",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "old minute pair",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary REST monotonic mismatch",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block REST monotonic mismatch",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "REST monotonic mismatch",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary REST spacing violation",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block REST spacing violation",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "REST spacing violation",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial frozen receipt is not current",
+      "ready": false,
+      "reason": "awaiting current same-session checkpoint"
+    },
+    {
+      "case": "prepare boundary independent history revision",
+      "ready": true,
+      "reason": "same-session rolling observation"
+    },
+    {
+      "case": "boundary block independent history revision",
+      "ready": false,
+      "reason": "current market/risk not verified"
+    },
+    {
+      "case": "independent history revision",
+      "ready": false,
+      "reason": "invalid incremental evidence"
+    },
+    {
+      "case": "initial acquisition over original 95s budget",
+      "ready": false,
+      "reason": "initial protocol"
+    },
+    {
+      "case": "missing initial raw dual clock",
+      "ready": false,
+      "reason": "initial protocol"
+    },
+    {
+      "case": "no implicit risk profile",
+      "ready": false,
+      "reason": "initial strict admission failed"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+name: Phase 8 public trade witness diagnosis (not admission)
+on:
+  push:
+    branches: [feat/phase8-production-release]
+    paths:
+      - '.github/workflows/phase8-trade-witness.yml'
+      - 'backend/tools/phase8_trade_witness.py'
+permissions:
+  contents: read
+concurrency:
+  group: phase8-public-trade-witness
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    if: github.repository == 'HareRai/BTC-AI-PRO' && github.ref_name == 'feat/phase8-production-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt && python -m pip check
+      - name: Local deterministic helper checks (not live evidence)
+        run: PYTHONPATH=. python tools/phase8_trade_witness.py --self-test
+      - name: Actual public market diagnostic only, no strategy or admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          mkdir "$RUNNER_TEMP/phase8-trade-witness"
+          PYTHONPATH=. python -u tools/phase8_trade_witness.py | tee "$RUNNER_TEMP/phase8-trade-witness/witness.jsonl"
+      - name: Hash original diagnostic evidence
+        if: always()
+        shell: bash
+        run: |
+          if test -f "$RUNNER_TEMP/phase8-trade-witness/witness.jsonl"; then
+            cd "$RUNNER_TEMP/phase8-trade-witness"
+            sha256sum witness.jsonl > SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: phase8-public-trade-witness-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/phase8-trade-witness/
+          if-no-files-found: warn
+          retention-days: 14
